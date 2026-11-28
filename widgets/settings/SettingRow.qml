@@ -2,7 +2,8 @@ import QtQuick
 import "../../services"
 
 // One setting, from its entry in Settings.js (`def`): a switch for a bool, a slider with its
-// value for a number, a field for a text. The value is read from UserSettings, or from
+// value for a number, a field for a text, the options side by side for a choice. The value is
+// read from UserSettings, or from
 // WidgetLayout for a widget (which layout.json can override), so the row follows the file
 // when it is edited by hand.
 Item {
@@ -12,9 +13,11 @@ Item {
 
     readonly property bool isBool: def.type === "bool"
     readonly property bool isText: def.type === "text"
+    readonly property bool isNumber: def.type === "number"
+    readonly property bool isChoice: def.type === "choice"
     readonly property var value: def.layout ? WidgetLayout.shown(def.layout) : UserSettings[def.key]
 
-    implicitHeight: isBool || isText ? 44 : 66
+    implicitHeight: isNumber ? 66 : 44
 
     // a number from the position on the track, held to the range and the step
     function at(x, w) {
@@ -25,7 +28,7 @@ Item {
 
     Text {
         x: 14
-        y: row.isBool || row.isText ? (row.height - height) / 2 : 12
+        y: row.isNumber ? 12 : (row.height - height) / 2
         text: row.def.label
         color: Theme.fg
         font.family: Theme.fontFamilySans
@@ -45,6 +48,17 @@ Item {
             else
                 UserSettings.set(row.def.key, !row.value)
         }
+    }
+
+    SegmentedChoice {
+        visible: row.isChoice
+        anchors.right: parent.right
+        anchors.rightMargin: 14
+        anchors.verticalCenter: parent.verticalCenter
+        name: row.def.label
+        options: row.def.options ?? []
+        value: row.isChoice ? row.value : ""
+        onPicked: choice => UserSettings.set(row.def.key, choice)
     }
 
     // the text is written when the field is left or Enter is pressed, not at every key, and
@@ -90,7 +104,7 @@ Item {
     }
 
     Text {
-        visible: !row.isBool && !row.isText
+        visible: row.isNumber
         anchors.right: parent.right
         anchors.rightMargin: 14
         y: 12
@@ -102,7 +116,7 @@ Item {
 
     Rectangle {
         id: track
-        visible: !row.isBool && !row.isText
+        visible: row.isNumber
         x: 14
         y: 40
         width: parent.width - 28
@@ -112,7 +126,7 @@ Item {
         clip: true
 
         Rectangle {
-            width: row.isBool || row.isText ? 0 : parent.width * (row.value - row.def.min) / (row.def.max - row.def.min)
+            width: !row.isNumber ? 0 : parent.width * (row.value - row.def.min) / (row.def.max - row.def.min)
             height: parent.height
             radius: parent.radius
             color: Theme.accent
@@ -122,7 +136,7 @@ Item {
     // Dragging changes the running value, so the shell follows the hand; the file is written
     // once, when the button goes up.
     MouseArea {
-        enabled: !row.isBool && !row.isText
+        enabled: row.isNumber
         anchors.fill: track
         anchors.topMargin: -10
         anchors.bottomMargin: -10

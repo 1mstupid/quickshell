@@ -172,6 +172,8 @@ Item {
         }
 
         visible: root.primary
+        // the lock covers the bar, so there is no filled strip to grow from
+        inBar: false
         bodyWidth: PillState.pillWidth + (fitWidth - PillState.pillWidth) * root.tClamped
         bodyHeight: PillState.pillHeight
         x: (root.width - bodyWidth) / 2 - bodyX + root.shake

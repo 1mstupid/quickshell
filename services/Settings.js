@@ -3,7 +3,8 @@
 // Every setting in the [settings] table of config.toml: its key, type and default, for a number its range, and a
 // label and group for the settings panel. UserSettings reads, checks and writes the table
 // through this list, so a new setting is one entry here and one property there.
-// A setting is a "bool", a "number" or a "text" (a non-empty string).
+// A setting is a "bool", a "number", a "text" (a non-empty string) or a "choice" (one of the
+// `value`s in its `options`, each shown by its `label`).
 // For the panel a number also has a `step` and a `unit`, and a widget a `layout` id: its
 // visibility is kept in layout.json once that has one (see WidgetLayout), so the panel
 // goes through that. No QML types, so the list can be checked with plain node.
@@ -20,7 +21,10 @@ const GROUPS = [
 
 const SETTINGS = [
     // the bar and its panels
-    { key: "pill", type: "bool", def: false, group: "bar", label: "Floating pill" },
+    { key: "barStyle", type: "choice", def: "notch", group: "bar", label: "Bar style",
+      options: [{ value: "notch", label: "Notch" },
+                { value: "pill", label: "Pill" },
+                { value: "bar", label: "Bar" }] },
     { key: "wave", type: "bool", def: false, group: "bar", label: "Media Module" },
     { key: "workspaces", type: "bool", def: false, group: "bar", label: "Workspaces Module" },
     { key: "recording", type: "bool", def: false, group: "bar", label: "Recording Module" },
@@ -100,5 +104,7 @@ function normalize(s, v) {
         const t = v.trim()
         return t !== "" && t.length <= 100 ? t : undefined
     }
+    if (s.type === "choice")
+        return s.options.some(o => o.value === v) ? v : undefined
     return undefined
 }

@@ -33,8 +33,9 @@ PanelWindow {
     WlrLayershell.namespace: "qs-bar"
     WlrLayershell.keyboardFocus: openBand !== null ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-    // notch: the bar sits flush with the top edge; pill: it floats a little below it. Every
-    // panel grows from here, through PillState.pillTop.
+    // notch: the bar sits flush with the top edge; pill: it floats a little below it; bar: the
+    // notch sits in a filled strip across the top. Every panel grows from here, through
+    // PillState.pillTop.
     readonly property real topGap: UserSettings.pill ? 8 : 0
 
     // the pointer area of the pill also takes a margin below and around it (hoverZone)
@@ -57,7 +58,11 @@ PanelWindow {
         : launcherLoader.item?.visible ? launcherLoader.item.maskItem
         : clipboardLoader.item?.visible ? clipboardLoader.item.maskItem
         : focusLoader.item?.visible ? focusLoader.item.maskItem : null
-    mask: Region { item: root.openBand ? root.openBand : (PillState.active && !root.isOrigin ? null : hoverZone) }
+    mask: Region {
+        item: root.openBand ? root.openBand : (PillState.active && !root.isOrigin ? null : hoverZone)
+        // the workspaces in the strip's corner, which is empty in the other styles
+        Region { item: cornerWorkspaces }
+    }
 
     // the focus notch's pointer area: the pill with a margin, so a near miss still opens it
     Item {
@@ -79,6 +84,26 @@ PanelWindow {
 
     Recorder {
         id: recorder
+    }
+
+    // bar style: the filled strip the notch sits in, with the workspaces in its left corner.
+    // It stays put while a panel is open or the volume readout is up.
+    Rectangle {
+        visible: UserSettings.filledBar
+        width: parent.width
+        height: Theme.effectiveBarHeight
+        y: Overview.open ? -height : 0
+        Behavior on y { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 1)
+
+        Loader {
+            id: cornerWorkspaces
+            active: UserSettings.filledBar && UserSettings.workspaces
+            anchors.left: parent.left
+            anchors.leftMargin: pill.pad
+            anchors.verticalCenter: parent.verticalCenter
+            sourceComponent: Workspaces { outputName: root.modelData.name }
+        }
     }
 
     Rectangle {
@@ -107,11 +132,13 @@ PanelWindow {
         readonly property int side: Math.max(leftW, rightW)
 
         y: Overview.open ? -(height + root.topGap)
-           : root.topGap + (PillState.pillDropped ? PillState.lockDrop : 0)
+           // the strip's contents stay in it on unlock; the other styles drop and bounce back
+           : root.topGap + (PillState.pillDropped && !UserSettings.filledBar ? PillState.lockDrop : 0)
         Behavior on y {
             NumberAnimation {
-                duration: Overview.open ? 150 : PillState.lockMs
-                easing.type: Overview.open ? Easing.OutCubic : PillState.openEase
+                // in the filled strip the contents move with it, without the bounce
+                duration: Overview.open || UserSettings.filledBar ? 150 : PillState.lockMs
+                easing.type: Overview.open || UserSettings.filledBar ? Easing.OutCubic : PillState.openEase
                 easing.period: PillState.easePeriod
                 easing.amplitude: PillState.pillAmplitude
             }
@@ -174,7 +201,8 @@ PanelWindow {
 
             opacity: pill.contentHidden ? 0 : 1
             Behavior on opacity { enabled: !PillState.returning; NumberAnimation { duration: 120 } }
-            visible: UserSettings.workspaces
+            // in the filled strip they are in its corner instead
+            visible: UserSettings.workspaces && !UserSettings.filledBar
         }
 
         // right: media wave, recorder, pomodoro ring, the notification glyph, then the control icon
