@@ -3,9 +3,8 @@ import "../../services"
 
 // One setting, from its entry in Settings.js (`def`): a switch for a bool, a slider with its
 // value for a number, a field for a text, the options side by side for a choice. The value is
-// read from UserSettings, or from
-// WidgetLayout for a widget (which layout.json can override), so the row follows the file
-// when it is edited by hand.
+// read from UserSettings, or from WidgetLayout for a widget (which layout.json can override),
+// so the row follows the file when it is edited by hand.
 Item {
     id: row
 
