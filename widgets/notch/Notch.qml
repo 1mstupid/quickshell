@@ -18,7 +18,8 @@ Canvas {
     property real corner: UserSettings.cornerRadius
     property bool leftShoulder: true
     property bool rightShoulder: true
-    // square bottom-right corner, for a notch flush with the right screen edge
+    // a square bottom corner, for a notch flush with that side of the screen
+    property bool bottomLeftSquare: false
     property bool bottomRightSquare: false
     // translucent under the Liquid glass setting, so a compositor blur behind the shape shows through
     property color fillColor: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 1)
@@ -94,8 +95,12 @@ Canvas {
             ctx.lineTo(w, h)
         else
             ctx.quadraticCurveTo(w, h, w - r, h)
-        ctx.lineTo(r, h)
-        ctx.quadraticCurveTo(0, h, 0, h - r)
+        if (bottomLeftSquare) {
+            ctx.lineTo(0, h)
+        } else {
+            ctx.lineTo(r, h)
+            ctx.quadraticCurveTo(0, h, 0, h - r)
+        }
         if (leftShoulder) {
             ctx.lineTo(0, edge + s)
             ctx.quadraticCurveTo(0, edge, -s, edge)

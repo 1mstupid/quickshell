@@ -34,8 +34,9 @@ PanelWindow {
     WlrLayershell.keyboardFocus: openBand !== null ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     // notch: the bar sits flush with the top edge; pill: it floats a little below it; bar: the
-    // notch sits in a filled strip across the top. Every panel grows from here, through
-    // PillState.pillTop.
+    // notch sits in a filled strip across the top. Every panel grows from the centre one,
+    // through PillState.pillTop. In notch and bar the workspaces and the clock are in the
+    // screen's corners; the pill holds them itself.
     readonly property real topGap: UserSettings.pill ? 8 : 0
 
     // the pointer area of the pill also takes a margin below and around it (hoverZone)
@@ -60,7 +61,7 @@ PanelWindow {
         : focusLoader.item?.visible ? focusLoader.item.maskItem : null
     mask: Region {
         item: root.openBand ? root.openBand : (PillState.active && !root.isOrigin ? null : hoverZone)
-        // the workspaces in the strip's corner, which is empty in the other styles
+        // the workspaces in the corner; nothing in the pill style, which holds them itself
         Region { item: cornerWorkspaces }
     }
 
@@ -81,28 +82,60 @@ PanelWindow {
     Binding { target: PillState; property: "pillTop"; value: root.topGap; when: root.isOrigin }
     Binding { target: PillState; property: "pillWidth"; value: pill.width; when: root.isOrigin }
     Binding { target: PillState; property: "pillHeight"; value: pill.height; when: root.isOrigin }
+    Binding { target: PillState; property: "clockInset"; value: pill.pad + cornerClock.width / 2; when: root.isOrigin }
 
     Recorder {
         id: recorder
     }
 
-    // bar style: the filled strip the notch sits in, with the workspaces in its left corner.
-    // It stays put while a panel is open or the volume readout is up.
-    Rectangle {
-        visible: UserSettings.filledBar
+    // notch and bar: the workspaces in the top-left corner and the clock in the top-right, on
+    // the filled strip or each on a notch of its own. They stay put while a panel is open or
+    // the volume readout is up.
+    Item {
+        visible: UserSettings.cornerModules
         width: parent.width
         height: Theme.effectiveBarHeight
         y: Overview.open ? -height : 0
         Behavior on y { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 1)
+
+        // the filled strip of the bar style, which the centre notch sits in too
+        Rectangle {
+            visible: UserSettings.filledBar
+            anchors.fill: parent
+            color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 1)
+        }
+
+        Notch {
+            visible: !UserSettings.filledBar && cornerWorkspaces.active
+            leftShoulder: false
+            bottomLeftSquare: true
+            bodyWidth: cornerWorkspaces.width + 2 * pill.pad
+            bodyHeight: parent.height
+        }
+        Notch {
+            visible: !UserSettings.filledBar
+            x: parent.width - width
+            rightShoulder: false
+            bottomRightSquare: true
+            bodyWidth: cornerClock.width + 2 * pill.pad
+            bodyHeight: parent.height
+        }
 
         Loader {
             id: cornerWorkspaces
-            active: UserSettings.filledBar && UserSettings.workspaces
+            active: UserSettings.cornerModules && UserSettings.workspaces
             anchors.left: parent.left
             anchors.leftMargin: pill.pad
             anchors.verticalCenter: parent.verticalCenter
             sourceComponent: Workspaces { outputName: root.modelData.name }
+        }
+        Loader {
+            id: cornerClock
+            active: UserSettings.cornerModules
+            anchors.right: parent.right
+            anchors.rightMargin: pill.pad
+            anchors.verticalCenter: parent.verticalCenter
+            sourceComponent: Clock {}
         }
     }
 
@@ -111,6 +144,9 @@ PanelWindow {
 
         readonly property int pad: Math.round(10 * Theme.barScale)
         readonly property int innerGap: Math.round(6 * Theme.barScale)
+        // the narrowest the centre notch gets with the clock gone to the corner: with no module
+        // to show it is still what the strip is hovered and the panels grow from
+        readonly property int minW: Math.round(120 * Theme.barScale)
         readonly property bool timerShown: Pomodoro.active || Pomodoro.done
 
         // volume readout replaces the contents while it is shown; panels
@@ -146,6 +182,7 @@ PanelWindow {
         anchors.horizontalCenter: parent.horizontalCenter
         width: volumeOn ? volumeRow.implicitWidth + 4 * pad
              : lockOn ? lockRow.implicitWidth + 4 * pad
+             : UserSettings.cornerModules ? Math.max(minW, rightRow.implicitWidth + 2 * pad)
              : clock.implicitWidth + 2 * (pad + side)
         height: Theme.effectiveBarHeight
 
@@ -201,16 +238,17 @@ PanelWindow {
 
             opacity: pill.contentHidden ? 0 : 1
             Behavior on opacity { enabled: !PillState.returning; NumberAnimation { duration: 120 } }
-            // in the filled strip they are in its corner instead
-            visible: UserSettings.workspaces && !UserSettings.filledBar
+            // in notch and bar they are in the corner instead
+            visible: UserSettings.workspaces && !UserSettings.cornerModules
         }
 
-        // right: media wave, recorder, pomodoro ring, the notification glyph, then the control icon
+        // the modules, at the pill's right or in the middle of the centre notch: media wave,
+        // recorder, pomodoro ring, the notification glyph, then the control icon
         Row {
             id: rightRow
             anchors.verticalCenter: parent.verticalCenter
-            anchors.right: parent.right
-            anchors.rightMargin: pill.pad
+            x: UserSettings.cornerModules ? Math.round((parent.width - width) / 2)
+                                          : parent.width - width - pill.pad
             spacing: Math.round(4 * Theme.barScale)
 
             opacity: pill.contentHidden ? 0 : 1
@@ -229,7 +267,7 @@ PanelWindow {
             }
             MediaWave {
                 anchors.verticalCenter: parent.verticalCenter
-                visible: UserSettings.wave
+                visible: UserSettings.wave && opacity > 0
             }
 
             // recording indicator; click stops it
@@ -436,6 +474,7 @@ PanelWindow {
 
         Clock {
             id: clock
+            visible: !UserSettings.cornerModules
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: parent.verticalCenter
 

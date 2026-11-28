@@ -66,6 +66,8 @@ Singleton {
     property string barStyle: Schema.defaultOf("barStyle")
     readonly property bool pill: barStyle === "pill"
     readonly property bool filledBar: barStyle === "bar"
+    // notch and bar: the workspaces and the clock sit in the screen's top corners
+    readonly property bool cornerModules: !pill
     // 26 is the control panel's, the one the others follow
     property real cornerRadius: Schema.defaultOf("cornerRadius")
     // the panel morph: its time in ms, and the period of the elastic curve (see PillState)
