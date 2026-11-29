@@ -194,7 +194,7 @@ PanelWindow {
                 anchors.right: parent.right
                 anchors.rightMargin: pill.pad
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: pill.innerGap
+                spacing: Theme.moduleGap
 
                 Tray {
                     id: cornerTray
@@ -353,7 +353,7 @@ PanelWindow {
             id: rightRow
             anchors.verticalCenter: parent.verticalCenter
             x: pill.islands ? pill.width + pill.innerGap + pill.pad : pill.width - width - pill.pad
-            spacing: Math.round(4 * Theme.barScale)
+            spacing: Theme.moduleGap
             visible: !UserSettings.cornerModules
 
             opacity: pill.contentHidden && !pill.islands ? 0 : 1

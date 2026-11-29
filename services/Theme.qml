@@ -64,6 +64,8 @@ Singleton {
     readonly property int fontSize: Math.round(13 * barScale)
     readonly property int iconSize: Math.round(15 * barScale)
     readonly property int moduleHeight: Math.round(26 * barScale)
+    // between the modules at the bar's right, and between the tray's icons
+    readonly property int moduleGap: Math.round(10 * barScale)
     readonly property int effectiveBarHeight: 30
     readonly property int cardRadius: 20
 

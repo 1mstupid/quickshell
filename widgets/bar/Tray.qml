@@ -13,7 +13,7 @@ Row {
     // whether there is anything to show; `visible` also depends on what holds the tray
     readonly property bool shown: UserSettings.systemTray && icons.count > 0
     visible: shown
-    spacing: Math.round(6 * Theme.barScale)
+    spacing: Theme.moduleGap
 
     Repeater {
         id: icons
