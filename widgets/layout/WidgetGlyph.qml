@@ -1,36 +1,58 @@
 import QtQuick
 import "../../services"
 
-// A glyph button for the edit mode. In the layout bar it is lit while its widget
-// is on the wallpaper; on a frame's outline it is a plain button.
+// A round glyph button for the edit mode, filled while checked, like the control panel's
+// badges. In the layout picker it has a caption and is checked while its widget is on the
+// wallpaper; on a widget's outline it is a small plain button.
 Item {
     id: btn
 
     property string glyph: ""
+    // the name for keyboard hint tools
     property string label: ""
+    // the text under the circle; without one the button is only the circle
+    property string caption: ""
     property bool checked: false
     signal toggled()
 
-    implicitWidth: 28
-    implicitHeight: 28
+    readonly property bool captioned: caption !== ""
+    readonly property int size: captioned ? 40 : 28
+
+    implicitWidth: captioned ? 52 : size
+    implicitHeight: captioned ? size + 6 + under.implicitHeight : size
 
     Accessible.role: Accessible.Button
     Accessible.name: btn.label
 
     Rectangle {
-        anchors.fill: parent
-        radius: 8
-        color: btn.checked ? Qt.alpha(Theme.accent, 0.25)
-             : Qt.alpha(Theme.fg, mouse.containsMouse ? 0.12 : 0.06)
+        id: circle
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: btn.size
+        height: btn.size
+        radius: width / 2
+        color: btn.checked ? (mouse.containsMouse ? Qt.lighter(Theme.accent, 1.1) : Theme.accent)
+             : Qt.alpha(Theme.fg, mouse.containsMouse ? 0.2 : 0.1)
         Behavior on color { ColorAnimation { duration: 120 } }
+
+        Text {
+            anchors.centerIn: parent
+            text: btn.glyph
+            color: btn.checked ? Theme.bg : Theme.fg
+            font.family: Theme.fontFamily
+            font.pixelSize: btn.captioned ? 17 : 14
+        }
     }
 
     Text {
-        anchors.centerIn: parent
-        text: btn.glyph
-        color: btn.checked ? Theme.accent : Qt.alpha(Theme.fg, 0.6)
-        font.family: Theme.fontFamily
-        font.pixelSize: 16
+        id: under
+        visible: btn.captioned
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: circle.bottom
+        anchors.topMargin: 6
+        text: btn.caption
+        color: Qt.alpha(Theme.fg, btn.checked ? 1 : 0.5)
+        font.family: Theme.fontFamilySans
+        font.pixelSize: 10
     }
 
     MouseArea {
@@ -38,6 +60,9 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: btn.toggled()
+        onClicked: {
+            Sounds.play("toggle")
+            btn.toggled()
+        }
     }
 }

@@ -22,8 +22,8 @@ PanelWindow {
         top: WidgetLayout.insetY("media")
         bottom: WidgetLayout.insetY("media")
     }
-    implicitWidth: panelW
-    implicitHeight: panelW
+    implicitWidth: px(base[0])
+    implicitHeight: px(base[1])
 
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
@@ -43,7 +43,14 @@ PanelWindow {
     // cava listens only while the card is up and a track plays, so it is not left running
     property bool cavaReady: false
 
-    readonly property int panelW: 300
+    // the shape and size are set in the layout edit mode; everything is sized by the
+    // zoom rather than transformed, so it stays sharp
+    readonly property string shape: WidgetLayout.shapeOf("media")
+    readonly property var base: WidgetLayout.mediaShapes[shape]
+    readonly property real zoom: WidgetLayout.scaleOf("media")
+
+    // a length of the design at scale 1, in pixels at this size
+    function px(v) { return Math.round(v * zoom) }
 
     property real livePos: 0.0
     property var audioBars: [10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10]
@@ -107,14 +114,29 @@ PanelWindow {
     }
 
     // ── Card ───────────────────────────────────────────────────────────────
+    // Square lays the text over the cover. Portrait and landscape show the whole cover,
+    // flush to the top or the left, and give the text the rest of the card.
     Rectangle {
         id: card
 
-        width: root.panelW
-        height: root.panelW
-        radius: 12
-        color: Theme.altbg
-        border.width: 1
+        readonly property bool portrait: root.shape === "portrait"
+        readonly property bool landscape: root.shape === "landscape"
+        readonly property bool overlaid: !portrait && !landscape
+
+        // the cover's box
+        readonly property int coverW: landscape ? height : width
+        readonly property int coverH: portrait ? width : height
+
+        // where the text's side starts, and its inner margin
+        readonly property int infoX: landscape ? coverW : 0
+        readonly property int pad: root.px(18)
+
+        width: root.implicitWidth
+        height: root.implicitHeight
+        radius: Theme.cardRadius
+        color: overlaid ? Theme.altbg : Theme.bg
+        // the cover would hide only half of an outline in the other shapes
+        border.width: overlaid ? 1 : 0
         border.color: Qt.alpha(Theme.border, 0.6)
 
         Item {
@@ -126,16 +148,27 @@ PanelWindow {
                 maskSource: cardMask
             }
 
+            // stands in while there is no cover; a square card is that colour already
+            Rectangle {
+                visible: !card.overlaid
+                width: card.coverW
+                height: card.coverH
+                color: Theme.altbg
+            }
+
             Image {
-                anchors.fill: parent
+                width: card.coverW
+                height: card.coverH
                 source: media.player?.trackArtUrl ?? ""
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
-                sourceSize.width: root.panelW * 2
+                // decoded once for the largest scale, so resizing does not reload it
+                sourceSize.width: WidgetLayout.mediaShapes.square[0] * WidgetLayout.maxScale
             }
 
             // fades into the theme background, so the text sits on the card's own colour
             Rectangle {
+                visible: card.overlaid
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
@@ -144,6 +177,29 @@ PanelWindow {
                     GradientStop { position: 0.0; color: Qt.alpha(Theme.bg, 0) }
                     GradientStop { position: 0.5; color: Qt.alpha(Theme.bg, 0.6) }
                     GradientStop { position: 1.0; color: Qt.alpha(Theme.bg, 0.95) }
+                }
+            }
+
+            // the same fade, softening the cover's edge where it meets the text
+            Rectangle {
+                visible: card.portrait
+                y: card.coverH - height
+                width: card.coverW
+                height: Math.round(card.coverH * 0.35)
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.alpha(Theme.bg, 0) }
+                    GradientStop { position: 1.0; color: Theme.bg }
+                }
+            }
+            Rectangle {
+                visible: card.landscape
+                x: card.coverW - width
+                width: Math.round(card.coverW * 0.35)
+                height: card.coverH
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.0; color: Qt.alpha(Theme.bg, 0) }
+                    GradientStop { position: 1.0; color: Theme.bg }
                 }
             }
         }
@@ -164,18 +220,24 @@ PanelWindow {
         // ── Anchored, Symmetrically Mirrored Wave Visualizer ─────────────────
         Item {
             id: waveContainer
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.leftMargin: 18
-            anchors.rightMargin: 18
-            anchors.verticalCenter: parent.verticalCenter
-            height: 55
+            x: card.infoX + card.pad
+            // across the middle of a square card, over the seam under a portrait cover, and
+            // centred in the room above the text beside a landscape one
+            y: Math.round(card.portrait ? card.coverH - height / 2
+                : card.landscape ? (info.y - height) / 2
+                : (card.height - height) / 2)
+            width: card.width - card.infoX - 2 * card.pad
+            height: root.px(55)
             z: 2
             visible: media.present
 
             Canvas {
                 id: waveCanvas
                 anchors.fill: parent
+
+                // a paused line is not repainted by cava, so a resize asks for it
+                onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
 
                 onPaint: {
                     var ctx = getContext("2d");
@@ -184,7 +246,7 @@ PanelWindow {
                     if (!media.playing) {
                         ctx.beginPath();
                         ctx.strokeStyle = Qt.alpha(Theme.fg, 0.25);
-                        ctx.lineWidth = 2;
+                        ctx.lineWidth = 2 * root.zoom;
                         ctx.moveTo(0, height / 2);
                         ctx.lineTo(width, height / 2);
                         ctx.stroke();
@@ -193,7 +255,7 @@ PanelWindow {
 
                     ctx.beginPath();
                     ctx.strokeStyle = Qt.alpha(Theme.fg, 0.9);
-                    ctx.lineWidth = 2.5;
+                    ctx.lineWidth = 2.5 * root.zoom;
                     ctx.lineCap = "round";
                     ctx.lineJoin = "round";
 
@@ -228,11 +290,12 @@ PanelWindow {
 
         // ── Metadata & Progress Bar ─────────────────────────────────────────
         Column {
-            x: 18
+            id: info
+            x: card.infoX + card.pad
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: 16
-            width: card.width - 36
-            spacing: 4
+            anchors.bottomMargin: root.px(16)
+            width: card.width - card.infoX - 2 * card.pad
+            spacing: root.px(4)
 
             Text {
                 width: parent.width
@@ -240,31 +303,31 @@ PanelWindow {
                 text: media.artistText
                 color: Qt.alpha(Theme.fg, 0.6)
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: root.px(12)
             }
 
             MarqueeText {
                 width: parent.width
-                height: 20
+                height: root.px(20)
                 text: media.player?.trackTitle ?? ""
                 color: Theme.fg
                 font.family: Theme.fontFamily
-                font.pixelSize: 16
+                font.pixelSize: root.px(16)
                 font.bold: true
             }
 
             Item {
                 width: parent.width
-                height: 2
+                height: root.px(2)
 
                 Rectangle {
                     anchors.fill: parent
-                    radius: 1
+                    radius: height / 2
                     color: Qt.alpha(Theme.fg, 0.2)
                 }
                 Rectangle {
                     height: parent.height
-                    radius: 1
+                    radius: height / 2
                     color: Theme.fg
                     width: parent.width * (media.timed ? Math.min(1, root.livePos / media.len) : 0)
                 }
@@ -272,7 +335,7 @@ PanelWindow {
 
             Item {
                 width: parent.width
-                height: 22
+                height: root.px(22)
 
                 Row {
                     anchors.left: parent.left
@@ -283,7 +346,7 @@ PanelWindow {
                         text: media.fmt(root.livePos)
                         color: Theme.fg
                         font.family: Theme.fontFamilyAlt
-                        font.pixelSize: 11
+                        font.pixelSize: root.px(11)
                         font.bold: true
                     }
                     Text {
@@ -291,7 +354,7 @@ PanelWindow {
                         text: " / " + media.fmt(media.len)
                         color: Qt.alpha(Theme.fg, 0.6)
                         font.family: Theme.fontFamilyAlt
-                        font.pixelSize: 11
+                        font.pixelSize: root.px(11)
                     }
                 }
             }
