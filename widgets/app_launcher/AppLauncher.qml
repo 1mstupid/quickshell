@@ -250,7 +250,7 @@ Item {
         target: PillState
         function onOwnerChanged() {
             if (PillState.owner !== "applauncher" && root.visible) {
-                if (PillState.owner !== "") root.giveWay();
+                if (PillState.handsOver("applauncher")) root.giveWay();
                 AppLauncherState.launcherVisible = false;
             }
         }

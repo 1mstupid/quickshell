@@ -12,6 +12,7 @@ import "../colorscheme"
 import "../app_launcher"
 import "../clipboard"
 import "../focus_notch"
+import "../drawer"
 
 PanelWindow {
     id: root
@@ -35,8 +36,9 @@ PanelWindow {
 
     // notch: the bar sits flush with the top edge; pill: it floats a little below it; bar: the
     // notch sits in a filled strip across the top. Every panel grows from the centre one,
-    // through PillState.pillTop. In notch and bar the workspaces and the clock are in the
-    // screen's corners; the pill holds them itself.
+    // through PillState.pillTop, but for the clock's own (the control drawer and the power
+    // menu). In notch and bar the workspaces are in the top-left corner and Wi-Fi, battery and
+    // the clock in the top-right; the pill holds them all itself.
     readonly property real topGap: UserSettings.pill ? 8 : 0
 
     // the pointer area of the pill also takes a margin below and around it (hoverZone)
@@ -54,7 +56,9 @@ PanelWindow {
 
     // while the picker is open the pill is non-interactive, so clicks pass through
     // the band of whichever picker is open on the origin screen, or null
-    readonly property Item openBand: pickerLoader.item?.visible ? pickerLoader.item.maskItem
+    readonly property Item openBand: drawerLoader.item?.visible && PillState.owner === "drawer"
+            ? drawerLoader.item.maskItem
+        : pickerLoader.item?.visible ? pickerLoader.item.maskItem
         : colorLoader.item?.visible ? colorLoader.item.maskItem
         : launcherLoader.item?.visible ? launcherLoader.item.maskItem
         : clipboardLoader.item?.visible ? clipboardLoader.item.maskItem
@@ -63,6 +67,8 @@ PanelWindow {
         item: root.openBand ? root.openBand : (PillState.active && !root.isOrigin ? null : hoverZone)
         // the workspaces in the corner; nothing in the pill style, which holds them itself
         Region { item: cornerWorkspaces }
+        // the top-right corner, which opens the control drawer
+        Region { item: root.isOrigin && UserSettings.cornerModules ? cornerButton : null }
     }
 
     // the focus notch's pointer area: the pill with a margin, so a near miss still opens it
@@ -83,14 +89,15 @@ PanelWindow {
     Binding { target: PillState; property: "pillWidth"; value: pill.width; when: root.isOrigin }
     Binding { target: PillState; property: "pillHeight"; value: pill.height; when: root.isOrigin }
     Binding { target: PillState; property: "clockInset"; value: pill.pad + cornerClock.width / 2; when: root.isOrigin }
+    Binding { target: PillState; property: "cornerWidth"; value: cornerEnd.width + 2 * pill.pad; when: root.isOrigin }
 
     Recorder {
         id: recorder
     }
 
-    // notch and bar: the workspaces in the top-left corner and the clock in the top-right, on
-    // the filled strip or each on a notch of its own. They stay put while a panel is open or
-    // the volume readout is up.
+    // notch and bar: the workspaces in the top-left corner, and Wi-Fi, battery and the clock
+    // in the top-right, on the filled strip or each end on a notch of its own. They stay put
+    // while the volume readout is up or a centre panel is open.
     Item {
         visible: UserSettings.cornerModules
         width: parent.width
@@ -112,15 +119,6 @@ PanelWindow {
             bodyWidth: cornerWorkspaces.width + 2 * pill.pad
             bodyHeight: parent.height
         }
-        Notch {
-            visible: !UserSettings.filledBar
-            x: parent.width - width
-            rightShoulder: false
-            bottomRightSquare: true
-            bodyWidth: cornerClock.width + 2 * pill.pad
-            bodyHeight: parent.height
-        }
-
         Loader {
             id: cornerWorkspaces
             active: UserSettings.cornerModules && UserSettings.workspaces
@@ -129,13 +127,58 @@ PanelWindow {
             anchors.verticalCenter: parent.verticalCenter
             sourceComponent: Workspaces { outputName: root.modelData.name }
         }
-        Loader {
-            id: cornerClock
-            active: UserSettings.cornerModules
-            anchors.right: parent.right
-            anchors.rightMargin: pill.pad
-            anchors.verticalCenter: parent.verticalCenter
-            sourceComponent: Clock {}
+        // the top-right end; it gives way to the drawer and the power menu, which grow from it
+        Item {
+            anchors.fill: parent
+            opacity: root.isOrigin && PillState.cornerOwned && !PillState.returning ? 0 : 1
+            Behavior on opacity { enabled: !PillState.returning; NumberAnimation { duration: 120 } }
+
+            Notch {
+                visible: !UserSettings.filledBar && cornerEnd.width > 0
+                x: parent.width - width
+                rightShoulder: false
+                bottomRightSquare: true
+                bodyWidth: cornerEnd.width + 2 * pill.pad
+                bodyHeight: parent.height
+            }
+
+            Row {
+                id: cornerEnd
+                anchors.right: parent.right
+                anchors.rightMargin: pill.pad
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: pill.innerGap
+
+                Network {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: UserSettings.network
+                }
+                Battery {
+                    anchors.verticalCenter: parent.verticalCenter
+                    showPercentage: false
+                    visible: hasBattery && UserSettings.battery
+                }
+                Clock {
+                    id: cornerClock
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: UserSettings.clockModule
+                }
+            }
+
+            // a click opens or closes the control drawer (origin screen only)
+            MouseArea {
+                id: cornerButton
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                anchors.right: parent.right
+                width: cornerEnd.width + 2 * pill.pad
+                enabled: root.isOrigin
+                cursorShape: Qt.PointingHandCursor
+                onClicked: DrawerState.toggle()
+                // keyboard hint tools find a target by its role
+                Accessible.role: Accessible.Button
+                Accessible.name: "Control panel"
+            }
         }
     }
 
@@ -147,12 +190,15 @@ PanelWindow {
         // the narrowest the centre notch gets with the clock gone to the corner: with no module
         // to show it is still what the strip is hovered and the panels grow from
         readonly property int minW: Math.round(120 * Theme.barScale)
-        readonly property bool timerShown: Pomodoro.active || Pomodoro.done
+        // the notch and bar styles' centre: media at the left end, what is running at the right
+        readonly property real waveW: centreWave.visible ? centreWave.implicitWidth : 0
+        readonly property real splitW: waveW + activity.width
+            + (waveW > 0 && activity.width > 0 ? 2 * innerGap : 0)
 
         // volume readout replaces the contents while it is shown; panels
         // also hide the contents, but they keep the pill's own background
         // a panel that is shrinking back into the pill no longer holds the content
-        readonly property bool panelOwns: PillState.active && !PillState.returning
+        readonly property bool panelOwns: PillState.centreOwned && !PillState.returning
         readonly property bool volumeOn: Volume.shown && !panelOwns
         // lock readout, shown while Caps or Num Lock is on and the volume readout is not
         readonly property bool lockOn: Locks.shown && !panelOwns && !Volume.shown
@@ -182,7 +228,7 @@ PanelWindow {
         anchors.horizontalCenter: parent.horizontalCenter
         width: volumeOn ? volumeRow.implicitWidth + 4 * pad
              : lockOn ? lockRow.implicitWidth + 4 * pad
-             : UserSettings.cornerModules ? Math.max(minW, rightRow.implicitWidth + 2 * pad)
+             : UserSettings.cornerModules ? Math.max(minW, splitW + 2 * pad)
              : clock.implicitWidth + 2 * (pad + side)
         height: Theme.effectiveBarHeight
 
@@ -242,24 +288,22 @@ PanelWindow {
             visible: UserSettings.workspaces && !UserSettings.cornerModules
         }
 
-        // the modules, at the pill's right or in the middle of the centre notch: media wave,
-        // recorder, pomodoro ring, the notification glyph, then the control icon
+        // pill style, at the right: network, battery, media wave, recorder, pomodoro ring
         Row {
             id: rightRow
             anchors.verticalCenter: parent.verticalCenter
-            x: UserSettings.cornerModules ? Math.round((parent.width - width) / 2)
-                                          : parent.width - width - pill.pad
+            anchors.right: parent.right
+            anchors.rightMargin: pill.pad
             spacing: Math.round(4 * Theme.barScale)
+            visible: !UserSettings.cornerModules
 
             opacity: pill.contentHidden ? 0 : 1
             Behavior on opacity { enabled: !PillState.returning; NumberAnimation { duration: 120 } }
 
-            // media wave
             Network {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: UserSettings.network ?? true
             }
-
             Battery {
                 anchors.verticalCenter: parent.verticalCenter
                 showPercentage: false // set to true if you want "85%" next to the icon
@@ -269,133 +313,43 @@ PanelWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: UserSettings.wave && opacity > 0
             }
-
-            // recording indicator; click stops it
-            Item {
-                id: recIndicator
+            RecordingDot {
                 anchors.verticalCenter: parent.verticalCenter
-                width: recRow.implicitWidth
-                height: recRow.implicitHeight
-                opacity: recorder.recording ? 1 : 0
-                visible: UserSettings.recording && opacity > 0
-
-                Behavior on opacity {
-                    NumberAnimation { duration: 150; easing.type: Easing.OutQuad }
-                }
-
-                Row {
-                    id: recRow
-                    spacing: 4
-
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: recorder.fmt(recorder.elapsed)
-                        font.family: Theme.fontFamilyAlt
-                        font.pixelSize: 11
-                        font.bold: true
-                        color: Theme.red
-                    }
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 5
-                        height: 5
-                        radius: 2.5
-                        color: Theme.red
-
-                        SequentialAnimation on opacity {
-                            running: recorder.recording
-                            loops: Animation.Infinite
-                            NumberAnimation { to: 0.2; duration: 600 }
-                            NumberAnimation { to: 1; duration: 600 }
-                        }
-                    }
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    anchors.margins: -4
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: recorder.stop()
-                }
+                source: recorder
             }
-
-            // pomodoro ring; click pauses or resumes, or dismisses when finished
-            Item {
-                id: timerDot
+            PomodoroRing {
                 anchors.verticalCenter: parent.verticalCenter
-                width: 14
-                height: 14
-                opacity: pill.timerShown ? 1 : 0
-                visible: UserSettings.pomo && opacity > 0
-
-                Behavior on opacity {
-                    NumberAnimation { duration: 150; easing.type: Easing.OutQuad }
-                }
-
-                Canvas {
-                    id: ring
-                    anchors.centerIn: parent
-                    width: 13
-                    height: 13
-
-                    readonly property color ringColor: Pomodoro.done ? Theme.red
-                        : Pomodoro.paused ? Theme.disabled : Theme.accent
-
-                    onRingColorChanged: requestPaint()
-                    onPaint: {
-                        const ctx = getContext("2d")
-                        const c = width / 2
-                        const r = c - 1.5
-                        const f = Pomodoro.fraction
-                        ctx.reset()
-                        ctx.lineWidth = 1.75
-
-                        ctx.strokeStyle = String(Qt.alpha(Theme.fg, 0.15))
-                        ctx.beginPath()
-                        ctx.arc(c, c, r, 0, 2 * Math.PI)
-                        ctx.stroke()
-
-                        ctx.strokeStyle = String(ringColor)
-                        ctx.beginPath()
-                        ctx.arc(c, c, r, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * f)
-                        ctx.stroke()
-                    }
-                }
-
-                // repaint on every tick while the arc moves
-                Connections {
-                    target: Pomodoro
-                    function onFractionChanged() { ring.requestPaint() }
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: Pomodoro.done ? Pomodoro.stop() : Pomodoro.toggle()
-                }
             }
+        }
 
-            // control icon: click opens the drawer (origin screen only)
-            Item {
-                id: control
+        // notch and bar: media anchored to the left end, recorder and pomodoro to the right
+        Item {
+            anchors.fill: parent
+            visible: UserSettings.cornerModules
+
+            opacity: pill.contentHidden ? 0 : 1
+            Behavior on opacity { enabled: !PillState.returning; NumberAnimation { duration: 120 } }
+
+            MediaWave {
+                id: centreWave
+                anchors.left: parent.left
+                anchors.leftMargin: pill.pad
                 anchors.verticalCenter: parent.verticalCenter
-                visible: false
-                width: controlIcon.implicitWidth
-                height: controlIcon.implicitHeight
+                visible: UserSettings.wave && opacity > 0
+            }
+            Row {
+                id: activity
+                anchors.right: parent.right
+                anchors.rightMargin: pill.pad
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Math.round(4 * Theme.barScale)
 
-                Text {
-                    id: controlIcon
-                    // nf-md-tune
-                    text: "󰘮"
-                    color: DrawerState.open ? Theme.accent : Qt.alpha(Theme.fg, 0.7)
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.iconSize
+                RecordingDot {
+                    anchors.verticalCenter: parent.verticalCenter
+                    source: recorder
                 }
-                MouseArea {
-                    anchors.fill: parent
-                    anchors.margins: -4
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: DrawerState.toggle()
+                PomodoroRing {
+                    anchors.verticalCenter: parent.verticalCenter
                 }
             }
         }
@@ -514,5 +468,12 @@ PanelWindow {
         active: root.isOrigin
         anchors.fill: parent
         sourceComponent: FocusNotch {}
+    }
+    // the control drawer grows out of the clock; declared last, so it is over the others
+    Loader {
+        id: drawerLoader
+        active: root.isOrigin
+        anchors.fill: parent
+        sourceComponent: Drawer {}
     }
 }

@@ -6,10 +6,11 @@ import "../../services"
 import "../notch"
 import "../focus_notch"
 
-// Power menu. A row of round glyph buttons that morphs out of the bar pill like the
-// other panels, with the uptime above and the selected action's name below. Reboot
-// and power off take a hold (Enter, or a press on the button), so a stray key cannot
-// switch the machine off. Toggled by `qs ipc call powermenu toggle`.
+// Power menu. A row of round glyph buttons that morphs out of the clock (the top-right
+// corner, or the centre pill in the pill style) like the other panels, with the uptime above
+// and the selected action's name below. Reboot and power off take a hold (Enter, or a press
+// on the button), so a stray key cannot switch the machine off. Toggled by
+// `qs ipc call powermenu toggle`.
 PanelWindow {
     id: root
 
@@ -33,8 +34,10 @@ PanelWindow {
     readonly property int panelW: 236
     readonly property int panelH: 104
 
-    // where the card grows from: the pill, or the card of the panel that gave way to this one
-    property real startW: PillState.pillWidth
+    readonly property bool cornered: PillState.atCorner("powermenu")
+
+    // where the card grows from: the clock, or the card of the panel that gave way to this one
+    property real startW: PillState.originW("powermenu")
     property real startH: PillState.pillHeight
     // 1 while shown; fades to 0 when another panel takes the pill
     property real fadeOut: 1
@@ -119,7 +122,7 @@ PanelWindow {
     function openMenu() {
         if (!PillState.claim("powermenu"))
             return
-        const from = PillState.takeOver()
+        const from = PillState.takeOver("powermenu")
         startW = from.w
         startH = from.h
         taken = from.taken
@@ -138,7 +141,7 @@ PanelWindow {
             Sounds.play("close")
         if (PillState.owner === "powermenu")
             PillState.returning = true
-        startW = PillState.pillWidth
+        startW = PillState.originW("powermenu")
         startH = PillState.pillHeight
         taken = false
         selectedIndex = 0
@@ -197,7 +200,7 @@ PanelWindow {
         function onOwnerChanged() {
             if (PillState.owner !== "powermenu" && root.visible) {
                 // a panel took the pill: hand our card over; the flag then runs the usual close
-                if (PillState.owner !== "") root.giveWay()
+                if (PillState.handsOver("powermenu")) root.giveWay()
                 PowerMenuState.hide()
             }
         }
@@ -261,6 +264,9 @@ PanelWindow {
         bodyHeight: card.height
         x: card.x - bodyX
         y: card.y
+        // in a corner the card is flush with the screen's right edge
+        rightShoulder: !root.cornered
+        bottomRightSquare: root.cornered
     }
 
     Rectangle {
@@ -272,7 +278,7 @@ PanelWindow {
 
         width: fromW + (root.panelW - fromW) * Math.max(0, root.t)
         height: fromH + (root.panelH - fromH) * Math.max(0, root.t)
-        x: (root.width - width) / 2
+        x: root.cornered ? root.width - width : (root.width - width) / 2
         y: PillState.pillTop
         color: "transparent"
         clip: true
