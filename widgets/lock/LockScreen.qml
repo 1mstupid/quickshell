@@ -120,7 +120,8 @@ Item {
         opacity: root.t
     }
 
-    // Center clock emerges from the notch and returns to it on unlock
+    // Center clock emerges from the bar's clock, in the pill or the top-right corner, and
+    // returns to it on unlock
     Text {
         id: timeText
         visible: root.primary
@@ -145,8 +146,15 @@ Item {
         readonly property real notchCenterX: notch.x + notch.bodyX + notch.bodyWidth / 2
         readonly property real notchCenterY: notch.y + notch.bodyHeight / 2
 
-        x: (screenCenterX * root.t + notchCenterX * (1 - root.t)) - (width / 2)
-        y: (screenCenterY * root.t + notchCenterY * (1 - root.t)) - (height / 2)
+        // where the bar's clock is: in the pill, which is the notch here, or in the corner
+        readonly property bool cornered: UserSettings.cornerModules
+        readonly property real homeX: cornered ? root.width - PillState.clockInset : notchCenterX
+        readonly property real homeY: cornered ? PillState.pillTop + PillState.pillHeight / 2 : notchCenterY
+        // the bounce past a corner would carry the clock off the screen, so it stops there
+        readonly property real travel: cornered ? Math.max(0, root.t) : root.t
+
+        x: (screenCenterX * travel + homeX * (1 - travel)) - (width / 2)
+        y: (screenCenterY * travel + homeY * (1 - travel)) - (height / 2)
     }
 
     // Fixed-size notch matching the bar pill exactly
@@ -172,6 +180,8 @@ Item {
         }
 
         visible: root.primary
+        // the lock covers the bar, so there is no filled strip to grow from
+        inBar: false
         bodyWidth: PillState.pillWidth + (fitWidth - PillState.pillWidth) * root.tClamped
         bodyHeight: PillState.pillHeight
         x: (root.width - bodyWidth) / 2 - bodyX + root.shake

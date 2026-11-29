@@ -72,4 +72,7 @@ QtObject {
     property real pillTop: 8
     property real pillWidth: 120
     property real pillHeight: 30
+    // how far the corner clock's centre is from the screen's right edge (notch and bar styles),
+    // written by the origin bar: the lock screen's clock leaves from there and lands there
+    property real clockInset: 0
 }
