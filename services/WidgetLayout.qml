@@ -14,6 +14,7 @@ import Quickshell.Io
 // image frames. A frame is an entry named frame-N, as many as were added, with a
 // shape (one of `shapes`, square when missing) and the path of its image:
 //   {"frame-1": {"anchor": "top-left", "x": 20, "y": 4, "shape": "wide", "image": "/…"}}
+// The media player takes a shape too, one of `mediaShapes`, and a scale.
 // A missing file, entry or key keeps the default place,
 // so with no file the widgets sit where they always did. `visible` wins over
 // the widget keys in config.toml's [settings] table once it is set. The edit mode writes this
@@ -50,7 +51,7 @@ Singleton {
     property var entries: ({})
 
     // the widgets that draw themselves at their scale, and the range it is held to
-    readonly property var scalable: ["clock", "lyrics"]
+    readonly property var scalable: ["clock", "lyrics", "media"]
     readonly property real minScale: 0.75
     readonly property real maxScale: 3
     readonly property real scaleStep: 0.25
@@ -64,6 +65,13 @@ Singleton {
         square: [240, 240],
         wide: [(Math.ceil(240 / cell) + 1) * cell + 240, 240],
         tall: [240, 360]
+    })
+    // the media player's, also at scale 1: portrait is as wide as the cards, landscape
+    // as wide as a wide frame, and the three cover about the same area
+    readonly property var mediaShapes: ({
+        square: [300, 300],
+        portrait: [240, 360],
+        landscape: [shapes.wide[0], 180]
     })
 
     // the widget windows by id, so the edit mode can see which are showing
@@ -133,9 +141,13 @@ Singleton {
 
     function canScale(id) { return isFrame(id) || scalable.includes(id) }
 
+    // the shapes a widget can take, or null for one that has a single shape
+    function shapesOf(id) { return isFrame(id) ? shapes : id === "media" ? mediaShapes : null }
+
+    // square is in every list, so it is the shape of an entry that names none of them
     function shapeOf(id) {
         const e = entries[id]
-        return e && Object.keys(shapes).includes(e.shape) ? e.shape : "square"
+        return e && Object.keys(shapesOf(id) ?? {}).includes(e.shape) ? e.shape : "square"
     }
 
     function imageOf(id) {

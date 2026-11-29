@@ -3,10 +3,11 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "../../services"
+import "../notch"
 
 // Edit mode for the corner widgets: `qs ipc call layout toggle`. The screen
-// dims, each showing widget gets an outline to drag, and a small bar at the
-// bottom holds a glyph button per widget to switch it on or off. While you
+// dims, each showing widget gets an outline to drag, and a picker grows out of
+// the bar's centre pill with a button per widget to switch it on or off. While you
 // drag, only the outline moves and a second one shows the cell it will land
 // in; on release the widget goes to the nearest corner at that offset, and the
 // choice is written to layout.json. Another shown widget acts as a barrier: the
@@ -14,11 +15,11 @@ import "../../services"
 // still cover one is refused: the preview turns red and the widget goes back. A
 // dot grid marks the cell edges a widget can land on. Scrolling over a widget
 // that can be scaled resizes it a step at a time; a step that would leave the
-// screen or cover another widget is refused. "+ frame" in the bar adds an image
-// frame at the free spot nearest the centre; a frame's outline has buttons to
-// change its shape, under the same rule as scrolling, and to remove it. Nothing is
-// written until a drop, a scroll or a button press. Done or Escape (after a click, since
-// the panel takes keyboard focus on demand) leaves.
+// screen or cover another widget is refused. "Frame" in the picker adds an image
+// frame at the free spot nearest the centre. The outline of a widget with more than
+// one shape (a frame, the media player) has a button to change it, under the same
+// rule as scrolling, and a frame's also has one to remove it. Nothing is written
+// until a drop, a scroll or a button press. Escape or the same IPC call leaves.
 PanelWindow {
     id: root
 
@@ -35,9 +36,36 @@ PanelWindow {
     color: "transparent"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "quickshell-layout"
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+    // Escape is the way out from the keyboard, so it works without a click first
+    WlrLayershell.keyboardFocus: root.editing ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-    visible: editing
+    // after leaving, the window stays up until the picker is back in the pill, and lets
+    // clicks through meanwhile
+    visible: false
+    mask: Region { item: root.editing ? scene : null }
+
+    // how far the picker has grown out of the pill: 0 is the pill, 1 open
+    property real grow: 0
+
+    onEditingChanged: {
+        morph.stop()
+        if (editing) {
+            visible = true
+            scene.forceActiveFocus()
+        }
+        morph.to = editing ? 1 : 0
+        morph.start()
+    }
+
+    NumberAnimation {
+        id: morph
+        target: root
+        property: "grow"
+        duration: PillState.morphMs
+        easing.type: PillState.openEase
+        easing.period: PillState.easePeriod
+        onFinished: if (!root.editing) root.visible = false
+    }
 
     IpcHandler {
         target: "layout"
@@ -104,14 +132,15 @@ PanelWindow {
         WidgetLayout.resize(id, to)
     }
 
-    // a frame's next shape, passing over one that does not fit
+    // a widget's next shape, passing over one that does not fit
     function reshape(id) {
-        const names = Object.keys(WidgetLayout.shapes)
+        const shapes = WidgetLayout.shapesOf(id)
+        const names = Object.keys(shapes)
         const at = names.indexOf(WidgetLayout.shapeOf(id))
         const zoom = WidgetLayout.scaleOf(id)
         for (let i = 1; i < names.length; i++) {
             const name = names[(at + i) % names.length]
-            const size = WidgetLayout.shapes[name]
+            const size = shapes[name]
             if (canResize(id, Math.round(size[0] * zoom), Math.round(size[1] * zoom))) {
                 WidgetLayout.save(id, { shape: name })
                 return
@@ -212,6 +241,8 @@ PanelWindow {
         Rectangle {
             anchors.fill: parent
             color: Qt.alpha(Theme.bg, 0.55)
+            opacity: root.editing ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 150 } }
 
             // swallows clicks, so nothing underneath is hit while editing
             MouseArea { anchors.fill: parent }
@@ -309,12 +340,12 @@ PanelWindow {
                 }
 
                 Rectangle {
-                    visible: slot.present && slot.dragging
+                    visible: root.editing && slot.present && slot.dragging
                     x: slot.landing ? slot.landing.px : 0
                     y: slot.landing ? slot.landing.py : 0
                     width: slot.w
                     height: slot.h
-                    radius: 12
+                    radius: Theme.cardRadius
                     color: "transparent"
                     border.width: 1
                     border.color: slot.blocked ? Theme.alert : Qt.alpha(Theme.fg, 0.35)
@@ -323,12 +354,12 @@ PanelWindow {
                 Rectangle {
                     id: frame
 
-                    visible: slot.present
+                    visible: root.editing && slot.present
                     x: slot.homeX + slot.dx
                     y: slot.homeY + slot.dy
                     width: slot.w
                     height: slot.h
-                    radius: 12
+                    radius: Theme.cardRadius
                     color: Qt.alpha(Theme.accent, slot.dragging ? 0.14 : 0.05)
                     border.width: 1
                     border.color: Theme.accent
@@ -411,16 +442,16 @@ PanelWindow {
                         }
                     }
 
-                    // a frame's own buttons, above the drag area so a press on
+                    // a widget's own buttons, above the drag area so a press on
                     // them does not start a drag
                     Rectangle {
-                        visible: WidgetLayout.isFrame(slot.modelData) && !slot.dragging
+                        visible: WidgetLayout.shapesOf(slot.modelData) !== null && !slot.dragging
                         anchors.top: parent.top
                         anchors.right: parent.right
                         anchors.margins: 8
                         width: tools.implicitWidth + 8
                         height: tools.implicitHeight + 8
-                        radius: 12
+                        radius: height / 2
                         color: Qt.alpha(Theme.bg, 0.92)
 
                         Row {
@@ -434,6 +465,7 @@ PanelWindow {
                                 onToggled: root.reshape(slot.modelData)
                             }
                             WidgetGlyph {
+                                visible: WidgetLayout.isFrame(slot.modelData)
                                 glyph: "󰅖"
                                 label: "remove frame"
                                 onToggled: WidgetLayout.remove(slot.modelData)
@@ -446,7 +478,7 @@ PanelWindow {
 
         // the guide lines a drag has lined up with, over the outlines
         Rectangle {
-            visible: root.guideX >= 0
+            visible: root.editing && root.guideX >= 0
             x: root.guideX
             y: 0
             width: 1
@@ -454,7 +486,7 @@ PanelWindow {
             color: Theme.accent
         }
         Rectangle {
-            visible: root.guideY >= 0
+            visible: root.editing && root.guideY >= 0
             x: 0
             y: root.guideY
             width: root.width
@@ -462,71 +494,78 @@ PanelWindow {
             color: Theme.accent
         }
 
-        Rectangle {
-            id: bar
+        // the picker, a notch (or a pill) like the shell's other panels. It hangs from the
+        // top, clear of the widgets that start at the bottom centre.
+        Item {
+            id: picker
 
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 24
-            width: row.implicitWidth + 2 * 16
-            height: 44
-            radius: 12
-            color: Qt.alpha(Theme.bg, 0.92)
-            border.width: 1
-            border.color: Qt.alpha(Theme.border, 0.6)
+            readonly property real openW: row.implicitWidth + 2 * 18
+            // in the bar style the filled strip's height is added, so the buttons sit below it
+            readonly property real topPad: UserSettings.filledBar ? Theme.effectiveBarHeight + 6 : 12
+            readonly property real openH: topPad + row.implicitHeight + 12
+            // grow overshoots past 1 and dips below 0; the picker never draws below the pill
+            readonly property real t: Math.max(0, root.grow)
 
-            Row {
-                id: row
-                anchors.centerIn: parent
-                spacing: 8
+            width: PillState.pillWidth + (openW - PillState.pillWidth) * t
+            height: PillState.pillHeight + (openH - PillState.pillHeight) * t
+            x: (root.width - width) / 2
+            y: PillState.pillTop
 
-                Repeater {
-                    model: Object.keys(WidgetLayout.defaults)
+            Notch {
+                x: -bodyX
+                bodyWidth: picker.width
+                bodyHeight: picker.height
+            }
+
+            Item {
+                anchors.fill: parent
+                clip: true
+
+                // keeps a click or a scroll between the buttons off the outlines underneath
+                MouseArea {
+                    anchors.fill: parent
+                    onWheel: e => e.accepted = true
+                }
+
+                Row {
+                    id: row
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: picker.topPad
+                    spacing: 4
+                    opacity: Math.min(1, picker.t)
+
+                    Repeater {
+                        model: Object.keys(WidgetLayout.defaults)
+
+                        WidgetGlyph {
+                            required property string modelData
+
+                            glyph: WidgetLayout.glyphs[modelData] ?? ""
+                            label: modelData
+                            caption: modelData.charAt(0).toUpperCase() + modelData.slice(1)
+                            checked: WidgetLayout.shown(modelData)
+                            onToggled: WidgetLayout.toggle(modelData)
+                        }
+                    }
+
+                    // sets adding apart from switching on and off
+                    Item {
+                        width: 17
+                        height: 40
+
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 1
+                            height: 24
+                            color: Qt.alpha(Theme.fg, 0.15)
+                        }
+                    }
 
                     WidgetGlyph {
-                        required property string modelData
-
-                        anchors.verticalCenter: parent.verticalCenter
-                        glyph: WidgetLayout.glyphs[modelData] ?? ""
-                        label: modelData
-                        checked: WidgetLayout.shown(modelData)
-                        onToggled: WidgetLayout.toggle(modelData)
-                    }
-                }
-
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "+ frame"
-                    color: addArea.containsMouse ? Theme.accent : Theme.fg
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 12
-                    font.bold: true
-
-                    MouseArea {
-                        id: addArea
-                        anchors.fill: parent
-                        anchors.margins: -4
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.addFrame()
-                    }
-                }
-
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "done"
-                    color: doneArea.containsMouse ? Theme.accent : Theme.fg
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 12
-                    font.bold: true
-
-                    MouseArea {
-                        id: doneArea
-                        anchors.fill: parent
-                        anchors.margins: -8
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.editing = false
+                        glyph: "󰐕"
+                        label: "add frame"
+                        caption: "Frame"
+                        onToggled: root.addFrame()
                     }
                 }
             }

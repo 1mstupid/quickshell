@@ -38,6 +38,11 @@ Item {
     onTextChanged: {
         anim.restart()
     }
+    // a running scroll keeps the distance it started with, so a resize starts it over
+    onOverflowChanged: {
+        if (overflow > 0)
+            anim.restart()
+    }
 
     SequentialAnimation {
         id: anim
