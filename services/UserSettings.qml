@@ -7,7 +7,7 @@ import "Settings.js" as Schema
 // The settings, from the [settings] table of ~/.config/lumin/config.toml (see Config). What can
 // be set, with its type and default, is listed in Settings.js. Widget visibility, what the
 // control drawer offers (brightness and powerProfile also need the hardware), the shape of
-// the bar (barStyle = "notch", "pill" for a floating pill, or "bar" for a filled strip across
+// the bar (barStyle = "notch", "pill" for floating islands, or "bar" for a filled strip across
 // the top with the notch in it; "notch" when missing), the rounding in pixels (cornerRadius = 26,
 // which never goes past half the shorter side of what it rounds), the fonts (bodyFont,
 // displayFont) and clock24 are all keys of that table, for example:
@@ -67,8 +67,6 @@ Singleton {
     property string barStyle: Schema.defaultOf("barStyle")
     readonly property bool pill: barStyle === "pill"
     readonly property bool filledBar: barStyle === "bar"
-    // notch and bar: the workspaces and the clock sit in the screen's top corners
-    readonly property bool cornerModules: !pill
     // 26 is the control panel's, the one the others follow
     property real cornerRadius: Schema.defaultOf("cornerRadius")
     // the panel morph: its time in ms, and the period of the elastic curve (see PillState)

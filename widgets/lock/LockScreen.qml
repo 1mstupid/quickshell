@@ -120,8 +120,8 @@ Item {
         opacity: root.t
     }
 
-    // Center clock emerges from the bar's clock, in the pill or the top-right corner, and
-    // returns to it on unlock
+    // Center clock emerges from the bar's clock in the top-right corner and returns to it on
+    // unlock
     Text {
         id: timeText
         visible: root.primary
@@ -130,30 +130,25 @@ Item {
         font.family: Theme.fontFamilyRounded
         font.bold: true
         font.pixelSize: Math.round(root.height * 0.28)
-        // over the notch: it lands on the pill's clock, not under it
+        // over the notch
         z: 2
         
         transformOrigin: Item.Center
         readonly property real endScale: root.barClockPx / font.pixelSize
         scale: endScale + (1 - endScale) * root.tClamped
-        // fades in on lock, and stays solid on unlock so it lands over the pill, not into it
+        // fades in on lock, and stays solid on unlock so it lands over the bar's clock
         // with the corner clock turned off there is nothing to land on, so it fades out too
-        opacity: root.lock.unlocking && (!cornered || UserSettings.clockModule)
+        opacity: root.lock.unlocking && UserSettings.clockModule
             ? 1 : Math.min(1, root.tClamped * 1.5)
 
-        // Screen center vs Exact Notch body center (accounting for shoulders via bodyX)
         readonly property real screenCenterX: root.width / 2
         readonly property real screenCenterY: root.height / 2
 
-        readonly property real notchCenterX: notch.x + notch.bodyX + notch.bodyWidth / 2
-        readonly property real notchCenterY: notch.y + notch.bodyHeight / 2
-
-        // where the bar's clock is: in the pill, which is the notch here, or in the corner
-        readonly property bool cornered: UserSettings.cornerModules
-        readonly property real homeX: cornered ? root.width - PillState.clockInset : notchCenterX
-        readonly property real homeY: cornered ? PillState.pillTop + PillState.pillHeight / 2 : notchCenterY
-        // the bounce past a corner would carry the clock off the screen, so it stops there
-        readonly property real travel: cornered ? Math.max(0, root.t) : root.t
+        // where the bar's clock is
+        readonly property real homeX: root.width - PillState.clockInset
+        readonly property real homeY: PillState.pillTop + PillState.pillHeight / 2
+        // the bounce past the corner would carry the clock off the screen, so it stops there
+        readonly property real travel: Math.max(0, root.t)
 
         x: (screenCenterX * travel + homeX * (1 - travel)) - (width / 2)
         y: (screenCenterY * travel + homeY * (1 - travel)) - (height / 2)

@@ -2,11 +2,11 @@ import QtQuick
 import "../../services"
 import "../notch"
 
-// The control drawer: the control panel (ControlPage) in a card that grows out of the clock,
-// which is the top-right corner in the notch and bar styles and the centre pill in the pill
-// style. An item of the origin bar's window (Bar.qml). A click on the corner clock or
-// `qs ipc call drawer toggle` opens it (see DrawerState); Escape or a click outside closes it,
-// and Escape from one of its lists goes back to the switches first.
+// The control drawer: the control panel (ControlPage) in a card that grows out of the clock in
+// the top-right corner (a floating card in the pill style). An item of the origin bar's window
+// (Bar.qml). A click on the corner clock or `qs ipc call drawer toggle` opens it (see
+// DrawerState); Escape or a click outside closes it, and Escape from one of its lists goes back
+// to the switches first.
 Item {
     id: root
 
@@ -14,7 +14,6 @@ Item {
     anchors.fill: parent
 
     // ── Geometry ───────────────────────────────────────────────────────────
-    readonly property bool cornered: PillState.atCorner("drawer")
     readonly property int topPad: 14
     readonly property int panelW: page.cardWidth
     // as tall as the page's rows; a change on an open drawer is eased
@@ -125,9 +124,9 @@ Item {
         bodyHeight: card.height
         x: card.x - bodyX
         y: card.y
-        // in a corner the card is flush with the screen's right edge
-        rightShoulder: !root.cornered
-        bottomRightSquare: root.cornered
+        // flush with the screen's right edge, but for the pill style, which rounds every corner
+        rightShoulder: false
+        bottomRightSquare: true
     }
 
     Rectangle {
@@ -135,7 +134,7 @@ Item {
 
         width: root.startW + (root.panelW - root.startW) * Math.max(0, root.t)
         height: root.startH + (root.panelH - root.startH) * Math.max(0, root.t)
-        x: root.cornered ? root.width - width : (root.width - width) / 2
+        x: root.width - PillState.edgeGap - width
         y: PillState.pillTop
         color: "transparent"
         clip: true
@@ -155,7 +154,7 @@ Item {
             // content fades in during the second half of the morph
             ControlPage {
                 id: page
-                x: root.cornered ? parent.width - width : (parent.width - width) / 2
+                x: parent.width - width
                 y: root.topPad
                 opacity: Math.max(0, (root.t - 0.5) * 2)
             }
