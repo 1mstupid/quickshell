@@ -129,7 +129,7 @@ PanelWindow {
 
         // where the text's side starts, and its inner margin
         readonly property int infoX: landscape ? coverW : 0
-        readonly property int pad: root.px(18)
+        readonly property int pad: root.px(14)
 
         width: root.implicitWidth
         height: root.implicitHeight
@@ -293,7 +293,7 @@ PanelWindow {
             id: info
             x: card.infoX + card.pad
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: root.px(16)
+            anchors.bottomMargin: root.px(14)
             width: card.width - card.infoX - 2 * card.pad
             spacing: root.px(4)
 

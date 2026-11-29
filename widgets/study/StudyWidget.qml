@@ -100,7 +100,7 @@ PanelWindow {
         readonly property int pad: 14
 
         width: root.width
-        height: WidgetLayout.cardHeight(col.implicitHeight + 2 * pad)
+        height: col.implicitHeight + 2 * pad
         radius: Theme.cardRadius
         // translucent under the Liquid glass setting, so a compositor blur shows through the card
         color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 0.92)
@@ -145,7 +145,7 @@ PanelWindow {
                 id: chart
 
                 readonly property int labelW: 25
-                readonly property int rowH: 14
+                readonly property int rowH: 15
                 // a whole number of pixels per cell, so the lines stay sharp
                 readonly property int cellW: Math.floor((width - labelW - 1) / 6)
                 readonly property int gridW: cellW * 6
