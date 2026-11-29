@@ -34,6 +34,8 @@ const SETTINGS = [
     { key: "pomo", type: "bool", def: false, group: "bar", label: "Pomodoro Module" },
     { key: "network", type: "bool", def: false, group: "bar", label: "Network Module" },
     { key: "battery", type: "bool", def: false, group: "bar", label: "Battery Module" },
+    // apps' tray icons; the strip's "Tray Module" is its page of files
+    { key: "systemTray", type: "bool", def: false, group: "bar", label: "System Tray Module" },
     // the pill always has its clock
     { key: "clockModule", type: "bool", def: true, styles: ["notch", "bar"], group: "bar", label: "Clock Module" },
 
