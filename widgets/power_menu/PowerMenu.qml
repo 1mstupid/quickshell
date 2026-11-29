@@ -6,10 +6,11 @@ import "../../services"
 import "../notch"
 import "../focus_notch"
 
-// Power menu. A row of round glyph buttons that morphs out of the clock in the top-right
-// corner like the other panels, with the uptime above and the selected action's name below.
-// Reboot and power off take a hold (Enter, or a press on the button), so a stray key cannot
-// switch the machine off. Toggled by `qs ipc call powermenu toggle`.
+// Power menu. A row of round glyph buttons that morphs out of the clock (the top-right
+// corner, or the centre pill in the pill style) like the other panels, with the uptime above
+// and the selected action's name below. Reboot and power off take a hold (Enter, or a press
+// on the button), so a stray key cannot switch the machine off. Toggled by
+// `qs ipc call powermenu toggle`.
 PanelWindow {
     id: root
 
@@ -32,6 +33,8 @@ PanelWindow {
     // 4 × 40 buttons, 3 gaps of 10, side margins; the uptime above and the name below
     readonly property int panelW: 236
     readonly property int panelH: 104
+
+    readonly property bool cornered: PillState.atCorner("powermenu")
 
     // where the card grows from: the clock, or the card of the panel that gave way to this one
     property real startW: PillState.originW("powermenu")
@@ -261,9 +264,9 @@ PanelWindow {
         bodyHeight: card.height
         x: card.x - bodyX
         y: card.y
-        // flush with the screen's right edge, but for the pill style, which rounds every corner
-        rightShoulder: false
-        bottomRightSquare: true
+        // in a corner the card is flush with the screen's right edge
+        rightShoulder: !root.cornered
+        bottomRightSquare: root.cornered
     }
 
     Rectangle {
@@ -275,7 +278,7 @@ PanelWindow {
 
         width: fromW + (root.panelW - fromW) * Math.max(0, root.t)
         height: fromH + (root.panelH - fromH) * Math.max(0, root.t)
-        x: root.width - PillState.edgeGap - width
+        x: root.cornered ? root.width - width : (root.width - width) / 2
         y: PillState.pillTop
         color: "transparent"
         clip: true

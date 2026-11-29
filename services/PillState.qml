@@ -3,9 +3,9 @@ import QtQuick
 import Quickshell
 
 // Shared state for the bar pill and the morphing panels (wallpaper and colorscheme pickers,
-// app launcher, control drawer, power menu, lockscreen). The bar fades its centre pill while a
-// panel owns it, and the owning panel grows out of the origin pill. The panels that belong to
-// the clock grow out of the top-right corner instead, where the clock is.
+// app launcher, control drawer, power menu, lockscreen). The bar fades its pill from `progress` while a panel
+// owns it, and the owning panel grows out of the origin pill. The panels that belong to the
+// clock grow out of the top-right corner instead, in the styles that have the clock there.
 QtObject {
     id: root
 
@@ -16,7 +16,7 @@ QtObject {
 
     // the panels that open from the clock
     readonly property var clockPanels: ["drawer", "powermenu"]
-    function atCorner(name) { return clockPanels.includes(name) }
+    function atCorner(name) { return UserSettings.cornerModules && clockPanels.includes(name) }
     // which of the two places the open panel holds: its content gives way to the panel
     readonly property bool cornerOwned: atCorner(owner)
     readonly property bool centreOwned: active && !cornerOwned
@@ -31,8 +31,6 @@ QtObject {
     readonly property int morphMs: Math.round(UserSettings.morphMs)
     // the lock screen's fade-in and reversed unlock: longer, so the elastic bounce reads
     readonly property int lockMs: 420
-    // how far the pill style's islands float from the screen's edges; the others are flush
-    readonly property real edgeGap: UserSettings.pill ? 8 : 0
     // how far the pill drops in the lock state; the bar's pill drops by the same amount while locked
     readonly property int lockDrop: 20
     // true from the lock until the centre clock lands back on the bar: the bar's pill sits dropped
@@ -89,8 +87,8 @@ QtObject {
     property real pillTop: 8
     property real pillWidth: 120
     property real pillHeight: 30
-    // how far the corner clock's centre is from the screen's right edge, written by the origin
-    // bar: the lock screen's clock leaves from there and lands there
+    // how far the corner clock's centre is from the screen's right edge (notch and bar styles),
+    // written by the origin bar: the lock screen's clock leaves from there and lands there
     property real clockInset: 0
     // the width of the top-right notch, written by the origin bar
     property real cornerWidth: 0

@@ -6,7 +6,7 @@ import "../../services"
 // bodyWidth x bodyHeight. A shoulder adds to the width on its side, so the
 // body starts at x = bodyX. Content should be placed inside the body.
 // With the `pill` setting it is a pill instead: all four corners round and no
-// shoulders, for islands that float clear of the screen edge (see PillState.edgeGap).
+// shoulders, for a bar that floats clear of the screen edge (see Bar.topGap).
 // With the "bar" style the screen's top is a filled strip (see Bar), so the shoulders flare
 // from the strip's lower edge instead, and a panel reads as part of the strip.
 Canvas {
