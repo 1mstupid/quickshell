@@ -7,7 +7,8 @@
 // `value`s in its `options`, each shown by its `label`).
 // For the panel a number also has a `step` and a `unit`, and a widget a `layout` id: its
 // visibility is kept in layout.json once that has one (see WidgetLayout), so the panel
-// goes through that. No QML types, so the list can be checked with plain node.
+// goes through that. A setting with `styles` only has a row while one of those bar styles is
+// on. No QML types, so the list can be checked with plain node.
 
 // the pages of the panel, in order; a group with no setting has no page
 const GROUPS = [
@@ -25,14 +26,16 @@ const SETTINGS = [
       options: [{ value: "notch", label: "Notch" },
                 { value: "pill", label: "Pill" },
                 { value: "bar", label: "Bar" }] },
+    // the pill split into three: workspaces, clock and the other modules
+    { key: "islands", type: "bool", def: true, styles: ["pill"], group: "bar", label: "Floating islands" },
     { key: "wave", type: "bool", def: false, group: "bar", label: "Media Module" },
     { key: "workspaces", type: "bool", def: false, group: "bar", label: "Workspaces Module" },
     { key: "recording", type: "bool", def: false, group: "bar", label: "Recording Module" },
     { key: "pomo", type: "bool", def: false, group: "bar", label: "Pomodoro Module" },
     { key: "network", type: "bool", def: false, group: "bar", label: "Network Module" },
     { key: "battery", type: "bool", def: false, group: "bar", label: "Battery Module" },
-    // notch and bar only: the pill always has its clock
-    { key: "clockModule", type: "bool", def: true, group: "bar", label: "Clock Module" },
+    // the pill always has its clock
+    { key: "clockModule", type: "bool", def: true, styles: ["notch", "bar"], group: "bar", label: "Clock Module" },
 
 
     { key: "cornerRadius", type: "number", def: 26, min: 0, max: 40, step: 1, unit: "px", group: "bar", label: "Corner radius" },
@@ -84,6 +87,11 @@ const SETTINGS = [
 
 function find(key) {
     return SETTINGS.find(s => s.key === key)
+}
+
+// whether the panel shows the setting's row while the bar has this style
+function appliesTo(s, barStyle) {
+    return !s.styles || s.styles.includes(barStyle)
 }
 
 function defaultOf(key) {

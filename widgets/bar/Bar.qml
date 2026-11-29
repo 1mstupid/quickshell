@@ -38,7 +38,8 @@ PanelWindow {
     // notch sits in a filled strip across the top. Every panel grows from the centre one,
     // through PillState.pillTop, but for the clock's own (the control drawer and the power
     // menu). In notch and bar the workspaces are in the top-left corner and Wi-Fi, battery and
-    // the clock in the top-right; the pill holds them all itself.
+    // the clock in the top-right. The pill keeps them all in the middle, around its clock: as
+    // one pill, or as three islands close together.
     readonly property real topGap: UserSettings.pill ? 8 : 0
 
     // the pointer area of the pill also takes a margin below and around it (hoverZone)
@@ -69,6 +70,19 @@ PanelWindow {
         Region { item: cornerWorkspaces }
         // the top-right corner, which opens the control drawer
         Region { item: root.isOrigin && UserSettings.cornerModules ? cornerButton : null }
+        // the side islands, which are outside the centre one; none while a panel covers them
+        Region {
+            x: pill.x - pill.innerGap - pill.leftIsland
+            y: pill.y
+            width: pill.panelOwns ? 0 : pill.leftIsland
+            height: pill.height
+        }
+        Region {
+            x: pill.x + pill.width + pill.innerGap
+            y: pill.y
+            width: pill.panelOwns ? 0 : pill.rightIsland
+            height: pill.height
+        }
     }
 
     // the focus notch's pointer area: the pill with a margin, so a near miss still opens it
@@ -76,6 +90,9 @@ PanelWindow {
         id: hoverZone
         anchors.fill: pill
         anchors.margins: -root.hoverPad
+        // not over the side islands
+        anchors.leftMargin: pill.islands ? -pill.innerGap : -root.hoverPad
+        anchors.rightMargin: pill.islands ? -pill.innerGap : -root.hoverPad
         HoverHandler {
             id: pillHover
             enabled: root.isOrigin
@@ -213,6 +230,12 @@ PanelWindow {
         // Symmetrical side width keeps the clock dead-center; collapses to 0 when only the clock is shown
         readonly property int side: Math.max(leftW, rightW)
 
+        // the pill style as islands: this one holds the clock, and the other two sit beside it,
+        // each as wide as its modules (0 with none to show)
+        readonly property bool islands: UserSettings.pill && UserSettings.islands
+        readonly property real leftIsland: islands && leftW > 0 ? workspaces.implicitWidth + 2 * pad : 0
+        readonly property real rightIsland: islands && rightW > 0 ? rightRow.implicitWidth + 2 * pad : 0
+
         y: Overview.open ? -(height + root.topGap)
            // the strip's contents stay in it on unlock; the other styles drop and bounce back
            : root.topGap + (PillState.pillDropped && !UserSettings.filledBar ? PillState.lockDrop : 0)
@@ -229,6 +252,7 @@ PanelWindow {
         width: volumeOn ? volumeRow.implicitWidth + 4 * pad
              : lockOn ? lockRow.implicitWidth + 4 * pad
              : UserSettings.cornerModules ? Math.max(minW, splitW + 2 * pad)
+             : islands ? clock.implicitWidth + 2 * pad
              : clock.implicitWidth + 2 * (pad + side)
         height: Theme.effectiveBarHeight
 
@@ -261,6 +285,20 @@ PanelWindow {
             bodyHeight: pill.height
         }
 
+        // the side islands, children of the centre one: they move and give way to a panel with it
+        Notch {
+            visible: pill.leftIsland > 0
+            x: -pill.innerGap - width
+            bodyWidth: pill.leftIsland
+            bodyHeight: pill.height
+        }
+        Notch {
+            visible: pill.rightIsland > 0
+            x: pill.width + pill.innerGap
+            bodyWidth: pill.rightIsland
+            bodyHeight: pill.height
+        }
+
         // a file dragged onto the pill opens the share panel and joins its queue (origin screen only)
         DropArea {
             anchors.fill: parent
@@ -278,11 +316,11 @@ PanelWindow {
         Workspaces {
             id: workspaces
             anchors.verticalCenter: parent.verticalCenter
-            anchors.left: parent.left
-            anchors.leftMargin: pill.pad
+            x: pill.islands ? pill.pad - pill.innerGap - pill.leftIsland : pill.pad
             outputName: root.modelData.name
 
-            opacity: pill.contentHidden ? 0 : 1
+            // an island of its own stays up under the volume readout
+            opacity: pill.contentHidden && !pill.islands ? 0 : 1
             Behavior on opacity { enabled: !PillState.returning; NumberAnimation { duration: 120 } }
             // in notch and bar they are in the corner instead
             visible: UserSettings.workspaces && !UserSettings.cornerModules
@@ -292,12 +330,11 @@ PanelWindow {
         Row {
             id: rightRow
             anchors.verticalCenter: parent.verticalCenter
-            anchors.right: parent.right
-            anchors.rightMargin: pill.pad
+            x: pill.islands ? pill.width + pill.innerGap + pill.pad : pill.width - width - pill.pad
             spacing: Math.round(4 * Theme.barScale)
             visible: !UserSettings.cornerModules
 
-            opacity: pill.contentHidden ? 0 : 1
+            opacity: pill.contentHidden && !pill.islands ? 0 : 1
             Behavior on opacity { enabled: !PillState.returning; NumberAnimation { duration: 120 } }
 
             Network {

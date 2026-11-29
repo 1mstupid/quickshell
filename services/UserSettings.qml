@@ -8,9 +8,10 @@ import "Settings.js" as Schema
 // be set, with its type and default, is listed in Settings.js. Widget visibility, what the
 // control drawer offers (brightness and powerProfile also need the hardware), the shape of
 // the bar (barStyle = "notch", "pill" for a floating pill, or "bar" for a filled strip across
-// the top with the notch in it; "notch" when missing), the rounding in pixels (cornerRadius = 26,
-// which never goes past half the shorter side of what it rounds), the fonts (bodyFont,
-// displayFont) and clock24 are all keys of that table, for example:
+// the top with the notch in it; "notch" when missing; `islands` splits the pill in three), the
+// rounding in pixels (cornerRadius = 26, which never goes past half the shorter side of what it
+// rounds), the fonts (bodyFont, displayFont) and clock24 are all keys of that table, for
+// example:
 //   [settings]
 //   barStyle = "pill"
 //   cornerRadius = 26
@@ -67,6 +68,8 @@ Singleton {
     property string barStyle: Schema.defaultOf("barStyle")
     readonly property bool pill: barStyle === "pill"
     readonly property bool filledBar: barStyle === "bar"
+    // the pill style as separate islands, rather than one pill
+    property bool islands: Schema.defaultOf("islands")
     // notch and bar: the workspaces and the clock sit in the screen's top corners
     readonly property bool cornerModules: !pill
     // 26 is the control panel's, the one the others follow

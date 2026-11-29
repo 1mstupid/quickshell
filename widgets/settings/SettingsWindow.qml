@@ -273,6 +273,9 @@ PanelWindow {
                                 required property var modelData
                                 required property int index
                                 width: list.width
+                                // hidden, not taken out of the model, so that the row of
+                                // the bar style is not rebuilt under the click that changes it
+                                visible: Schema.appliesTo(modelData, UserSettings.barStyle)
 
                                 // a thin rule between the rows
                                 Rectangle {
