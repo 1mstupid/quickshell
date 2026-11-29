@@ -4,20 +4,17 @@ import Quickshell.Services.Pipewire
 import "../../services"
 import "../../services/menu"
 
-// The control panel: a page of the focus notch. The gear at the right of the notch's
-// header opens it from any page (and leaves it again), and so does
-// `qs ipc call drawer toggle`; it has no tab of its own. Tiles for the quick switches,
+// The control panel, shown by the control drawer (Drawer.qml). Tiles for the quick switches,
 // sliders for display and sound, and the power profile. Brightness and the profile only
 // show on hardware that has them, and every item can be turned off in config.toml.
 // The Wi-Fi and Bluetooth tiles switch on a tap and open their list from the
 // arrow; the VPN tile opens its list. A list replaces the switches until Back.
-// The arrow on Sound opens the per-app volumes. The notch sizes its card to this page:
+// The arrow on Sound opens the per-app volumes. The drawer sizes its card to this page:
 // 340 wide, and as tall as the rows are.
 Item {
     id: root
 
     readonly property int cardWidth: 340
-    // the sides line up with the notch's header
     readonly property int pad: 18
     readonly property int bottomPad: 14
     readonly property int tileGap: 8
@@ -36,7 +33,7 @@ Item {
     readonly property bool inView: view !== ""
 
     // Escape from a list goes back to the switches; false when there is no list to leave,
-    // and then the notch closes
+    // and then the drawer closes
     function leaveView(): bool {
         if (!inView)
             return false
@@ -44,7 +41,7 @@ Item {
         return true
     }
 
-    // run once the notch has closed, so it is not in the shot
+    // run once the drawer has closed, so it is not in the shot
     readonly property var screenshotCommand: ["quickshell", "-p", Quickshell.shellDir, "ipc", "call", "screenshot", "capture"]
 
     // the per-app volume list under the volume slider; a right click on its icon toggles it

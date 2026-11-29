@@ -144,7 +144,7 @@ Item {
         function onOwnerChanged() {
             if (PillState.owner !== "colorschemes" && root.visible) {
                 // a panel took the pill: hand our card over, or shrink back when nothing did
-                if (PillState.owner !== "") root.giveWay()
+                if (PillState.handsOver("colorschemes")) root.giveWay()
                 else root.close()
             }
         }

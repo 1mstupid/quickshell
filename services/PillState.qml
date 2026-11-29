@@ -3,14 +3,26 @@ import QtQuick
 import Quickshell
 
 // Shared state for the bar pill and the morphing panels (wallpaper and colorscheme pickers,
-// app launcher, control panel, lockscreen). The bar fades its pill from `progress` while a panel
-// owns it, and the owning panel grows out of the origin pill.
+// app launcher, control drawer, power menu, lockscreen). The bar fades its pill from `progress` while a panel
+// owns it, and the owning panel grows out of the origin pill. The panels that belong to the
+// clock grow out of the top-right corner instead, in the styles that have the clock there.
 QtObject {
     id: root
 
-    // which panel owns the pill: "", "wallpapers", "colorschemes", "applauncher", "clipboard", "focus", "share", or "lock"
+    // which panel is open: "", "wallpapers", "colorschemes", "applauncher", "clipboard", "focus",
+    // "share", "drawer", "powermenu", or "lock". One at a time, wherever it grows from.
     property string owner: ""
     readonly property bool active: owner !== ""
+
+    // the panels that open from the clock
+    readonly property var clockPanels: ["drawer", "powermenu"]
+    function atCorner(name) { return UserSettings.cornerModules && clockPanels.includes(name) }
+    // which of the two places the open panel holds: its content gives way to the panel
+    readonly property bool cornerOwned: atCorner(owner)
+    readonly property bool centreOwned: active && !cornerOwned
+    // whether the open panel takes over the card of the panel `name`: only from the same
+    // place, or else `name` closes back to its own
+    function handsOver(name) { return active && atCorner(owner) === atCorner(name) }
     // true from the start of a panel's close until the pill is released: the panel is shrinking
     // back into the pill, so the bar's content returns with it instead of after the morph
     property bool returning: false
@@ -51,11 +63,14 @@ QtObject {
         return true
     }
 
-    // the size a panel starts growing from, read once by the panel that opens: the card
-    // it takes over, else the pill
-    function takeOver() {
+    // the width of the notch a panel grows from
+    function originW(name) { return atCorner(name) ? cornerWidth : pillWidth }
+
+    // the size a panel starts growing from, read once by the panel that opens: the card it
+    // takes over, else its notch. The centre panels need not give their name.
+    function takeOver(name) {
         const from = takeoverW > 0 ? { w: takeoverW, h: takeoverH, taken: true }
-                                   : { w: pillWidth, h: pillHeight, taken: false }
+                                   : { w: originW(name), h: pillHeight, taken: false }
         takeoverW = 0
         takeoverH = 0
         return from
@@ -75,4 +90,6 @@ QtObject {
     // how far the corner clock's centre is from the screen's right edge (notch and bar styles),
     // written by the origin bar: the lock screen's clock leaves from there and lands there
     property real clockInset: 0
+    // the width of the top-right notch, written by the origin bar
+    property real cornerWidth: 0
 }

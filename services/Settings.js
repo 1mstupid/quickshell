@@ -31,6 +31,8 @@ const SETTINGS = [
     { key: "pomo", type: "bool", def: false, group: "bar", label: "Pomodoro Module" },
     { key: "network", type: "bool", def: false, group: "bar", label: "Network Module" },
     { key: "battery", type: "bool", def: false, group: "bar", label: "Battery Module" },
+    // notch and bar only: the pill always has its clock
+    { key: "clockModule", type: "bool", def: true, group: "bar", label: "Clock Module" },
 
 
     { key: "cornerRadius", type: "number", def: 26, min: 0, max: 40, step: 1, unit: "px", group: "bar", label: "Corner radius" },

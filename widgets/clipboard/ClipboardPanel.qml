@@ -125,7 +125,7 @@ Item {
         target: PillState
         function onOwnerChanged() {
             if (PillState.owner !== "clipboard" && root.visible) {
-                if (PillState.owner !== "") root.giveWay()
+                if (PillState.handsOver("clipboard")) root.giveWay()
                 ClipboardHistory.hide()
             }
         }

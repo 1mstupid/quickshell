@@ -66,6 +66,7 @@ Scope {
         ClipboardHistory.hide()
         PowerMenuState.hide()
         FocusNotchState.hide()
+        DrawerState.hide()
         ShareService.close()
         if (PillState.active) {
             PillState.locking = true

@@ -1,0 +1,55 @@
+import QtQuick
+import "../../services"
+
+// Recording indicator: the time so far and a blinking dot, shown while recording; a click
+// stops it.
+Item {
+    id: root
+
+    // the bar's Recorder
+    required property var source
+
+    implicitWidth: recRow.implicitWidth
+    implicitHeight: recRow.implicitHeight
+    opacity: source.recording ? 1 : 0
+    visible: UserSettings.recording && opacity > 0
+
+    Behavior on opacity {
+        NumberAnimation { duration: 150; easing.type: Easing.OutQuad }
+    }
+
+    Row {
+        id: recRow
+        spacing: 4
+
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.source.fmt(root.source.elapsed)
+            font.family: Theme.fontFamilyAlt
+            font.pixelSize: 11
+            font.bold: true
+            color: Theme.red
+        }
+        Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            width: 5
+            height: 5
+            radius: 2.5
+            color: Theme.red
+
+            SequentialAnimation on opacity {
+                running: root.source.recording
+                loops: Animation.Infinite
+                NumberAnimation { to: 0.2; duration: 600 }
+                NumberAnimation { to: 1; duration: 600 }
+            }
+        }
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        anchors.margins: -4
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.source.stop()
+    }
+}

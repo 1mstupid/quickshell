@@ -10,7 +10,6 @@ import "../../services"
 import "../../services/menu"
 import "../notch"
 import "../bar/media"
-import "../drawer"
 import "../bar"
 
 // The focus notch: the bar's center pill grows into the task timer and, on a
@@ -36,9 +35,6 @@ import "../bar"
 //   Buds   the battery of the Galaxy Buds, left, right and case, and how they are worn.
 //   Tray   favourite files as a carousel: a search, a click opens one with xdg-open, and a
 //          file dropped on the page is kept. Kept apart from the queue of the Share page.
-// The gear at the right of the header, on every page, opens the control panel (ControlPage):
-// a page with no tab, narrower than the others and as tall as its rows, and the gear leaves
-// it again. `qs ipc call drawer toggle` opens it too.
 // The strip closes when the pointer leaves it; the open panel closes on Escape
 // or a click outside.
 Item {
@@ -47,7 +43,7 @@ Item {
     // hosted by the origin bar's window, like the pickers, so it grows out of the pill
     visible: false
 
-    // the whole screen, as the bar's window is: the control page is as tall as its rows
+    // the whole screen, as the bar's window is
     anchors.fill: parent
     onTChanged: if (morph.running && morph.to === 0 && t <= 0) visible = false
 
@@ -61,26 +57,10 @@ Item {
     readonly property int hoverH: 88
     readonly property int openW: 580
     readonly property int openH: 260
-    // The card's size on the open panel. The pages share openW x openH; the control page is
-    // narrower and as tall as its rows. The card eases from one to the other, and the
-    // pages stay at their own size under it, so none of them is stretched on the way.
-    readonly property bool onControl: tab === "control"
-    property real shownW: onControl ? controlPage.width : openW
-    property real shownH: onControl ? controlPage.y + controlPage.height : openH
-    // only a change on an open panel is eased; opening goes straight to the size
-    Behavior on shownW {
-        enabled: root.expand > 0.99
-        NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
-    }
-    Behavior on shownH {
-        enabled: root.expand > 0.99
-        NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
-    }
-
     // "" closed, "hover" the strip, "open" the full panel
     property string stage: ""
-    // the open panel's page: "home", "day", "week", "focus", "ports", "usage", "share", "buds", "tray" or "control", remembered
-    // across openings (the control page is not: it is left when the panel closes)
+    // the open panel's page: "home", "day", "week", "focus", "ports", "usage", "share", "buds" or
+    // "tray", remembered across openings
     // a page the settings turn off is not shown; the first one that is on takes its place
     readonly property string tab: FocusNotchState.pageOn(FocusNotchState.page) ? FocusNotchState.page : (pages[0] ?? "home")
     readonly property var pages: ["home", "day", "week", "focus", "ports", "usage", "share", "buds", "tray"].filter(FocusNotchState.pageOn)
@@ -101,9 +81,6 @@ Item {
     onTabChanged: if (tab === "day" || tab === "week" || tab === "focus") lastWork = tab
     // wraps at both ends
     function stepPage(delta) {
-        // the control page is not in the row of pages
-        if (onControl)
-            return
         const n = pages.length
         FocusNotchState.setPage(pages[(pageIndex + delta + n) % n])
     }
@@ -419,7 +396,7 @@ Item {
             
         if (stage === "open") {
             Sounds.play("close-notch")
-            const from = Math.max(0, Math.min(1, (card.width - PillState.pillWidth) / (shownW - PillState.pillWidth)))
+            const from = Math.max(0, Math.min(1, (card.width - PillState.pillWidth) / (openW - PillState.pillWidth)))
             shrinkAnim.stop()
             shrinkP = from
             shrinking = true
@@ -474,7 +451,6 @@ Item {
             root.chime()
             if (root.t < 0.5) {
                 root.visible = false
-                FocusNotchState.leaveControl()
                 if (PillState.owner === "focus")
                     PillState.owner = ""
             }
@@ -501,9 +477,9 @@ Item {
             if (FocusNotchState.openRequested && !FocusNotchState.available) {
                 FocusNotchState.openRequested = false
             } else if (FocusNotchState.openRequested) {
-                // the control panel takes the pill from another panel, as it did as a window
+                // asked by name, it also takes over from the control drawer
                 if (root.stage !== "open" && (root.canTake || root.stage === "hover"
-                        || FocusNotchState.page === "control"))
+                        || PillState.owner === "drawer"))
                     root.show("open")
             } else if (root.stage !== "") {
                 root.close()
@@ -517,7 +493,7 @@ Item {
         function onOwnerChanged() {
             if (PillState.owner !== "focus" && root.stage !== "") {
                 // a panel took the pill: hand our card over, or shrink back when nothing did
-                if (PillState.owner !== "") root.giveWay()
+                if (PillState.handsOver("focus")) root.giveWay()
                 else root.close()
             }
         }
@@ -551,11 +527,11 @@ Item {
         readonly property real startH: root.takeH > 0 ? root.takeH : stripH
 
         width: root.shrinking
-            ? PillState.pillWidth + (root.shownW - PillState.pillWidth) * Math.max(0, root.shrinkP)
-            : startW + (root.shownW - startW) * Math.max(0, root.expand)
+            ? PillState.pillWidth + (root.openW - PillState.pillWidth) * Math.max(0, root.shrinkP)
+            : startW + (root.openW - startW) * Math.max(0, root.expand)
         height: root.shrinking
-            ? PillState.pillHeight + (root.shownH - PillState.pillHeight) * Math.max(0, root.shrinkP)
-            : startH + (root.shownH - startH) * Math.max(0, root.expand)
+            ? PillState.pillHeight + (root.openH - PillState.pillHeight) * Math.max(0, root.shrinkP)
+            : startH + (root.openH - startH) * Math.max(0, root.expand)
         x: (root.width - width) / 2
         y: PillState.pillTop
         color: "transparent"
@@ -597,11 +573,7 @@ Item {
             id: keyHost
             anchors.fill: parent
             focus: true
-            Keys.onEscapePressed: {
-                // a list on the control page goes back to the switches first
-                if (!(root.onControl && controlPage.leaveView()))
-                    root.close()
-            }
+            Keys.onEscapePressed: root.close()
             // Left, Right, Up, Down, Enter, X and S are the tray's, on its page; Tab and Shift+Tab move between pages
             Keys.onLeftPressed: event => {
                 if (root.tab === "tray") {
@@ -962,11 +934,10 @@ Item {
 
             // header: the Home and Work tabs and, on Work, the Day | Week switch. The
             // tab that is on grows into a pill with its name; the other stays an icon.
-            // It is as wide as the page, so the gear stays at the corner on the narrow one.
             Item {
-                x: (panel.width - root.shownW) / 2 + 18
+                x: 18
                 y: 8
-                width: root.shownW - 36
+                width: panel.width - 36
                 height: 30
 
                 Row {
@@ -1034,8 +1005,7 @@ Item {
 
                 // on Work: what is playing
                 Row {
-                    anchors.right: gear.left
-                    anchors.rightMargin: 6
+                    anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 6
                     opacity: root.onWork ? 1 : 0
@@ -1094,38 +1064,6 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 playing: media.playing
                             }
-                        }
-                    }
-                }
-
-                // the gear, on every page: the control panel, and back from it
-                Rectangle {
-                    id: gear
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 24
-                    height: 24
-                    radius: 12
-                    color: gearMouse.containsMouse ? Qt.alpha(Theme.fg, 0.2) : Qt.alpha(Theme.fg, 0.08)
-                    Behavior on color { ColorAnimation { duration: 120 } }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: "Control page"
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "󰒓"
-                        color: root.onControl ? Theme.accent : Qt.alpha(Theme.fg, 0.7)
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 13
-                    }
-                    MouseArea {
-                        id: gearMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            FocusNotchState.toggleGear()
-                            keyHost.forceActiveFocus()
                         }
                     }
                 }
@@ -2749,16 +2687,6 @@ Item {
                 y: 72
                 width: panel.width - 24
                 height: panel.height - y - 10
-            }
-
-            // ── Control: the switches and sliders, from the gear ───────────
-            // centred under the header; taller than the panel, the card's clip does the rest
-            ControlPage {
-                id: controlPage
-                visible: root.onControl
-                x: (panel.width - width) / 2
-                // 12 px under the header
-                y: 50
             }
         }
     }
