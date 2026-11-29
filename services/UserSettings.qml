@@ -54,6 +54,7 @@ Singleton {
     property bool battery: Schema.defaultOf("battery")
     property bool clockModule: Schema.defaultOf("clockModule")
     property bool network: Schema.defaultOf("network")
+    property bool systemTray: Schema.defaultOf("systemTray")
     property bool wave: Schema.defaultOf("wave")
     property bool recording: Schema.defaultOf("recording")
     property bool pomo: Schema.defaultOf("pomo")

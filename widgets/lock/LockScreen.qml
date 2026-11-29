@@ -150,7 +150,8 @@ Item {
 
         // where the bar's clock is: in the pill, which is the notch here, or in the corner
         readonly property bool cornered: UserSettings.cornerModules
-        readonly property real homeX: cornered ? root.width - PillState.clockInset : notchCenterX
+        readonly property real homeX: cornered ? root.width - PillState.clockInset
+                                               : notchCenterX + PillState.clockShift
         readonly property real homeY: cornered ? PillState.pillTop + PillState.pillHeight / 2 : notchCenterY
         // the bounce past a corner would carry the clock off the screen, so it stops there
         readonly property real travel: cornered ? Math.max(0, root.t) : root.t
