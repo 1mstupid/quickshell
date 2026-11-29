@@ -128,11 +128,14 @@ Singleton {
         return 0
     }
 
-    function clampScale(v) { return Math.min(maxScale, Math.max(minScale, v)) }
+    // the media player stops at its standard sizes, the frames' own at scale 1
+    function clampScale(id, v) {
+        return Math.min(id === "media" ? 1 : maxScale, Math.max(minScale, v))
+    }
 
     function scaleOf(id) {
         const e = entries[id]
-        return e && typeof e.scale === "number" && isFinite(e.scale) ? clampScale(e.scale) : 1
+        return e && typeof e.scale === "number" && isFinite(e.scale) ? clampScale(id, e.scale) : 1
     }
 
     function canScale(id) { return isFrame(id) || scalable.includes(id) }
@@ -208,7 +211,7 @@ Singleton {
 
     function place(id, anchor, x, y) { save(id, { anchor: anchor, x: x, y: y }) }
     function toggle(id) { save(id, { visible: !shown(id) }) }
-    function resize(id, scale) { save(id, { scale: clampScale(scale) }) }
+    function resize(id, scale) { save(id, { scale: clampScale(id, scale) }) }
 
     function hasLeft(id) { return anchor(id).endsWith("left") }
     function hasRight(id) { return anchor(id).endsWith("right") }

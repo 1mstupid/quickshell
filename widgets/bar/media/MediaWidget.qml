@@ -162,7 +162,7 @@ PanelWindow {
                 source: media.player?.trackArtUrl ?? ""
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
-                // decoded once for the largest scale, so resizing does not reload it
+                // decoded once, at twice the largest size, so resizing does not reload it
                 sourceSize.width: WidgetLayout.shapes.square[0] * WidgetLayout.maxScale
             }
 

@@ -124,7 +124,7 @@ PanelWindow {
     function rescale(id, step) {
         const win = WidgetLayout.windows[id]
         const from = WidgetLayout.scaleOf(id)
-        const to = WidgetLayout.clampScale(from + step * WidgetLayout.scaleStep)
+        const to = WidgetLayout.clampScale(id, from + step * WidgetLayout.scaleStep)
         if (to === from)
             return
         if (to > from && !canResize(id, win.implicitWidth * to / from, win.implicitHeight * to / from))
