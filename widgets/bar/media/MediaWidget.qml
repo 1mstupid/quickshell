@@ -46,7 +46,7 @@ PanelWindow {
     // the shape and size are set in the layout edit mode; everything is sized by the
     // zoom rather than transformed, so it stays sharp
     readonly property string shape: WidgetLayout.shapeOf("media")
-    readonly property var base: WidgetLayout.mediaShapes[shape]
+    readonly property var base: WidgetLayout.shapes[shape]
     readonly property real zoom: WidgetLayout.scaleOf("media")
 
     // a length of the design at scale 1, in pixels at this size
@@ -114,13 +114,13 @@ PanelWindow {
     }
 
     // ── Card ───────────────────────────────────────────────────────────────
-    // Square lays the text over the cover. Portrait and landscape show the whole cover,
-    // flush to the top or the left, and give the text the rest of the card.
+    // Square lays the text over the cover. Tall and wide show the whole cover, flush to
+    // the top or the left (portrait and landscape), and give the text the rest of the card.
     Rectangle {
         id: card
 
-        readonly property bool portrait: root.shape === "portrait"
-        readonly property bool landscape: root.shape === "landscape"
+        readonly property bool portrait: root.shape === "tall"
+        readonly property bool landscape: root.shape === "wide"
         readonly property bool overlaid: !portrait && !landscape
 
         // the cover's box
@@ -163,7 +163,7 @@ PanelWindow {
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 // decoded once for the largest scale, so resizing does not reload it
-                sourceSize.width: WidgetLayout.mediaShapes.square[0] * WidgetLayout.maxScale
+                sourceSize.width: WidgetLayout.shapes.square[0] * WidgetLayout.maxScale
             }
 
             // fades into the theme background, so the text sits on the card's own colour

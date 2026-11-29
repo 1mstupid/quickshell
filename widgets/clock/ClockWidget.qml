@@ -5,8 +5,9 @@ import Quickshell.Wayland
 import "../../services"
 
 // The time and date on the wallpaper, as bare type with no card: two lines need no
-// container. It starts top-left, beside the todo widget. Nothing on it is clickable.
-// Hidden while the overview is open.
+// container. The minimal shape, set in the layout edit mode, is the time alone. It
+// starts top-left, beside the todo widget. Nothing on it is clickable. Hidden while
+// the overview is open.
 PanelWindow {
     id: root
 
@@ -46,6 +47,15 @@ PanelWindow {
 
     // set in the layout edit mode; the type is sized by it, so it stays sharp
     readonly property real zoom: WidgetLayout.scaleOf("clock")
+    readonly property bool minimal: WidgetLayout.shapeOf("clock") === "minimal"
+
+    // the window's size in a shape, for the edit mode to check that it fits
+    function sizeFor(shape) {
+        const full = shape !== "minimal"
+        const w = full ? Math.max(time.implicitWidth, date.implicitWidth) : time.implicitWidth
+        const h = time.implicitHeight + (full ? date.implicitHeight : 0)
+        return [Math.ceil(w) + 2 * pad, Math.ceil(h) + 2 * pad]
+    }
 
     SystemClock {
         id: clock
@@ -67,6 +77,7 @@ PanelWindow {
         }
 
         Text {
+            id: time
             x: (col.width - width) * root.align
             text: Qt.formatDateTime(clock.date, UserSettings.clockFormat)
             color: Theme.fg
@@ -77,6 +88,8 @@ PanelWindow {
         }
 
         Text {
+            id: date
+            visible: !root.minimal
             x: (col.width - width) * root.align
             text: Qt.formatDate(clock.date, "dddd, MMMM d")
             color: Qt.alpha(Theme.fg, 0.8)
