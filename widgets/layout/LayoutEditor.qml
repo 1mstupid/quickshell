@@ -10,16 +10,16 @@ import "../notch"
 // the bar's centre pill with a button per widget to switch it on or off. While you
 // drag, only the outline moves and a second one shows the cell it will land
 // in; on release the widget goes to the nearest corner at that offset, and the
-// choice is written to layout.json. Another shown widget acts as a barrier: the
-// outline stops at its edge and can still slide along it. A drop that would
-// still cover one is refused: the preview turns red and the widget goes back. A
-// dot grid marks the cell edges a widget can land on. Scrolling over a widget
-// that can be scaled resizes it a step at a time; a step that would leave the
-// screen or cover another widget is refused. "Frame" in the picker adds an image
-// frame at the free spot nearest the centre. The outline of a widget with more than
-// one shape (a frame, the media player) has a button to change it, under the same
-// rule as scrolling, and a frame's also has one to remove it. Nothing is written
-// until a drop, a scroll or a button press. Escape or the same IPC call leaves.
+// choice is written to layout.json. The outline moves freely, but a drop within a
+// cell of another shown widget is refused: the preview turns red and the widget
+// goes back. A dot grid marks the cell edges a widget can land on. Scrolling over
+// a widget that can be scaled resizes it a step at a time; a step that would leave
+// the screen or cover another widget is refused. "Frame" in the picker adds an
+// image frame at the free spot nearest the centre. The outline of a widget with
+// more than one shape (a frame, the media player, the clock) has a button to
+// change it, under the same rule as scrolling, and a frame's also has one to
+// remove it. Nothing is written until a drop, a scroll or a button press. Escape
+// or the same IPC call leaves.
 PanelWindow {
     id: root
 
@@ -87,8 +87,8 @@ PanelWindow {
     }
 
     // whether a box at (x, y) would come within one cell of a shown widget other
-    // than `id`. The gap keeps neighbours from touching, and the barrier and the
-    // refusal both use it.
+    // than `id`. The gap keeps neighbours from touching: a drop or a resize that
+    // would close it is refused.
     function overlapsOther(id, x, y, w, h) {
         const gap = WidgetLayout.cell
         for (const other of WidgetLayout.ids) {
@@ -124,7 +124,7 @@ PanelWindow {
     function rescale(id, step) {
         const win = WidgetLayout.windows[id]
         const from = WidgetLayout.scaleOf(id)
-        const to = WidgetLayout.clampScale(from + step * WidgetLayout.scaleStep)
+        const to = WidgetLayout.clampScale(id, from + step * WidgetLayout.scaleStep)
         if (to === from)
             return
         if (to > from && !canResize(id, win.implicitWidth * to / from, win.implicitHeight * to / from))
@@ -134,14 +134,16 @@ PanelWindow {
 
     // a widget's next shape, passing over one that does not fit
     function reshape(id) {
-        const shapes = WidgetLayout.shapesOf(id)
-        const names = Object.keys(shapes)
+        const win = WidgetLayout.windows[id]
+        const names = WidgetLayout.shapeNames(id)
         const at = names.indexOf(WidgetLayout.shapeOf(id))
         const zoom = WidgetLayout.scaleOf(id)
         for (let i = 1; i < names.length; i++) {
             const name = names[(at + i) % names.length]
-            const size = shapes[name]
-            if (canResize(id, Math.round(size[0] * zoom), Math.round(size[1] * zoom))) {
+            // the clock is as big as its text, so it says how big each of its shapes is
+            const size = win.sizeFor ? win.sizeFor(name)
+                : WidgetLayout.shapes[name].map(v => Math.round(v * zoom))
+            if (canResize(id, size[0], size[1])) {
                 WidgetLayout.save(id, { shape: name })
                 return
             }
@@ -398,21 +400,8 @@ PanelWindow {
                             const p = mapToItem(scene, m.x, m.y)
                             const nx = Math.max(-slot.homeX, Math.min(root.width - slot.w - slot.homeX, p.x - startX))
                             const ny = Math.max(-slot.homeY, Math.min(root.height - slot.h - slot.homeY, p.y - startY))
-                            const id = slot.modelData
-                            // a widget that already covers another is free to move out of it
-                            if (root.overlapsOther(id, slot.homeX + slot.dx, slot.homeY + slot.dy, slot.w, slot.h)) {
-                                slot.dx = nx
-                                slot.dy = ny
-                                root.guideX = -1
-                                root.guideY = -1
-                                return
-                            }
-                            // barrier: an axis that would cover a widget stops where it was, so
-                            // the other axis can still slide along the edge
-                            const bx = root.overlapsOther(id, slot.homeX + nx, slot.homeY + slot.dy, slot.w, slot.h) ? slot.dx : nx
-                            const by = root.overlapsOther(id, slot.homeX + bx, slot.homeY + ny, slot.w, slot.h) ? slot.dy : ny
-                            // then lined up with a neighbour's edge or centre, or a screen centre line
-                            const a = root.align(id, slot.homeX + bx, slot.homeY + by, slot.w, slot.h)
+                            // lined up with a neighbour's edge or centre, or a screen centre line
+                            const a = root.align(slot.modelData, slot.homeX + nx, slot.homeY + ny, slot.w, slot.h)
                             slot.dx = a.x - slot.homeX
                             slot.dy = a.y - slot.homeY
                             root.guideX = a.gx
@@ -445,7 +434,7 @@ PanelWindow {
                     // a widget's own buttons, above the drag area so a press on
                     // them does not start a drag
                     Rectangle {
-                        visible: WidgetLayout.shapesOf(slot.modelData) !== null && !slot.dragging
+                        visible: WidgetLayout.shapeNames(slot.modelData).length > 0 && !slot.dragging
                         anchors.top: parent.top
                         anchors.right: parent.right
                         anchors.margins: 8

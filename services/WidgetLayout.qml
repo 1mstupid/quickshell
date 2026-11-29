@@ -14,7 +14,8 @@ import Quickshell.Io
 // image frames. A frame is an entry named frame-N, as many as were added, with a
 // shape (one of `shapes`, square when missing) and the path of its image:
 //   {"frame-1": {"anchor": "top-left", "x": 20, "y": 4, "shape": "wide", "image": "/…"}}
-// The media player takes a shape too, one of `mediaShapes`, and a scale.
+// The media player takes one of `shapes` too, and the clock "full" or "minimal"
+// (the time alone).
 // A missing file, entry or key keeps the default place,
 // so with no file the widgets sit where they always did. `visible` wins over
 // the widget keys in config.toml's [settings] table once it is set. The edit mode writes this
@@ -53,26 +54,21 @@ Singleton {
     // the widgets that draw themselves at their scale, and the range it is held to
     readonly property var scalable: ["clock", "lyrics", "media"]
     readonly property real minScale: 0.75
-    readonly property real maxScale: 3
+    readonly property real maxScale: 2
     readonly property real scaleStep: 0.25
 
     // the image frames in the file, and every id there is to place
     property var frames: []
     readonly property var ids: Object.keys(defaults).concat(frames)
-    // a frame's width and height at scale 1. Wide spans two 240 px widgets set side by side
-    // as close as the grid allows.
+    // the standard proportions, width and height at scale 1, for the frames and the media
+    // player. Wide spans two 240 px widgets set side by side as close as the grid allows.
     readonly property var shapes: ({
         square: [240, 240],
         wide: [(Math.ceil(240 / cell) + 1) * cell + 240, 240],
         tall: [240, 360]
     })
-    // the media player's, also at scale 1: portrait is as wide as the cards, landscape
-    // as wide as a wide frame, and the three cover about the same area
-    readonly property var mediaShapes: ({
-        square: [300, 300],
-        portrait: [240, 360],
-        landscape: [shapes.wide[0], 180]
-    })
+    // the heights a 240 px card comes in: square, tall, and as tall as wide is wide
+    readonly property var cardHeights: [shapes.square[1], shapes.tall[1], shapes.wide[0]]
 
     // the widget windows by id, so the edit mode can see which are showing
     property var windows: ({})
@@ -132,23 +128,33 @@ Singleton {
         return 0
     }
 
-    function clampScale(v) { return Math.min(maxScale, Math.max(minScale, v)) }
+    // the media player stops at its standard sizes, the frames' own at scale 1
+    function clampScale(id, v) {
+        return Math.min(id === "media" ? 1 : maxScale, Math.max(minScale, v))
+    }
 
     function scaleOf(id) {
         const e = entries[id]
-        return e && typeof e.scale === "number" && isFinite(e.scale) ? clampScale(e.scale) : 1
+        return e && typeof e.scale === "number" && isFinite(e.scale) ? clampScale(id, e.scale) : 1
     }
 
     function canScale(id) { return isFrame(id) || scalable.includes(id) }
 
-    // the shapes a widget can take, or null for one that has a single shape
-    function shapesOf(id) { return isFrame(id) ? shapes : id === "media" ? mediaShapes : null }
+    // the shapes a widget can take, the first being its default; none for a single shape
+    function shapeNames(id) {
+        return isFrame(id) || id === "media" ? Object.keys(shapes)
+            : id === "clock" ? ["full", "minimal"] : []
+    }
 
-    // square is in every list, so it is the shape of an entry that names none of them
     function shapeOf(id) {
         const e = entries[id]
-        return e && Object.keys(shapesOf(id) ?? {}).includes(e.shape) ? e.shape : "square"
+        const names = shapeNames(id)
+        return e && names.includes(e.shape) ? e.shape : names[0] ?? ""
     }
+
+    // the smallest standard height that holds a card's content; content taller than
+    // all of them keeps its own, so nothing is cut off
+    function cardHeight(content) { return cardHeights.find(h => h >= content) ?? content }
 
     function imageOf(id) {
         const e = entries[id]
@@ -205,7 +211,7 @@ Singleton {
 
     function place(id, anchor, x, y) { save(id, { anchor: anchor, x: x, y: y }) }
     function toggle(id) { save(id, { visible: !shown(id) }) }
-    function resize(id, scale) { save(id, { scale: clampScale(scale) }) }
+    function resize(id, scale) { save(id, { scale: clampScale(id, scale) }) }
 
     function hasLeft(id) { return anchor(id).endsWith("left") }
     function hasRight(id) { return anchor(id).endsWith("right") }
