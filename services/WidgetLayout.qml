@@ -36,6 +36,7 @@ Singleton {
         usage: "bottom-right",
         study: "bottom-right",
         clock: "top-left",
+        progress: "top-right",
         media: "bottom-center",
         lyrics: "bottom-center"
     })
@@ -47,6 +48,7 @@ Singleton {
         usage: "󰄪",
         study: "󰑴",
         clock: "󰅐",
+        progress: "󰦖",
         media: "󰝚",
         lyrics: "󰎈"
     })
@@ -81,6 +83,7 @@ Singleton {
         usage: UserSettings.usageRing,
         study: UserSettings.studyWidget,
         clock: UserSettings.clockWidget,
+        progress: false,
         media: UserSettings.mediaWidget,
         lyrics: false
     })
@@ -121,9 +124,10 @@ Singleton {
         const e = entries[id]
         if (e && typeof e[key] === "number" && isFinite(e[key]) && e[key] >= 0)
             return e[key]
-        // the study widget shares the usage ring's corner and the clock the todo widget's, so
-        // until placed each starts one cell in from that neighbour, which is 240 px wide
-        if ((id === "study" || id === "clock") && key === "x" && !(e && e.anchor))
+        // the study widget shares the usage ring's corner, the clock the todo widget's and
+        // progress the habits', so until placed each starts one cell in from that neighbour,
+        // which is 240 px wide
+        if (["study", "clock", "progress"].includes(id) && key === "x" && !(e && e.anchor))
             return Math.ceil(240 / cell) + 1
         return 0
     }

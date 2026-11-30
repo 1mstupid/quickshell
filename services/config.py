@@ -8,6 +8,7 @@ A write replaces the file in one step (temp file, then rename), so the shell's
 watcher never reads half of it. A write refuses to run on a broken file rather than
 overwrite what the user wrote. Comments are not kept on a write.
 """
+import datetime
 import json
 import os
 import sys
@@ -29,6 +30,9 @@ def fmt_value(v):
         return repr(v)
     if isinstance(v, str):
         return json.dumps(v)
+    # a date or time typed without quotes is TOML's own type, and is written back as one
+    if isinstance(v, (datetime.date, datetime.time)):
+        return v.isoformat()
     if isinstance(v, list):
         return "[" + ", ".join(fmt_value(x) for x in v) + "]"
     raise ValueError(f"cannot write {type(v).__name__} to config.toml")
@@ -71,7 +75,8 @@ def write(path, doc):
 
 def main(argv):
     if len(argv) == 2 and argv[0] == "read":
-        print(json.dumps(read(argv[1])))
+        # dates and times become text; JSON has no type for them
+        print(json.dumps(read(argv[1]), default=lambda v: v.isoformat()))
         return 0
     if len(argv) == 5 and argv[0] == "set":
         path, table, key, raw = argv[1:]
