@@ -2,3 +2,5 @@ AppLauncher AppLauncher.qml
 singleton AppLauncherState AppLauncherState.qml
 singleton Calc Calc.qml
 singleton Files Files.qml
+singleton Thumbs Thumbs.qml
+Thumbnail Thumbnail.qml
