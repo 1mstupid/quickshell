@@ -8,14 +8,15 @@ import "../notch"
 // Edit mode for the corner widgets: `qs ipc call layout toggle`. The screen
 // dims, each showing widget gets an outline to drag, and a picker grows out of
 // the bar's centre pill with a button per widget to switch it on or off. While you
-// drag, only the outline moves and a second one shows the cell it will land
-// in; on release the widget goes to the nearest corner at that offset, and the
-// choice is written to layout.json. The outline moves freely, but a drop within a
-// cell of another shown widget is refused: the preview turns red and the widget
-// goes back. A dot grid marks the cell edges a widget can land on. Scrolling over
-// a widget that can be scaled resizes it a step at a time; a step that would leave
-// the screen or cover another widget is refused. "Frame" in the picker adds an
-// image frame at the free spot nearest the centre. The outline of a widget with
+// drag, only the outline moves and a second one shows where it will land; on
+// release the widget goes to the nearest corner at that offset, and the choice is
+// written to layout.json. The outline moves freely and settles on guides: lined up
+// with a neighbour, or exactly one gap from it. A drop closer than that to another
+// shown widget is refused: the preview turns red and the widget goes back. A dot
+// grid marks the cell edges a widget can land on away from the guides. Scrolling
+// over a widget that can be scaled resizes it a step at a time; a step that would
+// leave the screen or cover another widget is refused. "Frame" in the picker adds
+// an image frame at the free spot nearest the centre. The outline of a widget with
 // more than one shape (a frame, the media player, the clock) has a button to
 // change it, under the same rule as scrolling, and a frame's also has one to
 // remove it. Nothing is written until a drop, a scroll or a button press. Escape
@@ -86,11 +87,11 @@ PanelWindow {
         }
     }
 
-    // whether a box at (x, y) would come within one cell of a shown widget other
-    // than `id`. The gap keeps neighbours from touching: a drop or a resize that
-    // would close it is refused.
+    // whether a box at (x, y) would come closer than the gap to a shown widget other
+    // than `id`. A drop or a resize that would is refused.
     function overlapsOther(id, x, y, w, h) {
-        const gap = WidgetLayout.cell
+        // half a pixel of grace, so a box exactly one gap away is not lost to rounding
+        const gap = WidgetLayout.gap - 0.5
         for (const other of WidgetLayout.ids) {
             const win = WidgetLayout.windows[other]
             if (other === id || !win || !WidgetLayout.shown(other))
@@ -201,37 +202,58 @@ PanelWindow {
         return best
     }
 
-    // lines a box can line up with: the left, centre and right of every other
-    // shown widget, and the screen's centre lines. Each axis is moved onto its
-    // nearest line within reach, unless that would cover a widget.
+    // Where a dragged box settles. It lines up with the left, centre or right of another
+    // shown widget or the screen's centre lines, or sits exactly one gap from a widget
+    // beside, above or below it. The gap pulls from further off and wins over a line, so
+    // that stacked widgets come out evenly spaced. Both axes are chosen together,
+    // without coming too close to a widget: the pair that snaps on the most axes, then
+    // keeps the most gaps, then moves the least.
     function align(id, x, y, w, h) {
         const reach = Math.round(6 * Theme.autoScale)
+        const gap = WidgetLayout.gap
         const xs = [root.width / 2]
         const ys = [root.height / 2]
+        const lefts = [], rights = [], tops = [], bottoms = []
         for (const other of WidgetLayout.ids) {
             const win = WidgetLayout.windows[other]
             if (other === id || !win || !WidgetLayout.shown(other))
                 continue
             const b = boxAt(WidgetLayout.anchor(other), WidgetLayout.cells(other, "x"),
                 WidgetLayout.cells(other, "y"), win.implicitWidth, win.implicitHeight)
-            xs.push(b.x, b.x + win.implicitWidth / 2, b.x + win.implicitWidth)
-            ys.push(b.y, b.y + win.implicitHeight / 2, b.y + win.implicitHeight)
+            const right = b.x + win.implicitWidth
+            const bottom = b.y + win.implicitHeight
+            xs.push(b.x, b.x + win.implicitWidth / 2, right)
+            ys.push(b.y, b.y + win.implicitHeight / 2, bottom)
+            if (y < bottom && b.y < y + h) {
+                lefts.push(right + gap)
+                rights.push(b.x - gap)
+            }
+            if (x < right && b.x < x + w) {
+                tops.push(bottom + gap)
+                bottoms.push(b.y - gap)
+            }
         }
-        const hx = nearest([x, x + w / 2, x + w], xs, reach)
-        let ax = x
-        let gx = -1
-        if (hx !== null && !overlapsOther(id, x + hx.d, y, w, h)) {
-            ax = x + hx.d
-            gx = hx.line
+        // each axis may also stay where it is, the null
+        const across = [nearest([x, x + w / 2, x + w], xs, reach),
+            nearest([x], lefts, gap), nearest([x + w], rights, gap), null]
+        const down = [nearest([y, y + h / 2, y + h], ys, reach),
+            nearest([y], tops, gap), nearest([y + h], bottoms, gap), null]
+        let best = null
+        for (const hx of across) {
+            for (const vy of down) {
+                const ax = x + (hx ? hx.d : 0)
+                const ay = y + (vy ? vy.d : 0)
+                const snaps = (hx ? 1 : 0) + (vy ? 1 : 0)
+                // the middle two of each list are the gap's
+                const spaced = (hx && hx !== across[0] ? 1 : 0) + (vy && vy !== down[0] ? 1 : 0)
+                const moved = Math.abs(ax - x) + Math.abs(ay - y)
+                const rank = snaps * 1e8 + spaced * 1e6 - moved
+                if ((best === null || rank > best.rank) && !overlapsOther(id, ax, ay, w, h))
+                    best = { x: ax, y: ay, gx: hx ? hx.line : -1, gy: vy ? vy.line : -1,
+                             rank: rank }
+            }
         }
-        const vy = nearest([y, y + h / 2, y + h], ys, reach)
-        let ay = y
-        let gy = -1
-        if (vy !== null && !overlapsOther(id, ax, y + vy.d, w, h)) {
-            ay = y + vy.d
-            gy = vy.line
-        }
-        return { x: ax, y: ay, gx: gx, gy: gy }
+        return best ?? { x: x, y: y, gx: -1, gy: -1 }
     }
 
     Item {
@@ -400,7 +422,7 @@ PanelWindow {
                             const p = mapToItem(scene, m.x, m.y)
                             const nx = Math.max(-slot.homeX, Math.min(root.width - slot.w - slot.homeX, p.x - startX))
                             const ny = Math.max(-slot.homeY, Math.min(root.height - slot.h - slot.homeY, p.y - startY))
-                            // lined up with a neighbour's edge or centre, or a screen centre line
+                            // settled on a guide: lined up, or one gap from a neighbour
                             const a = root.align(slot.modelData, slot.homeX + nx, slot.homeY + ny, slot.w, slot.h)
                             slot.dx = a.x - slot.homeX
                             slot.dy = a.y - slot.homeY

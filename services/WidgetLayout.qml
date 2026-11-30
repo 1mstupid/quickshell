@@ -26,6 +26,8 @@ Singleton {
     readonly property string path: Quickshell.env("HOME") + "/.local/state/lumin/layout.json"
 
     readonly property int cell: Math.round(20 * Theme.autoScale)
+    // the least room between two widgets, and where the edit mode's guides settle them
+    readonly property int gap: cell
     readonly property var corners: ["top-left", "top-right", "bottom-left", "bottom-right", "bottom-center"]
     readonly property var defaults: ({
         todo: "top-left",
@@ -60,15 +62,13 @@ Singleton {
     // the image frames in the file, and every id there is to place
     property var frames: []
     readonly property var ids: Object.keys(defaults).concat(frames)
-    // the standard proportions, width and height at scale 1, for the frames and the media
-    // player. Wide spans two 240 px widgets set side by side as close as the grid allows.
+    // the shapes of the frames and the media player, width and height at scale 1. Wide
+    // spans two 240 px widgets set side by side, one gap apart.
     readonly property var shapes: ({
         square: [240, 240],
-        wide: [(Math.ceil(240 / cell) + 1) * cell + 240, 240],
+        wide: [2 * 240 + gap, 240],
         tall: [240, 360]
     })
-    // the heights a 240 px card comes in: square, tall, and as tall as wide is wide
-    readonly property var cardHeights: [shapes.square[1], shapes.tall[1], shapes.wide[0]]
 
     // the widget windows by id, so the edit mode can see which are showing
     property var windows: ({})
@@ -152,10 +152,6 @@ Singleton {
         return e && names.includes(e.shape) ? e.shape : names[0] ?? ""
     }
 
-    // the smallest standard height that holds a card's content; content taller than
-    // all of them keeps its own, so nothing is cut off
-    function cardHeight(content) { return cardHeights.find(h => h >= content) ?? content }
-
     function imageOf(id) {
         const e = entries[id]
         return e && typeof e.image === "string" ? e.image : ""
@@ -220,8 +216,8 @@ Singleton {
     function hasBottom(id) { return anchor(id).startsWith("bottom") }
 
     // margin from the anchored edges (the other two are ignored by the compositor)
-    function insetX(id) { return Theme.edgeInset + cells(id, "x") * cell }
-    function insetY(id) { return Theme.edgeInset + cells(id, "y") * cell }
+    function insetX(id) { return Math.round(Theme.edgeInset + cells(id, "x") * cell) }
+    function insetY(id) { return Math.round(Theme.edgeInset + cells(id, "y") * cell) }
 
     FileView {
         id: file

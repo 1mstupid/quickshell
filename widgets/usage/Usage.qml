@@ -108,7 +108,7 @@ PanelWindow {
         readonly property int pad: 14
 
         width: root.width
-        height: WidgetLayout.cardHeight(col.implicitHeight + 2 * pad)
+        height: col.implicitHeight + 2 * pad
         radius: Theme.cardRadius
         // translucent under the Liquid glass setting, so a compositor blur shows through the card
         color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 0.92)
@@ -117,7 +117,7 @@ PanelWindow {
             id: col
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
+            anchors.top: parent.top
             anchors.margins: card.pad
             spacing: 12
 
