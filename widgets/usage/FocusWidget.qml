@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Wayland
 import "../../services"
 
-// The pomodoro on the wallpaper, bottom-left, beside the usage ring. Shows the
+// The pomodoro on the wallpaper, bottom-left, beside the usage widget. Shows the
 // session time with − and + to change it while idle, the four cycle dots, the
 // phase, and the start, pause and stop buttons. Hidden while the overview is
 // open. Only the card takes pointer events.

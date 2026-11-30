@@ -127,7 +127,7 @@ Singleton {
         const e = entries[id]
         if (e && typeof e[key] === "number" && isFinite(e[key]) && e[key] >= 0)
             return e[key]
-        // the study widget shares the usage ring's corner, the clock the todo widget's,
+        // the study widget shares the usage widget's corner, the clock the todo widget's,
         // progress the habits' and metrics the pomodoro's, so until placed each starts one
         // cell in from that neighbour, which is 240 px wide
         if (["study", "clock", "progress", "metrics"].includes(id) && key === "x" && !(e && e.anchor))
