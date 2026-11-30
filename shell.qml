@@ -16,6 +16,7 @@ import "./widgets/notify"
 import "./widgets/habits"
 import "./widgets/layout"
 import "./widgets/lyrics"
+import "./widgets/metrics"
 import "./widgets/lock"
 import "./widgets/power_menu"
 import "./widgets/progress"
@@ -52,6 +53,8 @@ ShellRoot {
     StudyWidget {}
 
     ProgressWidget {}
+
+    MetricsWidget {}
 
     ClockWidget {}
 

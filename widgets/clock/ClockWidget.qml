@@ -56,12 +56,15 @@ PanelWindow {
 
     // the window's size in a shape, for the edit mode to check that it fits
     function sizeFor(shape) {
+        // the shapes have their own scale ranges, so another one may come out at another size
+        const to = WidgetLayout.scaleOf("clock", shape)
         if (shape === "square")
-            return WidgetLayout.shapes.square.map(px)
+            return WidgetLayout.shapes.square.map(v => Math.round(v * to))
         const full = shape !== "minimal"
         const w = full ? Math.max(time.implicitWidth, date.implicitWidth) : time.implicitWidth
         const h = time.implicitHeight + (full ? date.implicitHeight : 0)
-        return [Math.ceil(w) + 2 * pad, Math.ceil(h) + 2 * pad]
+        const k = to / zoom
+        return [Math.ceil(w * k) + 2 * pad, Math.ceil(h * k) + 2 * pad]
     }
 
     SystemClock {

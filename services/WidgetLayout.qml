@@ -15,7 +15,7 @@ import Quickshell.Io
 // shape (one of `shapes`, square when missing) and the path of its image:
 //   {"frame-1": {"anchor": "top-left", "x": 20, "y": 4, "shape": "wide", "image": "/…"}}
 // The media player takes one of `shapes` too, and the clock "full", "square" (a card
-// of that shape) or "minimal" (the time alone).
+// of that shape, with a narrower scale range) or "minimal" (the time alone).
 // A missing file, entry or key keeps the default place,
 // so with no file the widgets sit where they always did. `visible` wins over
 // the widget keys in config.toml's [settings] table once it is set. The edit mode writes this
@@ -37,6 +37,7 @@ Singleton {
         study: "bottom-right",
         clock: "top-left",
         progress: "top-right",
+        metrics: "bottom-left",
         media: "bottom-center",
         lyrics: "bottom-center"
     })
@@ -49,6 +50,7 @@ Singleton {
         study: "󰑴",
         clock: "󰅐",
         progress: "󰦖",
+        metrics: "󰓅",
         media: "󰝚",
         lyrics: "󰎈"
     })
@@ -84,6 +86,7 @@ Singleton {
         study: UserSettings.studyWidget,
         clock: UserSettings.clockWidget,
         progress: false,
+        metrics: false,
         media: UserSettings.mediaWidget,
         lyrics: false
     })
@@ -124,22 +127,28 @@ Singleton {
         const e = entries[id]
         if (e && typeof e[key] === "number" && isFinite(e[key]) && e[key] >= 0)
             return e[key]
-        // the study widget shares the usage ring's corner, the clock the todo widget's and
-        // progress the habits', so until placed each starts one cell in from that neighbour,
-        // which is 240 px wide
-        if (["study", "clock", "progress"].includes(id) && key === "x" && !(e && e.anchor))
+        // the study widget shares the usage ring's corner, the clock the todo widget's,
+        // progress the habits' and metrics the pomodoro's, so until placed each starts one
+        // cell in from that neighbour, which is 240 px wide
+        if (["study", "clock", "progress", "metrics"].includes(id) && key === "x" && !(e && e.anchor))
             return Math.ceil(240 / cell) + 1
         return 0
     }
 
-    // the media player stops at its standard sizes, the frames' own at scale 1
-    function clampScale(id, v) {
-        return Math.min(id === "media" ? 1 : maxScale, Math.max(minScale, v))
+    // The media player stops at its standard sizes, the frames' own at scale 1. The
+    // square clock is a card like the others, so it is never narrower than they are, and
+    // stops sooner. `shape` is the one the widget has, unless another is asked about.
+    function clampScale(id, v, shape) {
+        const squareClock = id === "clock" && (shape ?? shapeOf(id)) === "square"
+        const low = squareClock ? 1 : minScale
+        const high = id === "media" ? 1 : squareClock ? 1.5 : maxScale
+        return Math.min(high, Math.max(low, v))
     }
 
-    function scaleOf(id) {
+    function scaleOf(id, shape) {
         const e = entries[id]
-        return e && typeof e.scale === "number" && isFinite(e.scale) ? clampScale(id, e.scale) : 1
+        const v = e && typeof e.scale === "number" && isFinite(e.scale) ? e.scale : 1
+        return clampScale(id, v, shape)
     }
 
     function canScale(id) { return isFrame(id) || scalable.includes(id) }
