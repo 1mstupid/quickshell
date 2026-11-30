@@ -3,14 +3,16 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "../../services"
+import "../common"
 import "../../services/menu"
 import "../../services/menu/MonthGrid.js" as Month
 
-// Habits on the wallpaper layer, top-right: one habit per page, shown as this
-// month's calendar with its streak and total. Click today's cell to tick the
-// habit. The dots under the calendar are the pages, filled for the habits done
-// today; click a dot or scroll to change page. Habits are listed in
-// habits.json. Hidden while the overview is open. Only the card takes pointer events.
+// Habits on the wallpaper layer, top-right: one habit per page, shown as its
+// streak and total over this month's days, a dot each, Monday first. Click today's
+// dot, the ringed one, to tick the habit. The dots under the month are the pages,
+// filled for the habits done today; click one or scroll to change page. Habits are
+// listed in habits.json. Hidden while the overview is open. Only the card takes
+// pointer events.
 PanelWindow {
     id: root
 
@@ -56,25 +58,16 @@ PanelWindow {
     readonly property var habit: count > 0 ? habits[current] : null
     readonly property var cells: Month.grid(day)
 
-    readonly property int cellSize: 26
-    readonly property int cellGap: 5
-    readonly property var dayLabels: ["M", "T", "W", "T", "F", "S", "S"]
+    readonly property int dotSize: 16
 
     function step(delta) {
         if (count > 1)
             page = (current + delta + count) % count
     }
 
-    Rectangle {
-        id: card
-
-        readonly property int pad: 14
-
-        width: root.width
-        height: col.implicitHeight + 2 * pad
-        radius: Theme.cardRadius
-        // translucent under the Liquid glass setting, so a compositor blur shows through the card
-        color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 0.92)
+    // around the card, so the wheel works anywhere on it, the header included
+    Item {
+        anchors.fill: parent
 
         // a wheel notch changes the page; the sum keeps a touchpad from skipping several
         WheelHandler {
@@ -88,17 +81,16 @@ PanelWindow {
             }
         }
 
-        Column {
-            id: col
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.margins: card.pad
-            spacing: 10
+        WidgetCard {
+            id: card
+            width: root.width
+            glyph: WidgetLayout.glyphs.habits
+            title: "HABITS"
+            note: Qt.formatDate(Habits.toDate(root.day), "MMMM")
 
             Text {
                 visible: root.count === 0
-                width: col.width
+                width: card.contentWidth
                 wrapMode: Text.WordWrap
                 text: "No habits yet.\nAdd them to ~/.local/state/lumin/habits.json"
                 color: Theme.disabled
@@ -106,138 +98,113 @@ PanelWindow {
                 font.pixelSize: 11
             }
 
-            // habit name, and the month the calendar shows
+            // the name and total at the left, the streak large at the right
             Item {
                 visible: root.count > 0
-                width: col.width
-                height: 18
+                width: card.contentWidth
+                height: streak.implicitHeight
 
-                Text {
+                Column {
                     anchors.left: parent.left
-                    anchors.right: month.left
+                    anchors.right: streak.left
                     anchors.rightMargin: 8
-                    anchors.verticalCenter: parent.verticalCenter
-                    textFormat: Text.PlainText
-                    text: root.habit ? root.habit.name : ""
-                    elide: Text.ElideRight
-                    color: Theme.fg
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 13
-                    font.bold: true
+                    anchors.bottom: parent.bottom
+                    spacing: 4
+
+                    Text {
+                        width: parent.width
+                        // names are typed by hand, so never read them as markup
+                        textFormat: Text.PlainText
+                        text: root.habit ? root.habit.name : ""
+                        elide: Text.ElideRight
+                        color: Theme.fg
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 12
+                        font.bold: true
+                    }
+                    Text {
+                        readonly property int days: root.habit ? Habits.total(root.habit.id) : 0
+
+                        width: parent.width
+                        elide: Text.ElideRight
+                        text: days + (days === 1 ? " day" : " days") + " in total"
+                        color: Qt.alpha(Theme.fg, 0.6)
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 10
+                    }
                 }
-                Text {
-                    id: month
+
+                Column {
+                    id: streak
                     anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: Qt.formatDate(Habits.toDate(root.day), "MMM yyyy")
-                    color: Qt.alpha(Theme.fg, 0.5)
-                    font.family: Theme.fontFamilyAlt
-                    font.pixelSize: 11
+                    anchors.bottom: parent.bottom
+
+                    Text {
+                        anchors.right: parent.right
+                        text: root.habit ? Habits.streak(root.habit.id) : ""
+                        color: Theme.fg
+                        font.family: Theme.fontFamilyDisplay
+                        font.pixelSize: 28
+                        font.bold: true
+                    }
+                    Text {
+                        anchors.right: parent.right
+                        text: "day streak"
+                        color: Qt.alpha(Theme.fg, 0.6)
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 10
+                    }
                 }
             }
 
-            Row {
+            Grid {
                 visible: root.count > 0
-                spacing: 28
+                columns: 7
+                // the outer dots flush with the card's content
+                columnSpacing: (card.contentWidth - columns * root.dotSize) / (columns - 1)
+                rowSpacing: 9
 
                 Repeater {
-                    model: [
-                        { label: "STREAK", value: root.habit ? Habits.streak(root.habit.id) + " d" : "" },
-                        { label: "TOTAL", value: root.habit ? String(Habits.total(root.habit.id)) : "" }
-                    ]
+                    model: root.cells
 
-                    Column {
-                        id: stat
+                    Rectangle {
+                        id: cell
                         required property var modelData
-                        spacing: 2
+                        readonly property bool today: modelData.date === root.day
+                        readonly property bool future: modelData.date > root.day
+                        readonly property bool done: root.habit !== null
+                            && Habits.doneOn(root.habit.id, modelData.date)
 
-                        Text {
-                            text: stat.modelData.label
-                            color: Qt.alpha(Theme.fg, 0.5)
-                            font.family: Theme.fontFamilyAlt
-                            font.pixelSize: 9
-                            font.letterSpacing: 1
-                        }
-                        Text {
-                            text: stat.modelData.value
-                            color: Theme.fg
-                            font.family: Theme.fontFamilyAlt
-                            font.pixelSize: 13
-                            font.bold: true
-                        }
-                    }
-                }
-            }
+                        width: root.dotSize
+                        height: root.dotSize
+                        radius: width / 2
+                        // the neighbouring months' days keep their place but are not
+                        // drawn; hiding them would close the gap
+                        opacity: modelData.inMonth ? 1 : 0
+                        color: done ? Theme.accent
+                             : today ? "transparent"
+                             : Qt.alpha(Theme.fg, future ? 0.05 : 0.14)
+                        Behavior on color { ColorAnimation { duration: 120 } }
 
-            // the weekday header and the month's days, Monday first
-            Column {
-                visible: root.count > 0
-                spacing: 6
-
-                Row {
-                    spacing: root.cellGap
-
-                    Repeater {
-                        model: root.dayLabels
-
-                        Text {
-                            required property string modelData
-                            width: root.cellSize
-                            horizontalAlignment: Text.AlignHCenter
-                            text: modelData
-                            color: Qt.alpha(Theme.fg, 0.35)
-                            font.family: Theme.fontFamilyAlt
-                            font.pixelSize: 9
-                            font.bold: true
-                        }
-                    }
-                }
-
-                Grid {
-                    columns: 7
-                    spacing: root.cellGap
-
-                    Repeater {
-                        model: root.cells
-
+                        // today's ring moves out once ticked, so it can still be found
                         Rectangle {
-                            id: cell
-                            required property var modelData
-                            readonly property bool today: modelData.date === root.day
-                            readonly property bool future: modelData.date > root.day
-                            readonly property bool done: root.habit !== null
-                                && Habits.doneOn(root.habit.id, modelData.date)
+                            anchors.fill: parent
+                            anchors.margins: cell.done ? -3 : 0
+                            visible: cell.today
+                            radius: width / 2
+                            color: "transparent"
+                            border.width: 1.5
+                            border.color: Qt.alpha(Theme.fg, 0.8)
+                        }
 
-                            width: root.cellSize
-                            height: root.cellSize
-                            radius: root.cellSize / 2
-                            // days of the neighbouring months are shown faded
-                            opacity: modelData.inMonth ? 1 : 0.35
-                            color: done ? Theme.accent
-                                 : today || future ? "transparent"
-                                 : Qt.alpha(Theme.fg, 0.08)
-                            border.width: today && !done ? 1 : 0
-                            border.color: Qt.alpha(Theme.fg, 0.5)
-                            Behavior on color { ColorAnimation { duration: 120 } }
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: Number(cell.modelData.date.slice(8))
-                                color: cell.done ? Theme.bg
-                                     : cell.today ? Theme.fg
-                                     : Qt.alpha(Theme.fg, cell.future ? 0.25 : 0.6)
-                                font.family: Theme.fontFamilyAlt
-                                font.pixelSize: 11
-                                font.bold: cell.done
-                            }
-
-                            // only today can be ticked; past days are read-only, as in Habits
-                            MouseArea {
-                                anchors.fill: parent
-                                enabled: cell.today
-                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                onClicked: Habits.toggle(root.habit.id)
-                            }
+                        // only today can be ticked; past days are read-only, as in Habits
+                        MouseArea {
+                            anchors.fill: parent
+                            // the dot is small, so the click reaches past it
+                            anchors.margins: -4
+                            enabled: cell.today
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: Habits.toggle(root.habit.id)
                         }
                     }
                 }
