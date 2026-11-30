@@ -18,6 +18,7 @@ import "./widgets/layout"
 import "./widgets/lyrics"
 import "./widgets/lock"
 import "./widgets/power_menu"
+import "./widgets/progress"
 import "./widgets/settings"
 import "./widgets/study"
 import "./widgets/todo"
@@ -49,6 +50,8 @@ ShellRoot {
     FocusWidget {}
 
     StudyWidget {}
+
+    ProgressWidget {}
 
     ClockWidget {}
 
