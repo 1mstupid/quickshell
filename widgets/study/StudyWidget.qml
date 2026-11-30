@@ -30,7 +30,7 @@ PanelWindow {
 
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
-    WlrLayershell.layer: WlrLayer.Background
+    WlrLayershell.layer: WlrLayer.Bottom
     WlrLayershell.namespace: "quickshell-study"
     // only the card takes pointer events, so the rest of the wallpaper stays clickable
     mask: Region { item: card }

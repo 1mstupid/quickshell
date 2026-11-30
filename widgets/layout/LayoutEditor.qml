@@ -19,8 +19,10 @@ import "../notch"
 // an image frame at the free spot nearest the centre. The outline of a widget with
 // more than one shape (a frame, the media player, the clock) has a button to
 // change it, under the same rule as scrolling, and a frame's also has one to
-// remove it. Nothing is written until a drop, a scroll or a button press. Escape
-// or the same IPC call leaves.
+// remove it. A sticker frame is outside those rules: it lies under the other
+// widgets, may cover and be covered, and lands exactly where it is dropped.
+// Nothing is written until a drop, a scroll or a button press. Escape or the same
+// IPC call leaves.
 PanelWindow {
     id: root
 
@@ -94,7 +96,7 @@ PanelWindow {
         const gap = WidgetLayout.gap - 0.5
         for (const other of WidgetLayout.ids) {
             const win = WidgetLayout.windows[other]
-            if (other === id || !win || !WidgetLayout.shown(other))
+            if (other === id || !win || !WidgetLayout.shown(other) || WidgetLayout.isSticker(other))
                 continue
             const b = boxAt(WidgetLayout.anchor(other), WidgetLayout.cells(other, "x"),
                 WidgetLayout.cells(other, "y"), win.implicitWidth, win.implicitHeight)
@@ -105,9 +107,10 @@ PanelWindow {
         return false
     }
 
-    // whether a widget may become w x h where it sits: on the screen, and not
-    // covering another widget. One that already covers another is not held back.
-    function canResize(id, w, h) {
+    // whether a widget may become w x h, in `shape`, where it sits: on the screen, and
+    // not covering another widget. One that already covers another is not held back,
+    // unless it did so as a sticker. A sticker only has to stay on the screen.
+    function canResize(id, w, h, shape) {
         const win = WidgetLayout.windows[id]
         const anchorName = WidgetLayout.anchor(id)
         const cx = WidgetLayout.cells(id, "x")
@@ -116,8 +119,10 @@ PanelWindow {
         const next = boxAt(anchorName, cx, cy, w, h)
         if (next.x < 0 || next.y < 0 || next.x + w > root.width || next.y + h > root.height)
             return false
-        return !overlapsOther(id, next.x, next.y, w, h)
-            || overlapsOther(id, now.x, now.y, win.implicitWidth, win.implicitHeight)
+        if (shape === "sticker" || !overlapsOther(id, next.x, next.y, w, h))
+            return true
+        return !WidgetLayout.isSticker(id)
+            && overlapsOther(id, now.x, now.y, win.implicitWidth, win.implicitHeight)
     }
 
     // one step bigger (1) or smaller (-1). The new size is estimated from the
@@ -128,7 +133,8 @@ PanelWindow {
         const to = WidgetLayout.clampScale(id, from + step * WidgetLayout.scaleStep)
         if (to === from)
             return
-        if (to > from && !canResize(id, win.implicitWidth * to / from, win.implicitHeight * to / from))
+        if (to > from && !canResize(id, win.implicitWidth * to / from,
+                win.implicitHeight * to / from, WidgetLayout.shapeOf(id)))
             return
         WidgetLayout.resize(id, to)
     }
@@ -141,10 +147,10 @@ PanelWindow {
         const zoom = WidgetLayout.scaleOf(id)
         for (let i = 1; i < names.length; i++) {
             const name = names[(at + i) % names.length]
-            // the clock's shapes are its own, so it says how big each of them is
+            // the clock and the frames say how big each of their shapes is
             const size = win.sizeFor ? win.sizeFor(name)
                 : WidgetLayout.shapes[name].map(v => Math.round(v * zoom))
-            if (canResize(id, size[0], size[1])) {
+            if (canResize(id, size[0], size[1], name)) {
                 WidgetLayout.save(id, { shape: name })
                 return
             }
@@ -209,6 +215,9 @@ PanelWindow {
     // without coming too close to a widget: the pair that snaps on the most axes, then
     // keeps the most gaps, then moves the least.
     function align(id, x, y, w, h) {
+        // a sticker is placed by eye, so nothing pulls on it
+        if (WidgetLayout.isSticker(id))
+            return { x: x, y: y, gx: -1, gy: -1 }
         const reach = Math.round(6 * Theme.autoScale)
         const gap = WidgetLayout.gap
         const xs = [root.width / 2]
@@ -216,7 +225,7 @@ PanelWindow {
         const lefts = [], rights = [], tops = [], bottoms = []
         for (const other of WidgetLayout.ids) {
             const win = WidgetLayout.windows[other]
-            if (other === id || !win || !WidgetLayout.shown(other))
+            if (other === id || !win || !WidgetLayout.shown(other) || WidgetLayout.isSticker(other))
                 continue
             const b = boxAt(WidgetLayout.anchor(other), WidgetLayout.cells(other, "x"),
                 WidgetLayout.cells(other, "y"), win.implicitWidth, win.implicitHeight)
@@ -262,8 +271,10 @@ PanelWindow {
         focus: true
         Keys.onEscapePressed: root.editing = false
 
+        // the dim and the dots stay under every outline, the stickers' too
         Rectangle {
             anchors.fill: parent
+            z: -2
             color: Qt.alpha(Theme.bg, 0.55)
             opacity: root.editing ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 150 } }
@@ -279,6 +290,7 @@ PanelWindow {
         Canvas {
             id: gridDots
             anchors.fill: parent
+            z: -2
             visible: root.editing
 
             onWidthChanged: requestPaint()
@@ -321,25 +333,31 @@ PanelWindow {
                 readonly property real homeX: home.x
                 readonly property real homeY: home.y
 
+                readonly property bool sticker: WidgetLayout.isSticker(modelData)
+                // stacked as on the wallpaper, so where they overlap the widget is grabbed
+                z: sticker ? -1 : 0
+
                 // how far the outline is dragged from home
                 property real dx: 0
                 property real dy: 0
 
                 readonly property bool dragging: pointer.pressed
                 readonly property var landing: dragging ? snap(frame.x, frame.y) : null
-                readonly property bool blocked: landing !== null
+                readonly property bool blocked: landing !== null && !sticker
                     && root.overlapsOther(modelData, landing.px, landing.py, w, h)
 
                 // nearest corner for a top-left position, then whole cells in
                 // from it, never past the opposite edge. Where the nearest cell
-                // would cover a widget, the nearest free cell around it is used
+                // would cover a widget, the nearest free cell around it is used. A
+                // sticker lands on the pixel it was dropped on
                 function snap(px, py) {
                     const cell = WidgetLayout.cell
                     const inset = Theme.edgeInset
                     const left = px + w / 2 < root.width / 2
                     const top = py + h / 2 < root.height / 2
-                    const maxX = Math.max(0, Math.floor((root.width - w - 2 * inset) / cell))
-                    const maxY = Math.max(0, Math.floor((root.height - h - 2 * inset) / cell))
+                    const room = v => Math.max(0, sticker ? v / cell : Math.floor(v / cell))
+                    const maxX = room(root.width - w - 2 * inset)
+                    const maxY = room(root.height - h - 2 * inset)
                     const gx = left ? px - inset : root.width - px - w - inset
                     const gy = top ? py - inset : root.height - py - h - inset
                     const anchorName = (top ? "top" : "bottom") + "-" + (left ? "left" : "right")
@@ -347,14 +365,19 @@ PanelWindow {
                     const clampY = v => Math.min(maxY, Math.max(0, v))
                     // the four whole cells around the drop point, nearest first
                     // an axis lined up with a guide keeps its exact spot; the others round to cells
-                    const xs = root.guideX >= 0 ? [gx / cell] : [Math.floor(gx / cell), Math.ceil(gx / cell)]
-                    const ys = root.guideY >= 0 ? [gy / cell] : [Math.floor(gy / cell), Math.ceil(gy / cell)]
+                    // a sticker's whole pixels also make a click that moved nothing compare equal
+                    const xs = sticker ? [Math.round(gx) / cell]
+                        : root.guideX >= 0 ? [gx / cell] : [Math.floor(gx / cell), Math.ceil(gx / cell)]
+                    const ys = sticker ? [Math.round(gy) / cell]
+                        : root.guideY >= 0 ? [gy / cell] : [Math.floor(gy / cell), Math.ceil(gy / cell)]
                     const cands = []
                     for (const cx of xs.map(clampX))
                         for (const cy of ys.map(clampY))
                             cands.push({ x: cx, y: cy, d: Math.abs(cx * cell - gx) + Math.abs(cy * cell - gy) })
                     cands.sort((a, b) => a.d - b.d)
                     const fits = c => {
+                        if (sticker)
+                            return true
                         const b = root.boxAt(anchorName, c.x, c.y, w, h)
                         return !root.overlapsOther(modelData, b.x, b.y, w, h)
                     }
@@ -437,7 +460,7 @@ PanelWindow {
                             slot.dy = 0
                             const id = slot.modelData
                             // a drop onto another widget is refused, so it goes back home
-                            if (root.overlapsOther(id, t.px, t.py, slot.w, slot.h))
+                            if (!slot.sticker && root.overlapsOther(id, t.px, t.py, slot.w, slot.h))
                                 return
                             // a click that moved nothing writes nothing
                             if (t.anchor !== WidgetLayout.anchor(id)

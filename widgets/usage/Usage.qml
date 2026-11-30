@@ -29,7 +29,7 @@ PanelWindow {
 
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
-    WlrLayershell.layer: WlrLayer.Background
+    WlrLayershell.layer: WlrLayer.Bottom
     WlrLayershell.namespace: "quickshell-usage"
     // only the card takes pointer events, so the ring can be hovered;
     // the rest of the wallpaper stays clickable
