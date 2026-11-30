@@ -7,6 +7,7 @@ import "../../services"
 import "../notch"
 import "Query.js" as Query
 import "FileSearch.js" as FileSearch
+import "../focus_notch/TrayGlyphs.js" as TrayGlyphs
 import "EmojiData.js" as EmojiData
 
 // The launcher grows out of the bar pill, the same way the wallpaper picker does. It is an
@@ -53,9 +54,11 @@ Item {
     // a leading ":" asks for an emoji, and for nothing else
     readonly property bool isEmoji: query.startsWith(":")
     readonly property var emojis: Query.parseEmoji(EmojiData.lines)
+    // a leading ">" is a command to run, and nothing else
+    readonly property bool isRun: query.startsWith(">")
 
     // The calculator's answer, then windows, then apps, then files. Nothing until something is typed.
-    readonly property var results: !hasQuery ? [] : isEmoji ? emojiResults(query)
+    readonly property var results: !hasQuery ? [] : isRun ? runResults(query) : isEmoji ? emojiResults(query)
         : calcResults(query).concat(windowResults(query.toLowerCase()), appResults(query.toLowerCase()), fileResults(query))
 
     // The selection is the row picked, not its place: rows that arrive late (the answer, the
@@ -94,6 +97,13 @@ Item {
         if (ready ? Calc.result === "" : !Calc.busy) return []
         return [{ kind: "calc", key: "calc", title: ready ? Calc.result : "…", subtitle: q,
                   icon: "", glyph: "󰃬", value: ready ? Calc.result : "" }]
+    }
+
+    function runResults(q) {
+        const command = q.slice(1).trim()
+        if (command === "") return []
+        return [{ kind: "run", key: "run", title: command, subtitle: "Run with sh",
+                  icon: "", glyph: "󰆍", value: command }]
     }
 
     // far more match a letter or two than anyone would step through
@@ -159,15 +169,20 @@ Item {
         if (q.length < 2) return []
         const f = q.toLowerCase()
         return Files.entries.filter(e => e.name.toLowerCase().indexOf(f) !== -1).map(function (e) {
-            return { kind: "file", key: "file:" + e.path, title: e.name, subtitle: FileSearch.describe(e, Files.meta[e.path], Date.now()), icon: "", glyph: e.glyph, value: e.path }
+            // pictures and videos show themselves in place of the glyph
+            const video = !e.dir && TrayGlyphs.isVideo(e.path)
+            const media = video || (!e.dir && /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(e.path))
+            return { kind: "file", key: "file:" + e.path, title: e.name, subtitle: FileSearch.describe(e, Files.meta[e.path], Date.now()), icon: "", glyph: e.glyph, value: e.path, media: media, video: video }
         })
     }
 
-    readonly property string emptyText: Files.busy || Calc.busy ? "" : "Nothing found"
+    readonly property string emptyText: isRun ? "Type a command"
+        : Files.busy || Calc.busy ? "" : "Nothing found"
 
     readonly property string hintText: {
         if (!current) return "esc close"
         if (current.kind === "calc") return "↵ copy    esc close"
+        if (current.kind === "run") return "↵ run    esc close"
         if (current.kind === "emoji") return "↑↓ move    ↵ copy    esc close"
         if (current.kind === "app") return "↑↓ move    ↵ launch    esc close"
         if (current.kind === "window") {
@@ -195,6 +210,7 @@ Item {
         searchInput.text = "";
         selectedKey = "";
         pointer = null;
+        Thumbs.forget();
         visible = true;
         morph.stop();
         morph.from = root.t;
@@ -294,6 +310,10 @@ Item {
         } else if (r.kind === "calc" || r.kind === "emoji") {
             if (r.value === "") return;
             Quickshell.execDetached(["wl-copy", "--", r.value]);
+        } else if (r.kind === "run") {
+            Sounds.play("launch");
+            // detached, so it outlives the shell; its output goes nowhere to be seen
+            Quickshell.execDetached({ command: ["sh", "-c", r.value], workingDirectory: Files.home });
         } else {
             Sounds.play("launch");
             Quickshell.execDetached(["xdg-open", r.value]);
@@ -339,7 +359,7 @@ Item {
     Binding {
         target: Files
         property: "query"
-        value: root.query.length >= 2 && !root.isEmoji ? root.query : ""
+        value: root.query.length >= 2 && !root.isEmoji && !root.isRun ? root.query : ""
     }
 
     // only the card takes clicks: the bar's window masks its input to this while the launcher is open
@@ -502,9 +522,23 @@ Item {
                                 mipmap: true
                             }
 
+                            // wider than the icons, so a picture can be told apart; the
+                            // text stays where it is on every row
+                            Loader {
+                                id: thumb
+                                anchors.centerIn: parent
+                                width: 36
+                                height: 32
+                                active: appRow.modelData.media === true
+                                sourceComponent: Thumbnail {
+                                    path: appRow.modelData.value
+                                    video: appRow.modelData.video
+                                }
+                            }
+
                             Text {
                                 anchors.centerIn: parent
-                                visible: appIcon.status !== Image.Ready
+                                visible: appIcon.status !== Image.Ready && thumb.item?.ready !== true
                                 text: appRow.modelData.glyph !== "" ? appRow.modelData.glyph : appRow.modelData.title.charAt(0).toUpperCase()
                                 font.family: Theme.fontFamily
                                 font.pixelSize: appRow.modelData.glyph !== "" ? 17 : 14
