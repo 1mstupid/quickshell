@@ -58,7 +58,7 @@ const SETTINGS = [
     { key: "clock24", type: "bool", def: false, group: "clock", label: "24-hour clock" },
 
     // the corner widgets and the media player
-    { key: "usageRing", type: "bool", def: true, layout: "usage", group: "widgets", label: "Usage ring" },
+    { key: "usageRing", type: "bool", def: true, layout: "usage", group: "widgets", label: "Screen time" },
     { key: "focusWidget", type: "bool", def: true, layout: "focus", group: "widgets", label: "Focus" },
     { key: "studyWidget", type: "bool", def: true, layout: "study", group: "widgets", label: "Study tracker" },
     { key: "clockWidget", type: "bool", def: true, layout: "clock", group: "widgets", label: "Clock" },
