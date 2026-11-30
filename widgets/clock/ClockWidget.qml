@@ -5,9 +5,10 @@ import Quickshell.Wayland
 import "../../services"
 
 // The time and date on the wallpaper, as bare type with no card: two lines need no
-// container. The minimal shape, set in the layout edit mode, is the time alone. It
-// starts top-left, beside the todo widget. Nothing on it is clickable. Hidden while
-// the overview is open.
+// container. The layout edit mode has two other shapes: minimal, the time alone, and
+// square, a card the size of the other square widgets with the hours over the minutes,
+// to sit flush among them. It starts top-left, beside the todo widget. Nothing on it
+// is clickable. Hidden while the overview is open.
 PanelWindow {
     id: root
 
@@ -26,8 +27,8 @@ PanelWindow {
     }
     // room around the text for its shadow, and the same inset as the text in the cards
     readonly property int pad: 16
-    implicitWidth: Math.ceil(col.implicitWidth) + 2 * pad
-    implicitHeight: Math.ceil(col.implicitHeight) + 2 * pad
+    implicitWidth: square ? sizeFor("square")[0] : Math.ceil(col.implicitWidth) + 2 * pad
+    implicitHeight: square ? sizeFor("square")[1] : Math.ceil(col.implicitHeight) + 2 * pad
 
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
@@ -48,9 +49,15 @@ PanelWindow {
     // set in the layout edit mode; the type is sized by it, so it stays sharp
     readonly property real zoom: WidgetLayout.scaleOf("clock")
     readonly property bool minimal: WidgetLayout.shapeOf("clock") === "minimal"
+    readonly property bool square: WidgetLayout.shapeOf("clock") === "square"
+
+    // a length of the square card's design at scale 1, in pixels at this size
+    function px(v) { return Math.round(v * zoom) }
 
     // the window's size in a shape, for the edit mode to check that it fits
     function sizeFor(shape) {
+        if (shape === "square")
+            return WidgetLayout.shapes.square.map(px)
         const full = shape !== "minimal"
         const w = full ? Math.max(time.implicitWidth, date.implicitWidth) : time.implicitWidth
         const h = time.implicitHeight + (full ? date.implicitHeight : 0)
@@ -64,6 +71,7 @@ PanelWindow {
 
     Column {
         id: col
+        visible: !root.square
         x: root.pad
         y: root.pad
 
@@ -95,6 +103,49 @@ PanelWindow {
             color: Qt.alpha(Theme.fg, 0.8)
             font.family: Theme.fontFamilySans
             font.pixelSize: Math.round(15 * root.zoom)
+        }
+    }
+
+    // the square shape. Each line is placed by its baseline, so the digits sit evenly
+    // in the card whatever line height the font has.
+    Rectangle {
+        visible: root.square
+        anchors.fill: parent
+        radius: Theme.cardRadius
+        // translucent under the Liquid glass setting, so a compositor blur shows through the card
+        color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 0.92)
+
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: root.px(100) - baselineOffset
+            // padded to two digits only on the 24-hour clock, as clockFormat has it
+            text: UserSettings.clock24 ? Qt.formatDateTime(clock.date, "HH")
+                : String(clock.date.getHours() % 12 || 12)
+            color: Theme.fg
+            font.family: Theme.fontFamilyRounded
+            font.pixelSize: root.px(100)
+            font.bold: true
+        }
+
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: root.px(182) - baselineOffset
+            text: Qt.formatDateTime(clock.date, "mm")
+            color: Theme.fg
+            font.family: Theme.fontFamilyRounded
+            font.pixelSize: root.px(100)
+            font.bold: true
+        }
+
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: root.px(212) - baselineOffset
+            // the short date, which fits the card in every month
+            text: (UserSettings.clock24 ? "" : Qt.formatDateTime(clock.date, "AP") + " · ")
+                + Qt.formatDate(clock.date, "ddd, MMM d")
+            color: Qt.alpha(Theme.fg, 0.8)
+            font.family: Theme.fontFamilySans
+            font.pixelSize: root.px(15)
         }
     }
 }
