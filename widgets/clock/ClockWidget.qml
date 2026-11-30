@@ -32,7 +32,7 @@ PanelWindow {
 
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
-    WlrLayershell.layer: WlrLayer.Background
+    WlrLayershell.layer: WlrLayer.Bottom
     WlrLayershell.namespace: "quickshell-clock"
     // an empty region: clicks go through to the wallpaper
     mask: Region {}

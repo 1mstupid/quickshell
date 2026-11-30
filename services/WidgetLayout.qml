@@ -12,7 +12,7 @@ import Quickshell.Io
 // in from that corner, on top of the usual edge
 // inset. scale (1 when missing) sizes the widgets listed in `scalable` and the
 // image frames. A frame is an entry named frame-N, as many as were added, with a
-// shape (one of `shapes`, square when missing) and the path of its image:
+// shape (one of `shapes` or "sticker", square when missing) and the path of its file:
 //   {"frame-1": {"anchor": "top-left", "x": 20, "y": 4, "shape": "wide", "image": "/…"}}
 // The media player takes one of `shapes` too, and the clock "full", "square" (a card
 // of that shape, with a narrower scale range) or "minimal" (the time alone).
@@ -155,7 +155,8 @@ Singleton {
 
     // the shapes a widget can take, the first being its default; none for a single shape
     function shapeNames(id) {
-        return isFrame(id) || id === "media" ? Object.keys(shapes)
+        return isFrame(id) ? Object.keys(shapes).concat("sticker")
+            : id === "media" ? Object.keys(shapes)
             : id === "clock" ? ["full", "square", "minimal"] : []
     }
 
@@ -164,6 +165,9 @@ Singleton {
         const names = shapeNames(id)
         return e && names.includes(e.shape) ? e.shape : names[0] ?? ""
     }
+
+    // a sticker lies under the other widgets, so it takes no room from them
+    function isSticker(id) { return isFrame(id) && shapeOf(id) === "sticker" }
 
     function imageOf(id) {
         const e = entries[id]
