@@ -141,7 +141,7 @@ PanelWindow {
         const zoom = WidgetLayout.scaleOf(id)
         for (let i = 1; i < names.length; i++) {
             const name = names[(at + i) % names.length]
-            // the clock is as big as its text, so it says how big each of its shapes is
+            // the clock's shapes are its own, so it says how big each of them is
             const size = win.sizeFor ? win.sizeFor(name)
                 : WidgetLayout.shapes[name].map(v => Math.round(v * zoom))
             if (canResize(id, size[0], size[1])) {

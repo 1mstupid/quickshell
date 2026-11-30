@@ -14,8 +14,8 @@ import Quickshell.Io
 // image frames. A frame is an entry named frame-N, as many as were added, with a
 // shape (one of `shapes`, square when missing) and the path of its image:
 //   {"frame-1": {"anchor": "top-left", "x": 20, "y": 4, "shape": "wide", "image": "/…"}}
-// The media player takes one of `shapes` too, and the clock "full" or "minimal"
-// (the time alone).
+// The media player takes one of `shapes` too, and the clock "full", "square" (a card
+// of that shape) or "minimal" (the time alone).
 // A missing file, entry or key keeps the default place,
 // so with no file the widgets sit where they always did. `visible` wins over
 // the widget keys in config.toml's [settings] table once it is set. The edit mode writes this
@@ -143,7 +143,7 @@ Singleton {
     // the shapes a widget can take, the first being its default; none for a single shape
     function shapeNames(id) {
         return isFrame(id) || id === "media" ? Object.keys(shapes)
-            : id === "clock" ? ["full", "minimal"] : []
+            : id === "clock" ? ["full", "square", "minimal"] : []
     }
 
     function shapeOf(id) {

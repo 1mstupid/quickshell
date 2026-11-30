@@ -52,6 +52,14 @@ PanelWindow {
     // a length of the design at scale 1, in pixels at this size
     function px(v) { return Math.round(v * zoom) }
 
+    // mpv gives a YouTube video a 480×360 thumbnail with black bars above and below.
+    // The 720p one has none, but not every video has it.
+    readonly property string artUrl: media.player?.trackArtUrl ?? ""
+    readonly property string largeArtUrl: artUrl.replace(
+        /^(https:\/\/i1\.ytimg\.com\/vi\/[^\/]+\/)hqdefault\.jpg$/, "$1maxresdefault.jpg")
+    // a large one that would not load, so that video keeps what the player sent
+    property string missingArtUrl: ""
+
     property real livePos: 0.0
     property var audioBars: [10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10]
 
@@ -146,6 +154,9 @@ PanelWindow {
             layer.effect: MultiEffect {
                 maskEnabled: true
                 maskSource: cardMask
+                // keeps the rounded edge smooth
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1.0
             }
 
             // stands in while there is no cover; a square card is that colour already
@@ -159,11 +170,19 @@ PanelWindow {
             Image {
                 width: card.coverW
                 height: card.coverH
-                source: media.player?.trackArtUrl ?? ""
+                source: root.largeArtUrl === root.missingArtUrl ? root.artUrl : root.largeArtUrl
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
-                // decoded once, at twice the largest size, so resizing does not reload it
-                sourceSize.width: WidgetLayout.shapes.square[0] * WidgetLayout.maxScale
+                // decoded to the screen pixels it covers: Qt scales it down more cleanly
+                // than the GPU does, and a wide cover keeps its full height
+                sourceSize: Qt.size(Math.round(width * root.devicePixelRatio),
+                    Math.round(height * root.devicePixelRatio))
+                // the last picture stays up while the next one, or the next size, loads
+                retainWhileLoading: true
+                onStatusChanged: {
+                    if (status === Image.Error && source.toString() === root.largeArtUrl)
+                        root.missingArtUrl = root.largeArtUrl
+                }
             }
 
             // fades into the theme background, so the text sits on the card's own colour
