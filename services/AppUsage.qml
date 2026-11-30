@@ -81,11 +81,12 @@ Singleton {
         return false
     }
 
-    // focus mode: during a work session, any app not in [focus] apps is
-    // blocked. An empty list blocks nothing, so a missing file cannot close everything.
+    // focus mode: during a pomodoro work session, or while a task's timer runs,
+    // any app not in [focus] apps is blocked; pausing lifts it. An empty list
+    // blocks nothing, so a missing file cannot close everything.
     function outOfFocus(app) {
-        return Pomodoro.running && Pomodoro.phase === "work"
-            && focusApps.length > 0 && focusApps.indexOf(app) < 0
+        const working = TaskFocus.running || (Pomodoro.running && Pomodoro.phase === "work")
+        return working && focusApps.length > 0 && focusApps.indexOf(app) < 0
     }
 
     function matchesTarget(target, app) {
@@ -169,7 +170,7 @@ Singleton {
 
     // ask each open window of a blocked app to close, retrying every 10 s
     // while it stays open (an app may show a save prompt first). Blocked means
-    // over its limit, outside focus mode during a work session, in a scheduled
+    // over its limit, outside the focus apps while focus mode is on, in a scheduled
     // block, or gated by unfinished tasks.
     function enforce(list) {
         const now = Date.now()
