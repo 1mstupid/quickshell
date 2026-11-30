@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "../../services"
+import "../common"
 import "../focus_notch"
 import "../../services/menu/SystemMath.js" as SystemMath
 
@@ -133,70 +134,35 @@ PanelWindow {
         }
     }
 
-    Rectangle {
+    WidgetCard {
         id: card
-
-        readonly property int pad: 14
-
         width: root.width
-        height: col.implicitHeight + 2 * pad
-        radius: Theme.cardRadius
-        // translucent under the Liquid glass setting, so a compositor blur shows through the card
-        color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 0.92)
+        glyph: WidgetLayout.glyphs.metrics
+        title: "SYSTEM"
 
-        Column {
-            id: col
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.margins: card.pad
-            spacing: 12
+        Row {
+            id: gauges
 
-            Row {
-                spacing: 7
+            readonly property real cellW: card.contentWidth / 3
 
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: WidgetLayout.glyphs.metrics
-                    color: Qt.alpha(Theme.fg, 0.6)
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 13
-                }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "SYSTEM"
-                    color: Qt.alpha(Theme.fg, 0.6)
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 10
-                    font.bold: true
-                    font.letterSpacing: 1.5
-                }
+            Gauge {
+                width: gauges.cellW
+                glyph: "󰻠"
+                fraction: root.cpu ?? 0
+                caption: "CPU " + root.percent(root.cpu)
             }
-
-            Row {
-                id: gauges
-
-                readonly property real cellW: col.width / 3
-
-                Gauge {
-                    width: gauges.cellW
-                    glyph: "󰻠"
-                    fraction: root.cpu ?? 0
-                    caption: "CPU " + root.percent(root.cpu)
-                }
-                Gauge {
-                    width: gauges.cellW
-                    glyph: "󰍛"
-                    fraction: root.memory ?? 0
-                    caption: "RAM " + root.percent(root.memory)
-                }
-                // the ring is full at 100 degrees
-                Gauge {
-                    width: gauges.cellW
-                    glyph: "󰔏"
-                    fraction: Math.max(0, Math.min(1, (root.temperature ?? 0) / 100))
-                    caption: "Temp " + (root.temperature === null ? "–" : root.temperature + "°C")
-                }
+            Gauge {
+                width: gauges.cellW
+                glyph: "󰍛"
+                fraction: root.memory ?? 0
+                caption: "RAM " + root.percent(root.memory)
+            }
+            // the ring is full at 100 degrees
+            Gauge {
+                width: gauges.cellW
+                glyph: "󰔏"
+                fraction: Math.max(0, Math.min(1, (root.temperature ?? 0) / 100))
+                caption: "Temp " + (root.temperature === null ? "–" : root.temperature + "°C")
             }
         }
     }
