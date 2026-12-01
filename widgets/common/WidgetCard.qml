@@ -19,6 +19,8 @@ Rectangle {
 
     readonly property int pad: 14
     readonly property real contentWidth: width - 2 * pad
+    // for what a note cannot say: items at the right of the header, in a row
+    property alias aside: side.data
 
     height: col.implicitHeight + 2 * pad
     radius: Theme.cardRadius
@@ -57,6 +59,13 @@ Rectangle {
                     font.bold: true
                     font.letterSpacing: 1.5
                 }
+            }
+
+            Row {
+                id: side
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 5
             }
 
             Text {
