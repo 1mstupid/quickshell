@@ -11,6 +11,8 @@ Rectangle {
     property string title
     // the date, a total: empty for none
     property string note
+    // for a note that is the card's main figure
+    property bool strongNote
     // between the things inside
     property alias spacing: body.spacing
     default property alias content: body.data
@@ -61,9 +63,10 @@ Rectangle {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.note
-                color: Qt.alpha(Theme.fg, 0.6)
+                color: root.strongNote ? Theme.fg : Qt.alpha(Theme.fg, 0.6)
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: root.strongNote ? 14 : 11
+                font.bold: root.strongNote
             }
         }
 

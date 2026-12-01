@@ -97,6 +97,33 @@ function grid(runs, now) {
     return { first: first, last: last, segments: segments, totalMs: totalMs }
 }
 
+// The segments cut at the 10-minute cells they cross:
+//   [{ hour, cell, from, to, title }], `from` and `to` as fractions of that cell
+function pieces(segments) {
+    // ignores the crumbs that rounding leaves in the next cell over
+    const crumb = 1e-6
+    const out = []
+    for (const s of segments) {
+        for (let c = 0; c < 6; c++) {
+            const from = Math.max(0, s.from * 6 - c)
+            const to = Math.min(1, s.to * 6 - c)
+            if (to - from > crumb)
+                out.push({ hour: s.hour, cell: c, from: from, to: to, title: s.title })
+        }
+    }
+    return out
+}
+
+// the fraction along a row at `x` px from the first cell's left edge, for cells
+// `width` px wide with `gap` px between them; a gap counts as the end of the cell
+// before it, and left of the first cell is -1
+function fractionAt(x, width, gap) {
+    if (x < 0)
+        return -1
+    const c = Math.min(5, Math.floor(x / (width + gap)))
+    return (c + Math.min(1, (x - c * (width + gap)) / width)) / 6
+}
+
 // the segment at a point of the grid, or null; `at` is the fraction along the row
 function segmentAt(segments, hour, at) {
     for (let i = segments.length - 1; i >= 0; i--) {
