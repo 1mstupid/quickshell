@@ -2,11 +2,13 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import "../../services"
+import "../common"
 
 // The pomodoro on the wallpaper, bottom-left, beside the usage widget. Shows the
-// session time with − and + to change it while idle, the four cycle dots, the
-// phase, and the start, pause and stop buttons. Hidden while the overview is
-// open. Only the card takes pointer events.
+// session time and phase beside a button to start, pause or resume, with one to
+// stop while a session is on, and the four cycle dots in the header. Scrolling
+// changes the length while idle. Hidden while the overview is open. Only the card
+// takes pointer events.
 PanelWindow {
     id: root
 
@@ -38,8 +40,8 @@ PanelWindow {
     readonly property int pomos: AppUsage.pomodoros(AppUsage.dayKey(), AppUsage.revision)
     // four dots per cycle; the set shows full through the long break
     readonly property int setFilled: Pomodoro.phase === "long" ? 4 : pomos % 4
-    readonly property string phaseLabel: Pomodoro.phase === "work" ? "FOCUS"
-        : Pomodoro.phase === "short" ? "SHORT BREAK" : "LONG BREAK"
+    readonly property string phaseLabel: Pomodoro.phase === "work" ? "focus"
+        : Pomodoro.phase === "short" ? "short break" : "long break"
 
     function fmt(secs) {
         const m = Math.floor(secs / 60)
@@ -52,163 +54,125 @@ PanelWindow {
 
     visible: WidgetLayout.shown("focus") && !Overview.open
 
-    Rectangle {
-        id: card
+    // five minutes longer or shorter, from 5 to 90; Pomodoro ignores it mid-session
+    function step(delta) {
+        if (delta > 0 ? Pomodoro.minutes < 90 : Pomodoro.minutes > 5)
+            Pomodoro.adjust(delta)
+    }
 
-        readonly property int pad: 14
+    // a round button with an icon
+    component RoundButton: Rectangle {
+        id: button
 
-        width: root.width
-        height: col.implicitHeight + 2 * pad
-        radius: Theme.cardRadius
-        // translucent under the Liquid glass setting, so a compositor blur shows through the card
-        color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 0.92)
+        property alias glyph: icon.text
+        property alias glyphColor: icon.color
+        property color hoverColor
+        property color restColor
+        signal clicked
 
-        Column {
-            id: col
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.margins: card.pad
-            spacing: 12
+        anchors.verticalCenter: parent.verticalCenter
+        height: width
+        radius: width / 2
+        color: mouse.containsMouse ? hoverColor : restColor
+        Behavior on color { ColorAnimation { duration: 120 } }
 
-            // − time + ; the time is the big figure, like a timer face
-            Row {
-                anchors.horizontalCenter: parent.horizontalCenter
-                spacing: 14
+        Text {
+            id: icon
+            anchors.centerIn: parent
+            font.family: Theme.fontFamily
+            font.pixelSize: Math.round(button.width * 0.4)
+        }
+        MouseArea {
+            id: mouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: button.clicked()
+        }
+    }
 
-                Text {
-                    id: minus
-                    readonly property bool allowed: !Pomodoro.active && Pomodoro.minutes > 5
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "−"
-                    color: !allowed ? Qt.alpha(Theme.fg, 0.2)
-                         : minusMouse.containsMouse ? Theme.accent : Theme.fg
-                    font.family: Theme.fontFamilyAlt
-                    font.pixelSize: 18
-                    Behavior on color { ColorAnimation { duration: 120 } }
+    // around the card, so the wheel works anywhere on it, the header included
+    Item {
+        anchors.fill: parent
 
-                    MouseArea {
-                        id: minusMouse
-                        anchors.fill: parent
-                        anchors.margins: -8
-                        hoverEnabled: true
-                        cursorShape: minus.allowed ? Qt.PointingHandCursor : Qt.ArrowCursor
-                        onClicked: if (minus.allowed) Pomodoro.adjust(-5)
-                    }
-                }
-
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: root.readout
-                    color: Pomodoro.done ? Theme.red : Theme.fg
-                    font.family: Theme.fontFamilyDisplay
-                    font.pixelSize: 34
-                    font.bold: true
-                }
-
-                Text {
-                    id: plus
-                    readonly property bool allowed: !Pomodoro.active && Pomodoro.minutes < 90
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "+"
-                    color: !allowed ? Qt.alpha(Theme.fg, 0.2)
-                         : plusMouse.containsMouse ? Theme.accent : Theme.fg
-                    font.family: Theme.fontFamilyAlt
-                    font.pixelSize: 18
-                    Behavior on color { ColorAnimation { duration: 120 } }
-
-                    MouseArea {
-                        id: plusMouse
-                        anchors.fill: parent
-                        anchors.margins: -8
-                        hoverEnabled: true
-                        cursorShape: plus.allowed ? Qt.PointingHandCursor : Qt.ArrowCursor
-                        onClicked: if (plus.allowed) Pomodoro.adjust(5)
-                    }
-                }
+        // up for longer; the sum keeps a touchpad from running through the lengths
+        WheelHandler {
+            property real sum: 0
+            onWheel: event => {
+                sum += event.angleDelta.y
+                if (Math.abs(sum) < 120)
+                    return
+                root.step(sum > 0 ? 5 : -5)
+                sum = 0
             }
+        }
+
+        WidgetCard {
+            id: card
+            width: root.width
+            glyph: WidgetLayout.glyphs.focus
+            title: "POMODORO"
 
             // the cycle: four dots, filled as work sessions finish
-            Row {
-                anchors.horizontalCenter: parent.horizontalCenter
-                spacing: 6
+            aside: Repeater {
+                model: 4
 
-                Repeater {
-                    model: 4
-
-                    Rectangle {
-                        required property int index
-                        width: 8
-                        height: 8
-                        radius: 4
-                        color: index < root.setFilled ? Theme.accent : Qt.alpha(Theme.fg, 0.15)
-                        Behavior on color { ColorAnimation { duration: 150 } }
-                    }
+                Rectangle {
+                    required property int index
+                    width: 6
+                    height: 6
+                    radius: 3
+                    color: index < root.setFilled ? Theme.accent : Qt.alpha(Theme.fg, 0.15)
+                    Behavior on color { ColorAnimation { duration: 150 } }
                 }
             }
 
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: root.phaseLabel
-                color: Qt.alpha(Theme.fg, 0.5)
-                font.family: Theme.fontFamilyAlt
-                font.pixelSize: 10
-                font.letterSpacing: 1
-            }
+            Item {
+                width: card.contentWidth
+                height: clock.implicitHeight
 
-            // start, pause or resume; stop appears while a session is on
-            Row {
-                anchors.horizontalCenter: parent.horizontalCenter
-                spacing: 8
-
-                Rectangle {
-                    id: mainBtn
-                    width: 104
-                    height: 32
-                    radius: 16
-                    color: mainMouse.containsMouse ? Qt.lighter(Theme.accent, 1.1) : Theme.accent
-                    Behavior on color { ColorAnimation { duration: 120 } }
+                Column {
+                    id: clock
+                    anchors.left: parent.left
 
                     Text {
-                        anchors.centerIn: parent
-                        text: Pomodoro.running ? "PAUSE" : Pomodoro.paused ? "RESUME" : "START"
-                        color: Theme.bg
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 12
+                        text: root.readout
+                        color: Pomodoro.done ? Theme.red : Theme.fg
+                        font.family: Theme.fontFamilyDisplay
+                        font.pixelSize: 32
                         font.bold: true
                     }
-                    MouseArea {
-                        id: mainMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: Pomodoro.toggle()
+                    Text {
+                        text: root.phaseLabel
+                        color: Qt.alpha(Theme.fg, 0.6)
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 10
                     }
                 }
 
-                Rectangle {
+                // start, pause or resume
+                RoundButton {
+                    id: mainButton
+                    anchors.right: parent.right
+                    width: 44
+                    glyph: Pomodoro.running ? "󰏤" : "󰐊"
+                    glyphColor: Theme.bg
+                    restColor: Theme.accent
+                    hoverColor: Qt.lighter(Theme.accent, 1.1)
+                    onClicked: Pomodoro.toggle()
+                }
+
+                // stop, while a session is on
+                RoundButton {
                     visible: Pomodoro.active || Pomodoro.done
-                    width: 64
-                    height: 32
-                    radius: 16
-                    color: stopMouse.containsMouse ? Qt.alpha(Theme.alert, 0.25) : Qt.alpha(Theme.fg, 0.1)
-                    Behavior on color { ColorAnimation { duration: 120 } }
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "STOP"
-                        color: Theme.fg
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 12
-                        font.bold: true
-                    }
-                    MouseArea {
-                        id: stopMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: Pomodoro.stop()
-                    }
+                    anchors.right: mainButton.left
+                    anchors.rightMargin: 8
+                    width: 32
+                    glyph: "󰓛"
+                    glyphColor: Theme.fg
+                    restColor: Qt.alpha(Theme.fg, 0.1)
+                    hoverColor: Qt.alpha(Theme.alert, 0.25)
+                    onClicked: Pomodoro.stop()
                 }
             }
         }
