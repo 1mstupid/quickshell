@@ -2,13 +2,14 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import "../../services"
+import "../common"
 import "../../services/menu"
 import "../../services/menu/StudyMath.js" as StudyMath
 
 // Today's study on the wallpaper: the total, and a row per hour in six 10-minute
 // cells, filled where the task timer ran, one colour per subject. Hovering a block
-// names its task and the length of that run. The timer itself is worked from the
-// focus strip. Hidden while the overview is open.
+// names its task and the length of that run, where the legend is. The timer itself
+// is worked from the focus strip. Hidden while the overview is open.
 PanelWindow {
     id: root
 
@@ -57,6 +58,7 @@ PanelWindow {
     }
     readonly property var day: StudyMath.grid(runs, now)
     readonly property int rows: day.last - day.first + 1
+    readonly property var pieces: StudyMath.pieces(day.segments)
 
     // every subject the schedule can ask for, so colours hold from day to day
     readonly property var scheduled: {
@@ -94,140 +96,110 @@ PanelWindow {
             Math.min(0.7, Math.max(0.5, Theme.accent.hslLightness)), 1)
     }
 
-    Rectangle {
+    WidgetCard {
         id: card
-
-        readonly property int pad: 14
-
         width: root.width
-        height: col.implicitHeight + 2 * pad
-        radius: Theme.cardRadius
-        // translucent under the Liquid glass setting, so a compositor blur shows through the card
-        color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 0.92)
+        glyph: WidgetLayout.glyphs.study
+        title: "STUDY"
+        note: AppUsage.fmt(root.day.totalMs / 1000)
+        strongNote: true
 
-        Column {
-            id: col
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.margins: card.pad
-            spacing: 10
+        Item {
+            id: chart
 
-            // the date and the day's total, or the hovered task and its run
-            Item {
-                width: col.width
-                height: total.implicitHeight
+            readonly property int cellH: 12
+            readonly property int gap: 3
+            readonly property int rowH: cellH + gap
+            readonly property int corner: 4
+            // whole pixels, so the cells stay sharp; the hours take what is left
+            readonly property int cellW: Math.floor((width - 22 - 5 * gap) / 6)
+            readonly property int gridX: width - 6 * cellW - 5 * gap
+
+            function xOf(cell) { return gridX + cell * (cellW + gap) }
+
+            width: card.contentWidth
+            height: root.rows * rowH - gap
+
+            Repeater {
+                model: root.rows
 
                 Text {
-                    anchors.left: parent.left
-                    anchors.right: total.left
-                    anchors.rightMargin: 10
-                    anchors.baseline: total.baseline
-                    text: root.hovered !== null ? root.hovered.title
-                        : Qt.formatDate(new Date(root.now), "ddd, d MMM")
-                    color: root.hovered !== null ? Theme.fg : Qt.alpha(Theme.fg, 0.6)
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontSize
-                    elide: Text.ElideRight
-                }
-                Text {
-                    id: total
-                    anchors.right: parent.right
-                    text: AppUsage.fmt((root.hovered !== null ? root.hovered.ms : root.day.totalMs) / 1000)
-                    color: Theme.fg
-                    font.family: Theme.fontFamilyDisplay
-                    font.pixelSize: 22
-                    font.bold: true
+                    required property int index
+                    y: index * chart.rowH
+                    height: chart.cellH
+                    verticalAlignment: Text.AlignVCenter
+                    text: String(root.day.first + index).padStart(2, "0")
+                    color: Qt.alpha(Theme.fg, 0.45)
+                    font.family: Theme.fontFamilyNum
+                    font.pixelSize: 10
                 }
             }
 
-            Item {
-                id: chart
+            // the empty cells
+            Repeater {
+                model: root.rows * 6
 
-                readonly property int labelW: 25
-                readonly property int rowH: 15
-                // a whole number of pixels per cell, so the lines stay sharp
-                readonly property int cellW: Math.floor((width - labelW - 1) / 6)
-                readonly property int gridW: cellW * 6
-
-                width: col.width
-                height: root.rows * rowH + 1
-
-                Repeater {
-                    model: root.rows
-
-                    Text {
-                        required property int index
-                        y: index * chart.rowH
-                        height: chart.rowH
-                        verticalAlignment: Text.AlignVCenter
-                        text: String(root.day.first + index).padStart(2, "0")
-                        color: Qt.alpha(Theme.fg, 0.45)
-                        font.family: Theme.fontFamilyAlt
-                        font.pixelSize: 10
-                    }
-                }
-
-                // the filled stretches. The model is a count, so a tick moves the
-                // blocks in place instead of building them again.
-                Repeater {
-                    model: root.day.segments.length
-
-                    Rectangle {
-                        required property int index
-                        readonly property var seg: root.day.segments[index] ?? null
-
-                        visible: seg !== null
-                        x: seg ? chart.labelW + seg.from * chart.gridW : 0
-                        y: seg ? (seg.hour - root.day.first) * chart.rowH : 0
-                        // a run of seconds still shows as a sliver
-                        width: seg ? Math.max(2, (seg.to - seg.from) * chart.gridW) : 0
-                        height: chart.rowH
-                        color: seg ? root.colorOf(seg.title) : "transparent"
-                    }
-                }
-
-                // the grid lines, drawn over the blocks
-                Repeater {
-                    model: root.rows + 1
-
-                    Rectangle {
-                        required property int index
-                        x: chart.labelW
-                        y: index * chart.rowH
-                        width: chart.gridW + 1
-                        height: 1
-                        color: Theme.border
-                    }
-                }
-                Repeater {
-                    model: 7
-
-                    Rectangle {
-                        required property int index
-                        x: chart.labelW + index * chart.cellW
-                        width: 1
-                        height: chart.height
-                        color: Theme.border
-                    }
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    onPositionChanged: m => {
-                        root.hoverAt = (m.x - chart.labelW) / chart.gridW
-                        root.hoverHour = root.day.first + Math.floor(m.y / chart.rowH)
-                    }
-                    onExited: root.hoverHour = -1
+                Rectangle {
+                    required property int index
+                    x: chart.xOf(index % 6)
+                    y: Math.floor(index / 6) * chart.rowH
+                    width: chart.cellW
+                    height: chart.cellH
+                    radius: chart.corner
+                    color: Qt.alpha(Theme.fg, 0.08)
                 }
             }
 
-            // today's subjects and their colours
+            // the filled parts. The model is a count, so a tick moves them in
+            // place instead of building them again.
+            Repeater {
+                model: root.pieces.length
+
+                Rectangle {
+                    required property int index
+                    readonly property var piece: root.pieces[index] ?? null
+                    // from the cell's left edge
+                    readonly property real inset: piece
+                        ? Math.min(piece.from * chart.cellW, chart.cellW - width) : 0
+
+                    visible: piece !== null
+                    x: piece ? chart.xOf(piece.cell) + inset : 0
+                    y: piece ? (piece.hour - root.day.first) * chart.rowH : 0
+                    // a run of seconds still shows as a sliver
+                    width: piece ? Math.max(2, (piece.to - piece.from) * chart.cellW) : 0
+                    height: chart.cellH
+                    // rounded only where it reaches the cell's own corners
+                    topLeftRadius: inset < 0.5 ? chart.corner : 0
+                    bottomLeftRadius: topLeftRadius
+                    topRightRadius: inset + width > chart.cellW - 0.5 ? chart.corner : 0
+                    bottomRightRadius: topRightRadius
+                    color: piece ? root.colorOf(piece.title) : "transparent"
+                }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                hoverEnabled: true
+                onPositionChanged: m => {
+                    root.hoverAt = StudyMath.fractionAt(m.x - chart.gridX, chart.cellW, chart.gap)
+                    root.hoverHour = root.day.first + Math.floor(m.y / chart.rowH)
+                }
+                onExited: root.hoverHour = -1
+            }
+        }
+
+        // today's subjects and their colours. The hovered block takes their place,
+        // so the card keeps its height.
+        Item {
+            visible: root.studied.length > 0
+            width: card.contentWidth
+            height: legend.height
+
             Flow {
-                visible: root.studied.length > 0
-                width: col.width
+                id: legend
+                width: parent.width
                 spacing: 10
+                opacity: root.hovered === null ? 1 : 0
 
                 Repeater {
                     model: root.studied
@@ -245,7 +217,7 @@ PanelWindow {
                             color: root.colorOf(entry.modelData)
                         }
                         Text {
-                            width: Math.min(implicitWidth, col.width - 13)
+                            width: Math.min(implicitWidth, card.contentWidth - 13)
                             text: entry.modelData
                             color: Qt.alpha(Theme.fg, 0.85)
                             font.family: Theme.fontFamily
@@ -254,6 +226,30 @@ PanelWindow {
                         }
                     }
                 }
+            }
+
+            Text {
+                visible: root.hovered !== null
+                anchors.left: parent.left
+                anchors.right: runLength.left
+                anchors.rightMargin: 10
+                // titles are typed by hand, so never read them as markup
+                textFormat: Text.PlainText
+                text: root.hovered !== null ? root.hovered.title : ""
+                elide: Text.ElideRight
+                color: Theme.fg
+                font.family: Theme.fontFamily
+                font.pixelSize: 11
+            }
+            Text {
+                id: runLength
+                visible: root.hovered !== null
+                anchors.right: parent.right
+                text: root.hovered !== null ? AppUsage.fmt(root.hovered.ms / 1000) : ""
+                color: Theme.fg
+                font.family: Theme.fontFamilyNum
+                font.pixelSize: 11
+                font.bold: true
             }
         }
     }
