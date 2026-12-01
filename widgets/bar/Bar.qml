@@ -13,6 +13,7 @@ import "../app_launcher"
 import "../clipboard"
 import "../focus_notch"
 import "../drawer"
+import "../../services/BarLayout.js" as BarLayout
 
 PanelWindow {
     id: root
@@ -35,12 +36,11 @@ PanelWindow {
     WlrLayershell.keyboardFocus: openBand !== null ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     // notch: the bar sits flush with the top edge; pill: it floats a little below it; bar: the
-    // notch sits in a filled strip across the top. Every panel grows from the centre one,
+    // notch sits in a filled strip across the top. Every panel grows from the center one,
     // through PillState.pillTop, but for the clock's own (the control drawer and the power
-    // menu). In notch and bar the workspaces are in the top-left corner and the tray, Wi-Fi,
-    // battery and the clock in the top-right. The pill keeps them all in the middle: media and
-    // the clock at the centre, workspaces to the left and the other modules to the right, as one
-    // pill or as three islands close together.
+    // menu), which grow from wherever the clock is. Each module is placed left, center or
+    // right (see BarLayout.js). In notch and bar the ends are the top corners; in the pill
+    // style they sit beside the center, as one pill or as three islands close together.
     readonly property real topGap: UserSettings.pill ? 8 : 0
 
     // the pointer area of the pill also takes a margin below and around it (hoverZone)
@@ -56,6 +56,60 @@ PanelWindow {
     color: "transparent"
     visible: Theme.barStateReady && shown
 
+    // ── Modules ─────────────────────────────────────────────────────────────
+    function sideFor(name, chosen) { return BarLayout.sideOf(name, chosen, UserSettings.barStyle) }
+    readonly property var sides: ({
+        workspaces: sideFor("workspaces", UserSettings.workspacesSide),
+        wave: sideFor("wave", UserSettings.waveSide),
+        recording: sideFor("recording", UserSettings.recordingSide),
+        pomo: sideFor("pomo", UserSettings.pomoSide),
+        tray: sideFor("tray", UserSettings.traySide),
+        network: sideFor("network", UserSettings.networkSide),
+        battery: sideFor("battery", UserSettings.batterySide),
+        clock: sideFor("clock", UserSettings.clockSide)
+    })
+    // whether each has something to show; media, the recorder and the pomodoro fade out first.
+    // The pill always has its clock.
+    readonly property var has: ({
+        workspaces: UserSettings.workspaces,
+        wave: UserSettings.wave && wave.opacity > 0,
+        recording: UserSettings.recording && recording.opacity > 0,
+        pomo: UserSettings.pomo && pomo.opacity > 0,
+        tray: tray.shown,
+        network: UserSettings.network,
+        battery: UserSettings.battery && battery.hasBattery,
+        clock: UserSettings.pill || UserSettings.clockModule
+    })
+    readonly property var widths: ({
+        workspaces: has.workspaces ? workspaces.width : 0,
+        wave: has.wave ? wave.width : 0,
+        recording: has.recording ? recording.width : 0,
+        pomo: has.pomo ? pomo.width : 0,
+        tray: has.tray ? tray.width : 0,
+        network: has.network ? network.width : 0,
+        battery: has.battery ? battery.width : 0,
+        clock: has.clock ? clock.width : 0
+    })
+    readonly property var measures: ({
+        pad: pill.pad,
+        innerGap: pill.innerGap,
+        gap: Theme.moduleGap,
+        tight: Math.round(4 * Theme.barScale),
+        minW: pill.minW
+    })
+    readonly property var plan: BarLayout.sizes(widths, sides, UserSettings.barStyle,
+        UserSettings.islands, measures)
+    // each module's x within its end, or within the center pill as wide as it is now
+    readonly property var spots: BarLayout.positions(widths, sides, UserSettings.barStyle,
+        measures, pill.width, wave.implicitWidth, waveIn)
+    // the pill style eases its center aside for media
+    property real waveIn: has.wave && sides.wave === "center" ? 1 : 0
+    Behavior on waveIn { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+
+    function hostOf(name) {
+        return sides[name] === "left" ? leftEnd : sides[name] === "right" ? rightEnd : middle
+    }
+
     // while the picker is open the pill is non-interactive, so clicks pass through
     // the band of whichever picker is open on the origin screen, or null
     readonly property Item openBand: drawerLoader.item?.visible && PillState.owner === "drawer"
@@ -67,15 +121,15 @@ PanelWindow {
         : focusLoader.item?.visible ? focusLoader.item.maskItem : null
     mask: Region {
         item: root.openBand ? root.openBand : (PillState.active && !root.isOrigin ? null : hoverZone)
-        // the workspaces in the corner; nothing in the pill style, which holds them itself
-        Region { item: cornerWorkspaces }
-        // the top-right corner, which opens the control drawer
-        Region { item: root.isOrigin && UserSettings.cornerModules ? cornerButton : null }
-        // the tray at that corner's left end, on every screen; by numbers, as an item's region
-        // does not follow its parent moving
+        // the corners and what is in them; nothing in the pill style, where the ends are
+        // beside the center. By numbers, as an item's region does not follow its parent moving
         Region {
-            x: root.width - pill.pad - cornerEnd.width
-            width: UserSettings.cornerModules && cornerTray.shown ? cornerTray.width : 0
+            width: UserSettings.cornerModules ? leftEnd.width : 0
+            height: Overview.open ? 0 : Theme.effectiveBarHeight
+        }
+        Region {
+            x: root.width - width
+            width: UserSettings.cornerModules ? rightEnd.width : 0
             height: Overview.open ? 0 : Theme.effectiveBarHeight
         }
         // the side islands, which are outside the centre one; none while a panel covers them
@@ -105,10 +159,19 @@ PanelWindow {
             id: pillHover
             enabled: root.isOrigin
         }
-        // a joined pill holds the tray too, and the strip would open over its icons: with the
-        // tray there, the pointer on the pill's right-hand modules does not count
-        readonly property bool overTray: !UserSettings.cornerModules && !pill.islands && pillTray.shown
-            && pillHover.point.position.x - root.hoverPad >= rightRow.x - pill.innerGap
+        // the strip would open over the tray's icons: with the tray in the center pill, the
+        // pointer on it does not count, nor on the whole end of a joined pill that holds it
+        readonly property bool overTray: {
+            if (!root.has.tray)
+                return false
+            const at = pillHover.point.position.x + hoverZone.x - pill.x
+            if (root.sides.tray === "center")
+                return at >= tray.x - pill.innerGap && at <= tray.x + tray.width + pill.innerGap
+            if (!UserSettings.pill || pill.islands)
+                return false
+            return root.sides.tray === "left" ? at <= leftEnd.width - pill.pad + pill.innerGap
+                : at >= rightEnd.x + pill.pad - pill.innerGap
+        }
     }
 
     // the picker card grows out of the origin bar's pill, so publish its geometry
@@ -117,104 +180,81 @@ PanelWindow {
     Binding { target: PillState; property: "pillTop"; value: root.topGap; when: root.isOrigin }
     Binding { target: PillState; property: "pillWidth"; value: pill.width; when: root.isOrigin }
     Binding { target: PillState; property: "pillHeight"; value: pill.height; when: root.isOrigin }
-    Binding { target: PillState; property: "clockInset"; value: pill.pad + cornerClock.width / 2; when: root.isOrigin }
-    Binding { target: PillState; property: "clockShift"; value: pill.mediaShift / 2; when: root.isOrigin }
-    Binding { target: PillState; property: "cornerWidth"; value: cornerEnd.width + 2 * pill.pad; when: root.isOrigin }
+    // the end the clock's panels grow from, when it is not the center
+    readonly property Item clockEnd: PillState.clockPlace === "left" ? leftEnd : rightEnd
+    // where the clock's centre is across the screen: its host's x, then its own within it
+    readonly property real clockX: {
+        const host = sides.clock === "left" ? leftEnd : sides.clock === "right" ? rightEnd : null
+        const from = host === null ? pill.x : (UserSettings.pill ? pill.x : 0) + host.x
+        // with the clock module off, the middle of where it would be
+        return from + (has.clock ? clock.x + clock.width / 2 : (host ?? pill).width / 2)
+    }
+    Binding { target: PillState; property: "clockX"; value: root.clockX; when: root.isOrigin }
+    Binding { target: PillState; property: "cornerWidth"; value: Math.max(2 * pill.pad, root.clockEnd.width); when: root.isOrigin }
+    // by the center's resting width: a drawer open at an island must not slide about when the
+    // volume readout, which its own slider brings up, widens the center
+    Binding {
+        target: PillState
+        property: "clockEdge"
+        value: !pill.islands ? 0 : Math.round((root.width - root.plan.pill) / 2) - pill.innerGap
+            - root.clockEnd.width
+        when: root.isOrigin
+    }
 
     Recorder {
         id: recorder
     }
 
-    // notch and bar: the workspaces in the top-left corner, and Wi-Fi, battery and the clock
-    // in the top-right, on the filled strip or each end on a notch of its own. They stay put
-    // while the volume readout is up or a centre panel is open.
+    // notch and bar: the filled strip, and the two ends in the top corners. They stay put
+    // while the volume readout is up or a center panel is open.
     Item {
+        id: corners
         visible: UserSettings.cornerModules
         width: parent.width
         height: Theme.effectiveBarHeight
         y: Overview.open ? -height : 0
         Behavior on y { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
-        // the filled strip of the bar style, which the centre notch sits in too
+        // the filled strip of the bar style, which the center notch sits in too
         Rectangle {
             visible: UserSettings.filledBar
             anchors.fill: parent
             color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 1)
         }
 
-        Notch {
-            visible: !UserSettings.filledBar && cornerWorkspaces.active
-            leftShoulder: false
-            bottomLeftSquare: true
-            bodyWidth: cornerWorkspaces.width + 2 * pill.pad
-            bodyHeight: parent.height
+        // a click on a corner clock opens or closes the control drawer (origin screen only)
+        MouseArea {
+            x: PillState.clockPlace === "left" ? 0 : parent.width - width
+            width: PillState.clockPlace === "center" ? 0 : BarLayout.buttonWidth(root.widths,
+                root.sides, UserSettings.barStyle, PillState.clockPlace, root.measures)
+            height: parent.height
+            enabled: root.isOrigin && width > 0
+            cursorShape: Qt.PointingHandCursor
+            onClicked: DrawerState.toggle()
+            // keyboard hint tools find a target by its role
+            Accessible.role: Accessible.Button
+            Accessible.name: "Control panel"
         }
-        Loader {
-            id: cornerWorkspaces
-            active: UserSettings.cornerModules && UserSettings.workspaces
-            anchors.left: parent.left
-            anchors.leftMargin: pill.pad
-            anchors.verticalCenter: parent.verticalCenter
-            sourceComponent: Workspaces { outputName: root.modelData.name }
+
+        // the two ends move into the pill in its style; either gives way to the drawer or the
+        // power menu growing from it. Declared after the button, so a module's click is its own.
+        BarEnd {
+            id: leftEnd
+            parent: UserSettings.pill ? pill : corners
+            x: UserSettings.pill && pill.islands ? -pill.innerGap - width : 0
+            width: root.plan.left
+            dimmed: (root.isOrigin && PillState.cornerSide === "left" && !PillState.returning)
+                || (UserSettings.pill && !pill.islands && pill.contentHidden)
         }
-        // the top-right end; it gives way to the drawer and the power menu, which grow from it
-        Item {
-            anchors.fill: parent
-            opacity: root.isOrigin && PillState.cornerOwned && !PillState.returning ? 0 : 1
-            Behavior on opacity { enabled: !PillState.returning; NumberAnimation { duration: 120 } }
-
-            Notch {
-                visible: !UserSettings.filledBar && cornerEnd.width > 0
-                x: parent.width - width
-                rightShoulder: false
-                bottomRightSquare: true
-                bodyWidth: cornerEnd.width + 2 * pill.pad
-                bodyHeight: parent.height
-            }
-
-            // a click opens or closes the control drawer (origin screen only)
-            MouseArea {
-                id: cornerButton
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-                anchors.right: parent.right
-                // all of the corner but the tray, whose icons take their own clicks
-                width: cornerEnd.width + 2 * pill.pad
-                    - (cornerTray.shown ? cornerTray.width + cornerEnd.spacing : 0)
-                enabled: root.isOrigin
-                cursorShape: Qt.PointingHandCursor
-                onClicked: DrawerState.toggle()
-                // keyboard hint tools find a target by its role
-                Accessible.role: Accessible.Button
-                Accessible.name: "Control panel"
-            }
-
-            Row {
-                id: cornerEnd
-                anchors.right: parent.right
-                anchors.rightMargin: pill.pad
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.moduleGap
-
-                Tray {
-                    id: cornerTray
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-                Network {
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: UserSettings.network
-                }
-                Battery {
-                    anchors.verticalCenter: parent.verticalCenter
-                    showPercentage: false
-                    visible: hasBattery && UserSettings.battery
-                }
-                Clock {
-                    id: cornerClock
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: UserSettings.clockModule
-                }
-            }
+        BarEnd {
+            id: rightEnd
+            atRight: true
+            parent: UserSettings.pill ? pill : corners
+            x: !UserSettings.pill ? corners.width - width
+                : pill.islands ? pill.width + pill.innerGap : pill.width - width
+            width: root.plan.right
+            dimmed: (root.isOrigin && PillState.cornerSide === "right" && !PillState.returning)
+                || (UserSettings.pill && !pill.islands && pill.contentHidden)
         }
     }
 
@@ -223,16 +263,9 @@ PanelWindow {
 
         readonly property int pad: Math.round(10 * Theme.barScale)
         readonly property int innerGap: Math.round(6 * Theme.barScale)
-        // the narrowest the centre notch gets with the clock gone to the corner: with no module
-        // to show it is still what the strip is hovered and the panels grow from
+        // the narrowest the center notch gets without the clock: with no module to show it is
+        // still what the strip is hovered and the panels grow from
         readonly property int minW: Math.round(120 * Theme.barScale)
-        // media is in the centre: at the left end of the notch and bar styles' notch, with what
-        // is running at the right, and just left of the clock in the pill style
-        readonly property real waveW: centreWave.visible ? centreWave.implicitWidth : 0
-        // the room media takes beside the pill style's clock
-        readonly property real mediaShift: !UserSettings.cornerModules && waveW > 0 ? waveW + pad : 0
-        readonly property real splitW: waveW + activity.width
-            + (waveW > 0 && activity.width > 0 ? 2 * innerGap : 0)
 
         // volume readout replaces the contents while it is shown; panels
         // also hide the contents, but they keep the pill's own background
@@ -243,20 +276,11 @@ PanelWindow {
         readonly property bool lockOn: Locks.shown && !panelOwns && !Volume.shown
         readonly property bool contentHidden: panelOwns || Volume.shown || Locks.shown
 
-        // Only count width + innerGap if that side actually has visible content
-        readonly property int leftW: (workspaces.visible && workspaces.implicitWidth > 0)
-            ? workspaces.implicitWidth + innerGap : 0
-        readonly property int rightW: (rightRow.visible && rightRow.implicitWidth > 0)
-            ? rightRow.implicitWidth + innerGap : 0
-
-        // Symmetrical side width keeps the clock dead-center; collapses to 0 when only the clock is shown
-        readonly property int side: Math.max(leftW, rightW)
-
-        // the pill style as islands: this one holds media and the clock, and the other two sit
-        // beside it, each as wide as its modules (0 with none to show)
+        // the pill style as islands: this one holds the center, and the two ends sit beside
+        // it, each as wide as its modules (0 with none to show)
         readonly property bool islands: UserSettings.pill && UserSettings.islands
-        readonly property real leftIsland: islands && leftW > 0 ? workspaces.implicitWidth + 2 * pad : 0
-        readonly property real rightIsland: islands && rightW > 0 ? rightRow.implicitWidth + 2 * pad : 0
+        readonly property real leftIsland: islands ? leftEnd.width : 0
+        readonly property real rightIsland: islands ? rightEnd.width : 0
 
         y: Overview.open ? -(height + root.topGap)
            // the strip's contents stay in it on unlock; the other styles drop and bounce back
@@ -273,9 +297,7 @@ PanelWindow {
         anchors.horizontalCenter: parent.horizontalCenter
         width: volumeOn ? volumeRow.implicitWidth + 4 * pad
              : lockOn ? lockRow.implicitWidth + 4 * pad
-             : UserSettings.cornerModules ? Math.max(minW, splitW + 2 * pad)
-             : islands ? clock.implicitWidth + mediaShift + 2 * pad
-             : clock.implicitWidth + mediaShift + 2 * (pad + side)
+             : root.plan.pill
         height: Theme.effectiveBarHeight
 
         // the notch is painted by the Canvas below, so the rectangle itself stays clear
@@ -307,20 +329,6 @@ PanelWindow {
             bodyHeight: pill.height
         }
 
-        // the side islands, children of the centre one: they move and give way to a panel with it
-        Notch {
-            visible: pill.leftIsland > 0
-            x: -pill.innerGap - width
-            bodyWidth: pill.leftIsland
-            bodyHeight: pill.height
-        }
-        Notch {
-            visible: pill.rightIsland > 0
-            x: pill.width + pill.innerGap
-            bodyWidth: pill.rightIsland
-            bodyHeight: pill.height
-        }
-
         // a file dragged onto the pill opens the share panel and joins its queue (origin screen only)
         DropArea {
             anchors.fill: parent
@@ -334,81 +342,72 @@ PanelWindow {
             }
         }
 
-        // left: workspace dots
-        Workspaces {
-            id: workspaces
-            anchors.verticalCenter: parent.verticalCenter
-            x: pill.islands ? pill.pad - pill.innerGap - pill.leftIsland : pill.pad
-            outputName: root.modelData.name
-
-            // an island of its own stays up under the volume readout
-            opacity: pill.contentHidden && !pill.islands ? 0 : 1
-            Behavior on opacity { enabled: !PillState.returning; NumberAnimation { duration: 120 } }
-            // in notch and bar they are in the corner instead
-            visible: UserSettings.workspaces && !UserSettings.cornerModules
-        }
-
-        // pill style, at the right: tray, network, battery, recorder, pomodoro ring
-        Row {
-            id: rightRow
-            anchors.verticalCenter: parent.verticalCenter
-            x: pill.islands ? pill.width + pill.innerGap + pill.pad : pill.width - width - pill.pad
-            spacing: Theme.moduleGap
-            visible: !UserSettings.cornerModules
-
-            opacity: pill.contentHidden && !pill.islands ? 0 : 1
-            Behavior on opacity { enabled: !PillState.returning; NumberAnimation { duration: 120 } }
-
-            Tray {
-                id: pillTray
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Network {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: UserSettings.network ?? true
-            }
-            Battery {
-                anchors.verticalCenter: parent.verticalCenter
-                showPercentage: false // set to true if you want "85%" next to the icon
-                visible: hasBattery && (UserSettings.battery ?? true)
-            }
-            RecordingDot {
-                anchors.verticalCenter: parent.verticalCenter
-                source: recorder
-            }
-            PomodoroRing {
-                anchors.verticalCenter: parent.verticalCenter
-            }
-        }
-
-        // the centre: media in every style; in notch and bar also the recorder and pomodoro
+        // the center, which every module is declared in and leaves for an end when placed there
         Item {
+            id: middle
             anchors.fill: parent
 
             opacity: pill.contentHidden ? 0 : 1
             Behavior on opacity { enabled: !PillState.returning; NumberAnimation { duration: 120 } }
 
-            MediaWave {
-                id: centreWave
-                x: UserSettings.cornerModules ? pill.pad : clock.x - pill.pad - width
-                anchors.verticalCenter: parent.verticalCenter
-                visible: UserSettings.wave && opacity > 0
+            Workspaces {
+                id: workspaces
+                parent: root.hostOf("workspaces")
+                x: Math.round(root.spots.workspaces ?? 0)
+                y: Math.round((parent.height - height) / 2)
+                visible: root.has.workspaces
+                outputName: root.modelData.name
             }
-            Row {
-                id: activity
-                visible: UserSettings.cornerModules
-                anchors.right: parent.right
-                anchors.rightMargin: pill.pad
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Math.round(4 * Theme.barScale)
-
-                RecordingDot {
-                    anchors.verticalCenter: parent.verticalCenter
-                    source: recorder
-                }
-                PomodoroRing {
-                    anchors.verticalCenter: parent.verticalCenter
-                }
+            MediaWave {
+                id: wave
+                parent: root.hostOf("wave")
+                x: Math.round(root.spots.wave ?? 0)
+                y: Math.round((parent.height - height) / 2)
+                visible: root.has.wave
+            }
+            RecordingDot {
+                id: recording
+                parent: root.hostOf("recording")
+                x: Math.round(root.spots.recording ?? 0)
+                y: Math.round((parent.height - height) / 2)
+                visible: root.has.recording
+                source: recorder
+            }
+            PomodoroRing {
+                id: pomo
+                parent: root.hostOf("pomo")
+                x: Math.round(root.spots.pomo ?? 0)
+                y: Math.round((parent.height - height) / 2)
+                visible: root.has.pomo
+            }
+            Tray {
+                id: tray
+                parent: root.hostOf("tray")
+                x: Math.round(root.spots.tray ?? 0)
+                y: Math.round((parent.height - height) / 2)
+                visible: root.has.tray
+            }
+            Network {
+                id: network
+                parent: root.hostOf("network")
+                x: Math.round(root.spots.network ?? 0)
+                y: Math.round((parent.height - height) / 2)
+                visible: root.has.network
+            }
+            Battery {
+                id: battery
+                parent: root.hostOf("battery")
+                x: Math.round(root.spots.battery ?? 0)
+                y: Math.round((parent.height - height) / 2)
+                visible: root.has.battery
+                showPercentage: false // set to true if you want "85%" next to the icon
+            }
+            Clock {
+                id: clock
+                parent: root.hostOf("clock")
+                x: Math.round(root.spots.clock ?? 0)
+                y: Math.round((parent.height - height) / 2)
+                visible: root.has.clock
             }
         }
 
@@ -483,20 +482,30 @@ PanelWindow {
             font.pixelSize: Theme.fontSize
             font.bold: true
         }
+    }
 
-        Clock {
-            id: clock
-            visible: !UserSettings.cornerModules
-            anchors.horizontalCenter: parent.horizontalCenter
-            // media and the clock are centred together; eased along with the pill's width
-            anchors.horizontalCenterOffset: pill.mediaShift / 2
-            Behavior on anchors.horizontalCenterOffset {
-                NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
-            }
-            anchors.verticalCenter: parent.verticalCenter
+    // one end of the bar: its corner notch or island, with the modules placed there
+    component BarEnd: Item {
+        id: end
 
-            opacity: pill.contentHidden ? 0 : 1
-            Behavior on opacity { enabled: !PillState.returning; NumberAnimation { duration: 120 } }
+        property bool atRight
+        property bool dimmed
+
+        height: Theme.effectiveBarHeight
+        opacity: dimmed ? 0 : 1
+        Behavior on opacity { enabled: !PillState.returning; NumberAnimation { duration: 120 } }
+
+        // a joined pill and the filled strip are behind it already
+        Notch {
+            visible: end.width > 0 && !UserSettings.filledBar
+                && (!UserSettings.pill || UserSettings.islands)
+            x: -bodyX
+            bodyWidth: end.width
+            bodyHeight: end.height
+            leftShoulder: end.atRight
+            rightShoulder: !end.atRight
+            bottomLeftSquare: !end.atRight
+            bottomRightSquare: end.atRight
         }
     }
 

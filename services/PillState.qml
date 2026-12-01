@@ -1,11 +1,12 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import "BarLayout.js" as BarLayout
 
 // Shared state for the bar pill and the morphing panels (wallpaper and colorscheme pickers,
 // app launcher, control drawer, power menu, lockscreen). The bar fades its pill from `progress` while a panel
 // owns it, and the owning panel grows out of the origin pill. The panels that belong to the
-// clock grow out of the top-right corner instead, in the styles that have the clock there.
+// clock grow out of it instead where it is not in the center: a corner, or a side island.
 QtObject {
     id: root
 
@@ -16,9 +17,25 @@ QtObject {
 
     // the panels that open from the clock
     readonly property var clockPanels: ["drawer", "powermenu"]
-    function atCorner(name) { return UserSettings.cornerModules && clockPanels.includes(name) }
-    // which of the two places the open panel holds: its content gives way to the panel
+    // the clock's side of the bar: "left", "center" or "right"
+    readonly property string clockSide: BarLayout.sideOf("clock", UserSettings.clockSide,
+        UserSettings.barStyle)
+    // where its panels grow from: its side, or the center, as a joined pill holds it there too
+    readonly property string clockPlace: UserSettings.pill && !UserSettings.islands ? "center"
+        : clockSide
+    function placeOf(name) { return clockPanels.includes(name) ? clockPlace : "center" }
+    // whether the panel grows from an end of the bar: a corner, or a side island
+    function atCorner(name) { return placeOf(name) !== "center" }
+    // the left edge of a card `w` wide, on a screen `screenW` wide, that grows from there
+    function cardX(name, w, screenW) {
+        const place = placeOf(name)
+        return place === "left" ? clockEdge : place === "right" ? screenW - clockEdge - w
+            : (screenW - w) / 2
+    }
+    // which of the places the open panel holds: its content gives way to the panel
     readonly property bool cornerOwned: atCorner(owner)
+    // the end it holds, "left" or "right", or "" for none
+    readonly property string cornerSide: cornerOwned ? placeOf(owner) : ""
     readonly property bool centreOwned: active && !cornerOwned
     // whether the open panel takes over the card of the panel `name`: only from the same
     // place, or else `name` closes back to its own
@@ -87,12 +104,11 @@ QtObject {
     property real pillTop: 8
     property real pillWidth: 120
     property real pillHeight: 30
-    // how far the corner clock's centre is from the screen's right edge (notch and bar styles),
-    // written by the origin bar: the lock screen's clock leaves from there and lands there
-    property real clockInset: 0
-    // how far the pill style's clock is right of the pill's centre (media sits beside it),
-    // written by the origin bar for the same journey
-    property real clockShift: 0
-    // the width of the top-right notch, written by the origin bar
+    // where the bar clock's centre is across the screen, written by the origin bar: the lock
+    // screen's clock leaves from there and lands there
+    property real clockX: 0
+    // the width of the notch or island at the clock's end of the bar, and how far its outer
+    // edge is from that side of the screen (0 in a corner), written by the origin bar
     property real cornerWidth: 0
+    property real clockEdge: 0
 }

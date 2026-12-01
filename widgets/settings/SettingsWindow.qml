@@ -36,7 +36,7 @@ PanelWindow {
 
     // the page in view: an id from Schema.GROUPS
     property string group: Schema.GROUPS[0].id
-    readonly property var rows: Schema.SETTINGS.filter(s => s.group === root.group)
+    readonly property var rows: Schema.SETTINGS.filter(s => s.group === root.group && !s.inline)
 
     // 0 = closed, 1 = open
     property real t: 0

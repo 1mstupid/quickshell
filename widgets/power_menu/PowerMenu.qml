@@ -6,11 +6,10 @@ import "../../services"
 import "../notch"
 import "../focus_notch"
 
-// Power menu. A row of round glyph buttons that morphs out of the clock (the top-right
-// corner, or the centre pill in the pill style) like the other panels, with the uptime above
-// and the selected action's name below. Reboot and power off take a hold (Enter, or a press
-// on the button), so a stray key cannot switch the machine off. Toggled by
-// `qs ipc call powermenu toggle`.
+// Power menu. A row of round glyph buttons that morphs out of the clock, wherever the bar
+// has it, like the other panels, with the uptime above and the selected action's name below.
+// Reboot and power off take a hold (Enter, or a press on the button), so a stray key cannot
+// switch the machine off. Toggled by `qs ipc call powermenu toggle`.
 PanelWindow {
     id: root
 
@@ -34,7 +33,8 @@ PanelWindow {
     readonly property int panelW: 236
     readonly property int panelH: 104
 
-    readonly property bool cornered: PillState.atCorner("powermenu")
+    // "left", "center" or "right": the clock's place on the bar
+    readonly property string place: PillState.placeOf("powermenu")
 
     // where the card grows from: the clock, or the card of the panel that gave way to this one
     property real startW: PillState.originW("powermenu")
@@ -264,9 +264,11 @@ PanelWindow {
         bodyHeight: card.height
         x: card.x - bodyX
         y: card.y
-        // in a corner the card is flush with the screen's right edge
-        rightShoulder: !root.cornered
-        bottomRightSquare: root.cornered
+        // in a corner the card is flush with that side of the screen
+        leftShoulder: root.place !== "left"
+        rightShoulder: root.place !== "right"
+        bottomLeftSquare: root.place === "left"
+        bottomRightSquare: root.place === "right"
     }
 
     Rectangle {
@@ -278,7 +280,7 @@ PanelWindow {
 
         width: fromW + (root.panelW - fromW) * Math.max(0, root.t)
         height: fromH + (root.panelH - fromH) * Math.max(0, root.t)
-        x: root.cornered ? root.width - width : (root.width - width) / 2
+        x: PillState.cardX("powermenu", width, root.width)
         y: PillState.pillTop
         color: "transparent"
         clip: true
