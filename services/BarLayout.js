@@ -1,14 +1,18 @@
 .pragma library
 
 // Where the bar's modules go. Each is placed left, center or right (the `<name>Side`
-// settings), and "auto" keeps the spot its style gives it. A side has a fixed order, with
-// the clock at its outer end. No QML types, so it can be tested with plain node.
+// settings), and "auto" keeps the spot its style gives it. Within a side they go in the
+// order of the `barOrder` setting, or by default with the clock at the outer end. No QML
+// types, so it can be tested with plain node.
 //
 // `widths` holds each module's width, 0 for one with nothing to show; `sides` its side;
-// `m` the bar's measures: { pad, innerGap, gap, tight, minW }.
+// `m` the bar's measures: { pad, innerGap, gap, tight, minW, order }, where `order` is the
+// names in the order the user set (empty for the default one).
 
 // the recorder and the pomodoro: they keep to the right end of the notch's center
 const ACTIVITY = ["recording", "pomo"]
+// in the center, media is first and these two last, whatever the order says
+const FIXED_CENTER = ["wave"].concat(ACTIVITY)
 // the modules that take no click of their own
 const PASSIVE = ["clock", "network", "battery"]
 
@@ -38,8 +42,47 @@ function orderOf(side, style) {
         : ["workspaces", "wave", "recording", "pomo", "tray", "network", "battery", "clock"]
 }
 
-function shownOn(side, widths, sides, style) {
-    return orderOf(side, style).filter(n => sides[n] === side && widths[n] > 0)
+// the order of a side: the user's where they set one, then what they did not name as default
+function ordered(side, style, order) {
+    const base = orderOf(side, style)
+    const set = (order ?? []).filter(n => base.includes(n))
+    return set.concat(base.filter(n => !set.includes(n)))
+}
+
+function shownOn(side, widths, sides, style, m) {
+    return ordered(side, style, m.order).filter(n => sides[n] === side && widths[n] > 0)
+}
+
+// whether the order cannot move `name`: in the center media leads, and what is running ends
+function fixed(name, side) {
+    return side === "center" && FIXED_CENTER.includes(name)
+}
+
+// The modules that are on, per side, in the order they are laid out. `on` says which are on.
+function lanes(sides, on, style, order) {
+    const out = { left: [], center: [], right: [] }
+    for (const side in out)
+        out[side] = ordered(side, style, order).filter(n => sides[n] === side && on[n])
+    return out
+}
+
+// `names` (a lane) with `name` moved to the movable position `k`; the fixed ones stay put
+function reordered(names, side, name, k) {
+    const free = names.filter(n => !fixed(n, side) && n !== name)
+    free.splice(Math.max(0, Math.min(free.length, k)), 0, name)
+    const lead = names.filter(n => fixed(n, side) && n === "wave")
+    const tail = names.filter(n => fixed(n, side) && n !== "wave")
+    return lead.concat(free, tail)
+}
+
+// The saved order, with the modules that are on in `side` set to `names`. A module that is off
+// keeps its place among the others, so turning it on again puts it back where it was.
+function withLane(sides, on, style, order, side, names) {
+    const rest = ordered(side, style, order).filter(n => sides[n] === side)
+    let k = 0
+    const mine = rest.map(n => on[n] ? names[k++] : n)
+    return ["left", "center", "right"].flatMap(s => s === side ? mine
+        : ordered(s, style, order).filter(n => sides[n] === s)).join(",")
 }
 
 // the modules in a row from 0: its width, and where each starts
@@ -57,7 +100,7 @@ function row(names, widths, gap) {
 
 // the center in its three parts: media, then the rest, then what is running
 function center(widths, sides, style, m) {
-    const names = shownOn("center", widths, sides, style)
+    const names = shownOn("center", widths, sides, style, m)
     return {
         start: names.includes("wave") ? widths.wave : 0,
         mid: row(names.filter(n => n !== "wave" && !ACTIVITY.includes(n)), widths, m.gap),
@@ -73,8 +116,8 @@ function pillRest(c, m) {
 // The widths of the two ends, padding included (0 with nothing there), and of the
 // center pill. `islands` only matters in the pill style.
 function sizes(widths, sides, style, islands, m) {
-    const left = row(shownOn("left", widths, sides, style), widths, m.gap).w
-    const right = row(shownOn("right", widths, sides, style), widths, m.gap).w
+    const left = row(shownOn("left", widths, sides, style, m), widths, m.gap).w
+    const right = row(shownOn("right", widths, sides, style, m), widths, m.gap).w
     const padded = w => w > 0 ? w + 2 * m.pad : 0
     const c = center(widths, sides, style, m)
     let pill
@@ -108,8 +151,8 @@ function positions(widths, sides, style, m, pillW, waveW, waveIn) {
         for (const n in r.at)
             x[n] = from + r.at[n]
     }
-    put(row(shownOn("left", widths, sides, style), widths, m.gap), m.pad)
-    put(row(shownOn("right", widths, sides, style), widths, m.gap), m.pad)
+    put(row(shownOn("left", widths, sides, style, m), widths, m.gap), m.pad)
+    put(row(shownOn("right", widths, sides, style, m), widths, m.gap), m.pad)
     const c = center(widths, sides, style, m)
     if (style === "pill") {
         // media and the rest are centered together
@@ -133,7 +176,7 @@ function positions(widths, sides, style, m, pillW, waveW, waveIn) {
 // How much of a corner, from the screen's edge inwards, opens the control drawer on a
 // click: as far as the modules that take no click of their own reach.
 function buttonWidth(widths, sides, style, side, m) {
-    const names = shownOn(side, widths, sides, style)
+    const names = shownOn(side, widths, sides, style, m)
     const r = row(names, widths, m.gap)
     const whole = r.w > 0 ? r.w + 2 * m.pad : 0
     const inwards = side === "right" ? names.slice().reverse() : names

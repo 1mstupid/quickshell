@@ -293,6 +293,20 @@ PanelWindow {
                         }
                     }
                 }
+
+                // the order of the bar's modules within their sides
+                Text {
+                    visible: root.group === "bar"
+                    text: "Module order"
+                    color: Theme.fg
+                    font.family: Theme.fontFamilySans
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                }
+                BarOrder {
+                    visible: root.group === "bar"
+                    width: parent.width
+                }
             }
         }
     }

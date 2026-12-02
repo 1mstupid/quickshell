@@ -59,6 +59,8 @@ const SETTINGS = [
     sideSetting("batterySide", "Battery side"),
     sideSetting("traySide", "System tray side"),
     sideSetting("clockSide", "Clock side"),
+    // the modules' order within a side, as names with commas between; "auto" is the default one
+    { key: "barOrder", type: "text", def: "auto", inline: true, group: "bar", label: "Module order" },
 
 
     { key: "cornerRadius", type: "number", def: 26, min: 0, max: 40, step: 1, unit: "px", group: "bar", label: "Corner radius" },

@@ -67,6 +67,8 @@ Singleton {
     property string batterySide: Schema.defaultOf("batterySide")
     property string traySide: Schema.defaultOf("traySide")
     property string clockSide: Schema.defaultOf("clockSide")
+    // their order within a side, as names with commas between, or "auto" (see BarLayout.js)
+    property string barOrder: Schema.defaultOf("barOrder")
     property bool sounds: Schema.defaultOf("sounds")
     // the faces of the text: the body font and the one for the big figures
     property string bodyFont: Schema.defaultOf("bodyFont")

@@ -95,7 +95,8 @@ PanelWindow {
         innerGap: pill.innerGap,
         gap: Theme.moduleGap,
         tight: Math.round(4 * Theme.barScale),
-        minW: pill.minW
+        minW: pill.minW,
+        order: UserSettings.barOrder === "auto" ? [] : UserSettings.barOrder.split(",")
     })
     readonly property var plan: BarLayout.sizes(widths, sides, UserSettings.barStyle,
         UserSettings.islands, measures)
