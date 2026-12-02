@@ -41,6 +41,15 @@ function fmtDate(epochSec, nowMs) {
     return d.getDate() + " " + months[d.getMonth()] + " " + d.getFullYear()
 }
 
+// the entries of one folder, as fd lists them with a depth of one: folders first, then by name
+function parseBrowse(out, dir, home) {
+    return parseFd(out, home)
+        .filter(e => parentOf(e.path) === dir)
+        .sort((a, b) => (a.dir === b.dir ? 0 : a.dir ? -1 : 1)
+            || a.name.toLowerCase().localeCompare(b.name.toLowerCase())
+            || a.name.localeCompare(b.name))
+}
+
 // the row's second line: where it lives, then a file's size and when it changed.
 // meta is the stat of the path, or undefined while it is still being read.
 function describe(e, meta, nowMs) {
