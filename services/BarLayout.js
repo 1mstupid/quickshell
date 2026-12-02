@@ -1,9 +1,9 @@
 .pragma library
 
 // Where the bar's modules go. Each is placed left, center or right (the `<name>Side`
-// settings), and "auto" keeps the spot its style gives it. Within a side they go in the
-// order of the `barOrder` setting, or by default with the clock at the outer end. No QML
-// types, so it can be tested with plain node.
+// settings, which the module order editor sets by dragging), and "auto" keeps the spot its
+// style gives it. Within a side they go in the order of the `barOrder` setting, or by default
+// with the clock at the outer end. No QML types, so it can be tested with plain node.
 //
 // `widths` holds each module's width, 0 for one with nothing to show; `sides` its side;
 // `m` the bar's measures: { pad, innerGap, gap, tight, minW, order }, where `order` is the
@@ -66,12 +66,15 @@ function lanes(sides, on, style, order) {
     return out
 }
 
-// `names` (a lane) with `name` moved to the movable position `k`; the fixed ones stay put
+// `names` (a lane) with `name` in it, moved to the movable position `k` (or added there, if it
+// came from another lane). The fixed ones stay put, and take no position.
 function reordered(names, side, name, k) {
-    const free = names.filter(n => !fixed(n, side) && n !== name)
-    free.splice(Math.max(0, Math.min(free.length, k)), 0, name)
-    const lead = names.filter(n => fixed(n, side) && n === "wave")
-    const tail = names.filter(n => fixed(n, side) && n !== "wave")
+    const all = names.includes(name) ? names : names.concat([name])
+    const free = all.filter(n => !fixed(n, side) && n !== name)
+    if (!fixed(name, side))
+        free.splice(Math.max(0, Math.min(free.length, k)), 0, name)
+    const lead = side === "center" && all.includes("wave") ? ["wave"] : []
+    const tail = side === "center" ? ACTIVITY.filter(n => all.includes(n)) : []
     return lead.concat(free, tail)
 }
 
@@ -99,6 +102,17 @@ function row(names, widths, gap) {
         w += widths[n]
     }
     return { w: w, at: at }
+}
+
+// The saved order after `name`, which is on, is dropped on `side` at the movable position `k`:
+// it joins that side if it was on another. The side itself is the caller's to save.
+function placed(sides, on, style, order, name, side, k) {
+    const after = {}
+    for (const n in sides)
+        after[n] = sides[n]
+    after[name] = side
+    const names = lanes(after, on, style, order)[side]
+    return withLane(after, on, style, order, side, reordered(names, side, name, k))
 }
 
 // the center in its three parts: media, then the rest, then what is running
