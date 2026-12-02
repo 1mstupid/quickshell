@@ -36,7 +36,7 @@ PanelWindow {
 
     // the page in view: an id from Schema.GROUPS
     property string group: Schema.GROUPS[0].id
-    readonly property var rows: Schema.SETTINGS.filter(s => s.group === root.group)
+    readonly property var rows: Schema.SETTINGS.filter(s => s.group === root.group && !s.inline)
 
     // 0 = closed, 1 = open
     property real t: 0
@@ -292,6 +292,20 @@ PanelWindow {
                             }
                         }
                     }
+                }
+
+                // the order of the bar's modules within their sides
+                Text {
+                    visible: root.group === "bar"
+                    text: "Module order"
+                    color: Theme.fg
+                    font.family: Theme.fontFamilySans
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                }
+                BarOrder {
+                    visible: root.group === "bar"
+                    width: parent.width
                 }
             }
         }

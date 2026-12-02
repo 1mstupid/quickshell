@@ -10,8 +10,8 @@ import "Settings.js" as Schema
 // the bar (barStyle = "notch", "pill" for a floating pill, or "bar" for a filled strip across
 // the top with the notch in it; "notch" when missing; `islands` splits the pill in three), the
 // rounding in pixels (cornerRadius = 26, which never goes past half the shorter side of what it
-// rounds), the fonts (bodyFont, displayFont) and clock24 are all keys of that table, for
-// example:
+// rounds), the side of each bar module (workspacesSide = "left" and so on), the fonts
+// (bodyFont, displayFont) and clock24 are all keys of that table, for example:
 //   [settings]
 //   barStyle = "pill"
 //   cornerRadius = 26
@@ -58,6 +58,17 @@ Singleton {
     property bool wave: Schema.defaultOf("wave")
     property bool recording: Schema.defaultOf("recording")
     property bool pomo: Schema.defaultOf("pomo")
+    // each module's side: "left", "center", "right", or "auto" for its style's (see BarLayout.js)
+    property string waveSide: Schema.defaultOf("waveSide")
+    property string workspacesSide: Schema.defaultOf("workspacesSide")
+    property string recordingSide: Schema.defaultOf("recordingSide")
+    property string pomoSide: Schema.defaultOf("pomoSide")
+    property string networkSide: Schema.defaultOf("networkSide")
+    property string batterySide: Schema.defaultOf("batterySide")
+    property string traySide: Schema.defaultOf("traySide")
+    property string clockSide: Schema.defaultOf("clockSide")
+    // their order within a side, as names with commas between, or "auto" (see BarLayout.js)
+    property string barOrder: Schema.defaultOf("barOrder")
     property bool sounds: Schema.defaultOf("sounds")
     // the faces of the text: the body font and the one for the big figures
     property string bodyFont: Schema.defaultOf("bodyFont")

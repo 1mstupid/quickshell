@@ -8,7 +8,9 @@
 // For the panel a number also has a `step` and a `unit`, and a widget a `layout` id: its
 // visibility is kept in layout.json once that has one (see WidgetLayout), so the panel
 // goes through that. A setting with `styles` only has a row while one of those bar styles is
-// on. No QML types, so the list can be checked with plain node.
+// on. A bar module with `place` has the choice of its side on its row, kept in the
+// `<place>Side` setting, which is `inline` and so has no row; in the `alwaysOn` styles that
+// row has no switch. No QML types, so the list can be checked with plain node.
 
 // the pages of the panel, in order; a group with no setting has no page
 const GROUPS = [
@@ -20,6 +22,16 @@ const GROUPS = [
     { id: "controlCenter", title: "Control Center", glyph: "󰘮" }
 ]
 
+const SIDES = [{ value: "left", label: "Left" },
+               { value: "center", label: "Center" },
+               { value: "right", label: "Right" }]
+
+// a bar module's side; "auto" is the spot its bar style gives it
+function sideSetting(key, label) {
+    return { key: key, type: "choice", def: "auto", inline: true, group: "bar", label: label,
+             options: [{ value: "auto", label: "Auto" }].concat(SIDES) }
+}
+
 const SETTINGS = [
     // the bar and its panels
     { key: "barStyle", type: "choice", def: "notch", group: "bar", label: "Bar style",
@@ -28,16 +40,27 @@ const SETTINGS = [
                 { value: "bar", label: "Bar" }] },
     // the pill split into three: workspaces, clock and the other modules
     { key: "islands", type: "bool", def: true, styles: ["pill"], group: "bar", label: "Floating islands" },
-    { key: "wave", type: "bool", def: false, group: "bar", label: "Media Module" },
-    { key: "workspaces", type: "bool", def: false, group: "bar", label: "Workspaces Module" },
-    { key: "recording", type: "bool", def: false, group: "bar", label: "Recording Module" },
-    { key: "pomo", type: "bool", def: false, group: "bar", label: "Pomodoro Module" },
-    { key: "network", type: "bool", def: false, group: "bar", label: "Network Module" },
-    { key: "battery", type: "bool", def: false, group: "bar", label: "Battery Module" },
+    { key: "wave", type: "bool", def: false, place: "wave", group: "bar", label: "Media Module" },
+    { key: "workspaces", type: "bool", def: false, place: "workspaces", group: "bar", label: "Workspaces Module" },
+    { key: "recording", type: "bool", def: false, place: "recording", group: "bar", label: "Recording Module" },
+    { key: "pomo", type: "bool", def: false, place: "pomo", group: "bar", label: "Pomodoro Module" },
+    { key: "network", type: "bool", def: false, place: "network", group: "bar", label: "Network Module" },
+    { key: "battery", type: "bool", def: false, place: "battery", group: "bar", label: "Battery Module" },
     // apps' tray icons; the strip's "Tray Module" is its page of files
-    { key: "systemTray", type: "bool", def: false, group: "bar", label: "System Tray Module" },
+    { key: "systemTray", type: "bool", def: false, place: "tray", group: "bar", label: "System Tray Module" },
     // the pill always has its clock
-    { key: "clockModule", type: "bool", def: true, styles: ["notch", "bar"], group: "bar", label: "Clock Module" },
+    { key: "clockModule", type: "bool", def: true, place: "clock", alwaysOn: ["pill"], group: "bar", label: "Clock Module" },
+
+    sideSetting("waveSide", "Media side"),
+    sideSetting("workspacesSide", "Workspaces side"),
+    sideSetting("recordingSide", "Recording side"),
+    sideSetting("pomoSide", "Pomodoro side"),
+    sideSetting("networkSide", "Network side"),
+    sideSetting("batterySide", "Battery side"),
+    sideSetting("traySide", "System tray side"),
+    sideSetting("clockSide", "Clock side"),
+    // the modules' order within a side, as names with commas between; "auto" is the default one
+    { key: "barOrder", type: "text", def: "auto", inline: true, group: "bar", label: "Module order" },
 
 
     { key: "cornerRadius", type: "number", def: 26, min: 0, max: 40, step: 1, unit: "px", group: "bar", label: "Corner radius" },
