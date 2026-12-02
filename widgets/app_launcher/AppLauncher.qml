@@ -30,6 +30,8 @@ Item {
     // the panel around the rows, and the panel with only the search box
     readonly property int chromeH: 90
     readonly property int emptyH: 58
+    // the line with the folder's path above the rows of the browse view
+    readonly property int pathH: 22
 
     property real startW: PillState.pillWidth
     property real startH: PillState.pillHeight
@@ -38,8 +40,8 @@ Item {
     // a card left over it hid the bar's content until the morph finished
     onTChanged: if (morph.running && morph.to === 0 && t <= 0) visible = false
 
-    property real panelH: hasQuery
-        ? chromeH + Math.max(1, Math.min(results.length, maxVisible)) * itemH : emptyH
+    property real panelH: active
+        ? chromeH + (browsing ? pathH : 0) + Math.max(1, Math.min(results.length, maxVisible)) * itemH : emptyH
     // not while hidden, so a launcher reopened starts at the box's height
     Behavior on panelH {
         enabled: root.visible
@@ -50,6 +52,12 @@ Item {
     property string searchQuery: ""
     readonly property string query: searchQuery.trim()
     readonly property bool hasQuery: query !== ""
+    // the browse view lists one folder, and the box narrows it
+    readonly property bool browsing: Files.dir !== ""
+    // what the search had in the box, to give back when the view is left
+    property string browseText: ""
+    // something to show rows for
+    readonly property bool active: hasQuery || browsing
     readonly property bool isMath: Query.looksLikeMath(query)
     // a leading ":" asks for an emoji, and for nothing else
     readonly property bool isEmoji: query.startsWith(":")
@@ -58,7 +66,7 @@ Item {
     readonly property bool isRun: query.startsWith(">")
 
     // The calculator's answer, then windows, then apps, then files. Nothing until something is typed.
-    readonly property var results: !hasQuery ? [] : isRun ? runResults(query) : isEmoji ? emojiResults(query)
+    readonly property var results: browsing ? browseResults(query) : !hasQuery ? [] : isRun ? runResults(query) : isEmoji ? emojiResults(query)
         : calcResults(query).concat(windowResults(query.toLowerCase()), appResults(query.toLowerCase()), fileResults(query))
 
     // The selection is the row picked, not its place: rows that arrive late (the answer, the
@@ -172,19 +180,28 @@ Item {
     function fileResults(q) {
         if (q.length < 2) return []
         const f = q.toLowerCase()
-        return Files.entries.filter(e => e.name.toLowerCase().indexOf(f) !== -1).map(function (e) {
-            // pictures, videos and audio covers show themselves in place of the glyph
-            const clip = !e.dir && TrayGlyphs.isMedia(e.path)
-            const media = clip || (!e.dir && /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(e.path))
-            return { kind: "file", key: "file:" + e.path, title: e.name, subtitle: FileSearch.describe(e, Files.meta[e.path], Date.now()), icon: "", glyph: e.glyph, value: e.path, media: media, clip: clip }
-        })
+        return Files.entries.filter(e => e.name.toLowerCase().indexOf(f) !== -1).map(fileRow)
+    }
+
+    // the folder being browsed, narrowed by what is typed
+    function browseResults(q) {
+        const f = q.toLowerCase()
+        return Files.listing.filter(e => e.name.toLowerCase().indexOf(f) !== -1).map(fileRow)
+    }
+
+    function fileRow(e) {
+        // pictures, videos and audio covers show themselves in place of the glyph
+        const clip = !e.dir && TrayGlyphs.isMedia(e.path)
+        const media = clip || (!e.dir && /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(e.path))
+        return { kind: "file", key: "file:" + e.path, title: e.name, subtitle: FileSearch.describe(e, Files.meta[e.path], Date.now()), icon: "", glyph: e.glyph, value: e.path, media: media, clip: clip, dir: e.dir }
     }
 
     readonly property string emptyText: isRun ? "Type a command"
+        : browsing ? (Files.listBusy ? "" : hasQuery ? "Nothing found" : "Empty folder")
         : Files.busy || Calc.busy ? "" : "Nothing found"
 
     readonly property string hintText: {
-        if (!current) return "esc close"
+        if (!current) return browsing ? "⌫ up    esc back" : "esc close"
         if (current.kind === "calc") return "↵ copy    esc close"
         if (current.kind === "run") return "↵ run    esc close"
         if (current.kind === "emoji") return "↑↓ move    ↵ copy    esc close"
@@ -193,8 +210,10 @@ Item {
             const canShift = !!current.matchedApp
             return "↵ focus window" + (canShift ? "    ⇧↵ open new instance" : "") + "    esc close"
         }
+        if (browsing)
+            return (current.dir ? "↵ open folder" : "↵ open") + "    ⌫ up    ^c copy    esc back"
         const kept = ShareService.favorites.indexOf(current.value) >= 0
-        return "↵ open    ^c copy    " + (kept ? "✓ in tray" : "^↵ add to tray") + "    esc close"
+        return "↵ open    ^↵ browse    ^c copy    " + (kept ? "✓ in tray" : "^t add to tray") + "    esc close"
     }
 
     function subtitleOf(entry) {
@@ -214,6 +233,8 @@ Item {
         searchInput.text = "";
         selectedKey = "";
         pointer = null;
+        Files.leave();
+        browseText = "";
         Thumbs.forget();
         visible = true;
         morph.stop();
@@ -299,6 +320,12 @@ Item {
     function activate(r, shiftPressed) {
         if (!r) return;
 
+        // a folder of the browse view is gone into, not opened in the file manager
+        if (browsing && r.kind === "file" && r.dir) {
+            browse(r.value, "");
+            return;
+        }
+
         if (r.kind === "app") {
             Sounds.play("launch");
             AppLauncherState.recordLaunch(r.entry.id);
@@ -332,6 +359,36 @@ Item {
         AppLauncherState.hide();
     }
 
+    // Lists a folder in the launcher: the box is for narrowing it, and holds what was in it
+    // before until the view is left. `pick` is the key of the row to select, or "".
+    function browse(path, pick) {
+        if (!browsing) browseText = searchInput.text;
+        // first, as new text clears the selection
+        searchInput.text = "";
+        Files.browse(path);
+        selectedKey = pick;
+        Sounds.play("slide");
+    }
+
+    // a file's folder with the file picked, or a folder's own entries
+    function browseFrom(r) {
+        if (!r || r.kind !== "file") return;
+        if (r.dir) browse(r.value, "");
+        else if (!browsing || FileSearch.parentOf(r.value) !== Files.dir) browse(FileSearch.parentOf(r.value), r.key);
+    }
+
+    function browseUp() {
+        if (Files.dir === "/") return;
+        browse(FileSearch.parentOf(Files.dir), "file:" + Files.dir);
+    }
+
+    function leaveBrowse() {
+        Files.leave();
+        searchInput.text = browseText;
+        browseText = "";
+        Sounds.play("close");
+    }
+
     // keeps a found file or folder in the strip's tray
     function addToTray(r) {
         if (!r || r.kind !== "file" || ShareService.favorites.indexOf(r.value) >= 0) return;
@@ -357,13 +414,13 @@ Item {
     Binding {
         target: Calc
         property: "expression"
-        value: root.isMath ? root.query : ""
+        value: root.isMath && !root.browsing ? root.query : ""
     }
 
     Binding {
         target: Files
         property: "query"
-        value: root.query.length >= 2 && !root.isEmoji && !root.isRun ? root.query : ""
+        value: root.query.length >= 2 && !root.isEmoji && !root.isRun && !root.browsing ? root.query : ""
     }
 
     // only the card takes clicks: the bar's window masks its input to this while the launcher is open
@@ -452,11 +509,16 @@ Item {
                             root.navigate(-root.results.length);
                         } else if (event.key === Qt.Key_End) {
                             root.navigate(root.results.length);
+                        } else if (ctrl && event.key === Qt.Key_T) {
+                            root.addToTray(root.current);
+                        } else if (event.key === Qt.Key_Backspace && root.browsing && searchInput.text === "") {
+                            root.browseUp();
                         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                            if (ctrl) root.addToTray(root.current);
+                            if (ctrl) root.browseFrom(root.current);
                             else root.activate(root.current, shift);
                         } else if (event.key === Qt.Key_Escape) {
-                            AppLauncherState.hide();
+                            if (root.browsing) root.leaveBrowse();
+                            else AppLauncherState.hide();
                         } else {
                             return;
                         }
@@ -465,9 +527,25 @@ Item {
                 }
             }
 
+            // where the browse view is
+            Text {
+                visible: root.browsing
+                width: parent.width - 28
+                x: 14
+                height: root.pathH - parent.spacing
+                verticalAlignment: Text.AlignVCenter
+                text: FileSearch.tilde(Files.dir, Files.home)
+                elide: Text.ElideLeft
+                textFormat: Text.PlainText
+                color: Theme.fg
+                opacity: 0.45
+                font.family: Theme.fontFamily
+                font.pixelSize: 11
+            }
+
             ListView {
                 id: listView
-                visible: root.hasQuery
+                visible: root.active
                 width: parent.width
                 height: Math.max(1, Math.min(root.results.length, root.maxVisible)) * root.itemH
                 model: root.results
@@ -628,7 +706,7 @@ Item {
             }
 
             Text {
-                visible: root.hasQuery
+                visible: root.active
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 text: root.hintText
