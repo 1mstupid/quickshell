@@ -2,20 +2,22 @@ import QtQuick
 import QtQuick.Effects
 import "../../services"
 
-// The picture of an image or video row, cropped to a small rounded tile. Empty until
-// there is something to show, and for a file that cannot be read.
+// The picture of an image, video or audio row, cropped to a small rounded tile: the image,
+// a frame of the video, the cover art of the audio. Empty until there is something to show,
+// and for a file that cannot be read or has no cover.
 Item {
     id: root
 
     required property string path
-    required property bool video
+    // a video or an audio file, whose picture is made by ffmpeg
+    required property bool clip
     readonly property bool ready: picture.status === Image.Ready
     // a path as a url, with "#", "?" and "%" kept as part of the name
-    readonly property string source: !video ? ShareService.fileUrl(path)
+    readonly property string source: !clip ? ShareService.fileUrl(path)
         : Thumbs.done[path] === true ? Thumbs.urlOf(path) : ""
 
     function ask() {
-        if (video)
+        if (clip)
             Thumbs.request(path)
     }
 
