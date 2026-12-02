@@ -114,8 +114,12 @@ Item {
         })
     }
 
+    // A window Hyprland reports with no workspace is not one to switch to (the row only said
+    // "Workspace unknown"), so it is left out of both lists below, and does not hide its app
+    function placed(toplevels) { return toplevels.filter(t => t.workspace) }
+
     function appResults(q) {
-        const toplevels = Hyprland.toplevels ? (Hyprland.toplevels.values || []) : []
+        const toplevels = placed(Hyprland.toplevels ? (Hyprland.toplevels.values || []) : [])
         const runningAppIds = new Set()
         for (const t of toplevels) {
             const appId = (t.wayland?.appId || t.lastIpcObject?.class || "").toLowerCase()
@@ -139,7 +143,7 @@ Item {
 
     function windowResults(q) {
         if (typeof Hyprland === "undefined" || !Hyprland.toplevels) return []
-        const toplevels = Hyprland.toplevels.values || []
+        const toplevels = placed(Hyprland.toplevels.values || [])
         const desktopEntries = DesktopEntries.applications.values || []
         const focusedAddress = Hyprland.activeToplevel ? Hyprland.activeToplevel.address : ""
 
@@ -169,10 +173,10 @@ Item {
         if (q.length < 2) return []
         const f = q.toLowerCase()
         return Files.entries.filter(e => e.name.toLowerCase().indexOf(f) !== -1).map(function (e) {
-            // pictures and videos show themselves in place of the glyph
-            const video = !e.dir && TrayGlyphs.isVideo(e.path)
-            const media = video || (!e.dir && /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(e.path))
-            return { kind: "file", key: "file:" + e.path, title: e.name, subtitle: FileSearch.describe(e, Files.meta[e.path], Date.now()), icon: "", glyph: e.glyph, value: e.path, media: media, video: video }
+            // pictures, videos and audio covers show themselves in place of the glyph
+            const clip = !e.dir && TrayGlyphs.isMedia(e.path)
+            const media = clip || (!e.dir && /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(e.path))
+            return { kind: "file", key: "file:" + e.path, title: e.name, subtitle: FileSearch.describe(e, Files.meta[e.path], Date.now()), icon: "", glyph: e.glyph, value: e.path, media: media, clip: clip }
         })
     }
 
@@ -532,7 +536,7 @@ Item {
                                 active: appRow.modelData.media === true
                                 sourceComponent: Thumbnail {
                                     path: appRow.modelData.value
-                                    video: appRow.modelData.video
+                                    clip: appRow.modelData.clip
                                 }
                             }
 
