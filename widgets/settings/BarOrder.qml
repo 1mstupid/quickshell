@@ -16,8 +16,13 @@ Item {
         { name: "tray", label: "Tray" }, { name: "network", label: "Network" },
         { name: "battery", label: "Battery" }, { name: "clock", label: "Clock" }
     ]
-    readonly property var sides: Object.fromEntries(modules.map(m => [m.name,
-        BarLayout.sideOf(m.name, UserSettings[m.name + "Side"], UserSettings.barStyle)]))
+    // built by hand: the engine in QML has no Object.fromEntries
+    readonly property var sides: {
+        const out = {}
+        for (const m of modules)
+            out[m.name] = BarLayout.sideOf(m.name, UserSettings[m.name + "Side"], UserSettings.barStyle)
+        return out
+    }
     readonly property var on: ({
         workspaces: UserSettings.workspaces, wave: UserSettings.wave,
         recording: UserSettings.recording, pomo: UserSettings.pomo,

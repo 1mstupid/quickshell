@@ -81,8 +81,11 @@ function withLane(sides, on, style, order, side, names) {
     const rest = ordered(side, style, order).filter(n => sides[n] === side)
     let k = 0
     const mine = rest.map(n => on[n] ? names[k++] : n)
-    return ["left", "center", "right"].flatMap(s => s === side ? mine
-        : ordered(s, style, order).filter(n => sides[n] === s)).join(",")
+    // plain loops: the engine in QML has no flatMap
+    let all = []
+    for (const s of ["left", "center", "right"])
+        all = all.concat(s === side ? mine : ordered(s, style, order).filter(n => sides[n] === s))
+    return all.join(",")
 }
 
 // the modules in a row from 0: its width, and where each starts
