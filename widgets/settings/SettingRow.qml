@@ -1,11 +1,8 @@
 import QtQuick
 import "../../services"
-import "../../services/Settings.js" as Schema
-import "../../services/BarLayout.js" as BarLayout
 
 // One setting, from its entry in Settings.js (`def`): a switch for a bool, a slider with its
-// value for a number, a field for a text, the options side by side for a choice. A bar module
-// also has its side beside the switch, while it is on. The value is
+// value for a number, a field for a text, the options side by side for a choice. The value is
 // read from UserSettings, or from WidgetLayout for a widget (which layout.json can override),
 // so the row follows the file when it is edited by hand.
 Item {
@@ -41,7 +38,6 @@ Item {
     }
 
     PillToggle {
-        id: toggle
         visible: row.isBool && !row.alwaysOn
         anchors.right: parent.right
         anchors.rightMargin: 14
@@ -54,19 +50,6 @@ Item {
             else
                 UserSettings.set(row.def.key, !row.value)
         }
-    }
-
-    SegmentedChoice {
-        visible: row.def.place !== undefined && (row.value === true || row.alwaysOn)
-        anchors.right: toggle.visible ? toggle.left : parent.right
-        anchors.rightMargin: toggle.visible ? 12 : 14
-        anchors.verticalCenter: parent.verticalCenter
-        name: row.def.label
-        options: Schema.SIDES
-        // the side it is on, whether chosen or its style's
-        value: row.def.place === undefined ? "" : BarLayout.sideOf(row.def.place,
-            UserSettings[row.def.place + "Side"], UserSettings.barStyle)
-        onPicked: side => UserSettings.set(row.def.place + "Side", side)
     }
 
     SegmentedChoice {
