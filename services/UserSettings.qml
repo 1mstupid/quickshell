@@ -80,8 +80,13 @@ Singleton {
     property string barStyle: Schema.defaultOf("barStyle")
     readonly property bool pill: barStyle === "pill"
     readonly property bool filledBar: barStyle === "bar"
+    // the screen edge the bar sits on: "top" or "bottom"
+    property string barPosition: Schema.defaultOf("barPosition")
+    readonly property bool atBottom: barPosition === "bottom"
     // the pill style as separate islands, rather than one pill
     property bool islands: Schema.defaultOf("islands")
+    // the space between them, in px at scale 1
+    property real islandGap: Schema.defaultOf("islandGap")
     // notch and bar: the workspaces and the clock sit in the screen's top corners
     readonly property bool cornerModules: !pill
     // 26 is the control panel's, the one the others follow

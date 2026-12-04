@@ -25,11 +25,13 @@ PanelWindow {
     // the focus notch's strip and panel cover these cards, so they step aside while it holds the pill
     visible: toasts.length > 0 && PillState.owner !== "focus"
     anchors {
-        top: true
+        top: !UserSettings.atBottom
+        bottom: UserSettings.atBottom
         left: true
         right: true
     }
-    implicitHeight: stack.y + stack.height
+    // the strip reaches from the screen edge past the pill to the far side of the cards
+    implicitHeight: PillState.pillTop + PillState.pillHeight + 8 + stack.height
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     // Top, not Overlay: the focus notch draws over the cards instead of the cards over it
@@ -40,15 +42,23 @@ PanelWindow {
 
     Column {
         id: stack
-        y: PillState.pillTop + PillState.pillHeight + 8
+        // the cards keep the pill's side: under it, or over it with the bar at the bottom
+        y: UserSettings.atBottom ? 0 : PillState.pillTop + PillState.pillHeight + 8
         anchors.horizontalCenter: parent.horizontalCenter
         spacing: 8
+
+        CountBadge {
+            visible: root.hidden > 0 && UserSettings.atBottom
+            count: root.hidden
+            fill: root.cardFill
+        }
 
         Repeater {
             // keyed by id: a new toast or a dismissal then changes only its own card. A plain
             // array is replaced whole, which rebuilds every card and replays its opening.
             model: ScriptModel {
-                values: root.shown
+                // newest nearest the pill, so last in the column when the bar is at the bottom
+                values: UserSettings.atBottom ? root.shown.slice().reverse() : root.shown
                 objectProp: "id"
             }
 
@@ -70,8 +80,11 @@ PanelWindow {
                     // into the pill while the content fades in
                     property bool open: false
 
+                    // how far the card sits past the slot toward the bar: negative is outside it
+                    property real lift: -12
+
                     anchors.horizontalCenter: parent.horizontalCenter
-                    y: -12
+                    y: UserSettings.atBottom ? slot.height - height - lift : lift
                     width: 14
                     height: 14
                     radius: height / 2
@@ -98,16 +111,16 @@ PanelWindow {
                             NumberAnimation { target: card; property: "width"; to: 14; duration: 240; easing.type: Easing.InCubic }
                             NumberAnimation { target: card; property: "height"; to: 14; duration: 240; easing.type: Easing.InCubic }
                         }
-                        NumberAnimation { target: card; property: "y"; to: -12; duration: 160; easing.type: Easing.InQuad }
+                        NumberAnimation { target: card; property: "lift"; to: -12; duration: 160; easing.type: Easing.InQuad }
                         ScriptAction { script: Notifications.expire(card.modelData) }
                     }
 
                     SequentialAnimation {
                         id: opening
 
-                        NumberAnimation { target: card; property: "y"; to: -6; duration: 160; easing.type: Easing.OutQuad }
+                        NumberAnimation { target: card; property: "lift"; to: -6; duration: 160; easing.type: Easing.OutQuad }
                         ParallelAnimation {
-                            NumberAnimation { target: card; property: "y"; to: 0; duration: 200; easing.type: Easing.InQuad }
+                            NumberAnimation { target: card; property: "lift"; to: 0; duration: 200; easing.type: Easing.InQuad }
                             NumberAnimation { target: card; property: "width"; to: 20; duration: 200 }
                             NumberAnimation { target: card; property: "height"; to: 20; duration: 200 }
                         }
@@ -209,23 +222,32 @@ PanelWindow {
             }
         }
 
-        // the cards that do not fit, as a count
-        Rectangle {
-            visible: root.hidden > 0
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: Math.max(26, countLabel.implicitWidth + 14)
-            height: 26
-            radius: height / 2
-            color: root.cardFill
+        // the cards that do not fit, as a count, on the far side from the pill
+        CountBadge {
+            visible: root.hidden > 0 && !UserSettings.atBottom
+            count: root.hidden
+            fill: root.cardFill
+        }
+    }
 
-            Text {
-                id: countLabel
-                anchors.centerIn: parent
-                text: "+" + root.hidden
-                color: Theme.fg
-                font.family: Theme.fontFamilyNum
-                font.pixelSize: 11
-            }
+    // an inline component has no access to the file's ids, so what it shows comes in as properties
+    component CountBadge: Rectangle {
+        property int count: 0
+        property color fill
+
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.max(26, countLabel.implicitWidth + 14)
+        height: 26
+        radius: height / 2
+        color: fill
+
+        Text {
+            id: countLabel
+            anchors.centerIn: parent
+            text: "+" + count
+            color: Theme.fg
+            font.family: Theme.fontFamilyNum
+            font.pixelSize: 11
         }
     }
 }

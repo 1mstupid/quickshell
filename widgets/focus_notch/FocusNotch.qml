@@ -533,7 +533,7 @@ Item {
             ? PillState.pillHeight + (root.openH - PillState.pillHeight) * Math.max(0, root.shrinkP)
             : startH + (root.openH - startH) * Math.max(0, root.expand)
         x: (root.width - width) / 2
-        y: PillState.pillTop
+        y: PillState.cardY(height, root.height)
         color: "transparent"
         clip: true
 

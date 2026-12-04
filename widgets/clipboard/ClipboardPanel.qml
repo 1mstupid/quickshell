@@ -176,7 +176,7 @@ Item {
         width: root.startW + (root.panelW - root.startW) * Math.max(0, root.t)
         height: root.startH + (root.panelH - root.startH) * Math.max(0, root.t)
         x: (root.width - width) / 2
-        y: PillState.pillTop
+        y: PillState.cardY(height, root.height)
         color: "transparent"
         clip: true
 
