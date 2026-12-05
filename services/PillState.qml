@@ -6,7 +6,7 @@ import "BarLayout.js" as BarLayout
 // Shared state for the bar pill and the morphing panels (wallpaper and colorscheme pickers,
 // app launcher, control drawer, power menu, lockscreen). The bar fades its pill from `progress` while a panel
 // owns it, and the owning panel grows out of the origin pill. The panels that belong to the
-// clock grow out of it instead where it is not in the center: a corner, or a side island.
+// clock grow out of it instead where it is not in the center: a corner (not in the pill style).
 QtObject {
     id: root
 
