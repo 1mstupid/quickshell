@@ -11,7 +11,7 @@ QtObject {
     id: root
 
     // which panel is open: "", "wallpapers", "colorschemes", "applauncher", "clipboard", "focus",
-    // "share", "drawer", "powermenu", or "lock". One at a time, wherever it grows from.
+    // "share", "drawer", "powermenu", "layout", or "lock". One at a time, wherever it grows from.
     property string owner: ""
     readonly property bool active: owner !== ""
 
