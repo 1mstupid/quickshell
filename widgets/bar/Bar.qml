@@ -546,7 +546,10 @@ PanelWindow {
         id: focusLoader
         active: root.isOrigin
         anchors.fill: parent
-        sourceComponent: FocusNotch {}
+        // the ends stay usable while it is open; in a joined pill they are under its card
+        sourceComponent: FocusNotch {
+            holes: UserSettings.pill && !UserSettings.islands ? [] : [leftEnd, rightEnd]
+        }
     }
     // the control drawer grows out of the clock; declared last, so it is over the others
     Loader {
