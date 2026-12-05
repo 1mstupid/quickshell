@@ -531,6 +531,14 @@ Item {
         fillColor: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 1)
     }
 
+    // the side islands give way to the card's width
+    Binding {
+        target: PillState
+        property: "cardWidth"
+        value: card.width
+        when: PillState.owner === "focus"
+    }
+
     Rectangle {
         id: card
 

@@ -434,6 +434,14 @@ Item {
         y: card.y
     }
 
+    // the side islands give way to the card's width
+    Binding {
+        target: PillState
+        property: "cardWidth"
+        value: card.width
+        when: PillState.owner === "applauncher"
+    }
+
     Rectangle {
         id: card
 

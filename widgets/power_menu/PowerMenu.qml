@@ -271,6 +271,14 @@ PanelWindow {
         bottomRightSquare: root.place === "right"
     }
 
+    // the side islands give way to the card's width
+    Binding {
+        target: PillState
+        property: "cardWidth"
+        value: card.width
+        when: PillState.owner === "powermenu"
+    }
+
     Rectangle {
         id: card
         opacity: root.fadeOut
