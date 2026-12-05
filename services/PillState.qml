@@ -20,9 +20,9 @@ QtObject {
     // the clock's side of the bar: "left", "center" or "right"
     readonly property string clockSide: BarLayout.sideOf("clock", UserSettings.clockSide,
         UserSettings.barStyle)
-    // where its panels grow from: its side, or the center, as a joined pill holds it there too
-    readonly property string clockPlace: UserSettings.pill && !UserSettings.islands ? "center"
-        : clockSide
+    // where its panels grow from: its side in a corner, or the center in the pill style, where
+    // the islands stay as they are and one notch holds every panel
+    readonly property string clockPlace: UserSettings.pill ? "center" : clockSide
     function placeOf(name) { return clockPanels.includes(name) ? clockPlace : "center" }
     // whether the panel grows from an end of the bar: a corner, or a side island
     function atCorner(name) { return placeOf(name) !== "center" }
