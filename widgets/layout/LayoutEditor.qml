@@ -49,15 +49,53 @@ PanelWindow {
 
     // how far the picker has grown out of the pill: 0 is the pill, 1 open
     property real grow: 0
+    // where the card grows from: the pill, or the card of the panel that gave way to it
+    property real startW: 0
+    property real startH: 0
 
+    // the picker holds the pill like the other panels do, so opening one closes the other
     onEditingChanged: {
         morph.stop()
         if (editing) {
+            PillState.claim("layout")
+            const from = PillState.takeOver("layout")
+            startW = from.w
+            startH = from.h
             visible = true
             scene.forceActiveFocus()
+        } else {
+            if (PillState.owner === "layout")
+                PillState.returning = true
+            startW = PillState.pillWidth
+            startH = PillState.pillHeight
         }
         morph.to = editing ? 1 : 0
         morph.start()
+    }
+
+    // another panel took the pill: hand it this card, if it grows from the same place, and leave
+    Connections {
+        target: PillState
+        function onOwnerChanged() {
+            if (PillState.owner === "layout" || !root.editing)
+                return
+            if (PillState.handsOver("layout")) {
+                PillState.takeoverW = picker.width
+                PillState.takeoverH = picker.height
+                morph.stop()
+                root.visible = false
+                root.grow = 0
+            }
+            root.editing = false
+        }
+    }
+
+    // the side islands give way to the card's width
+    Binding {
+        target: PillState
+        property: "cardWidth"
+        value: picker.width
+        when: PillState.owner === "layout"
     }
 
     NumberAnimation {
@@ -67,7 +105,13 @@ PanelWindow {
         duration: PillState.morphMs
         easing.type: PillState.openEase
         easing.period: PillState.easePeriod
-        onFinished: if (!root.editing) root.visible = false
+        onFinished: {
+            if (!root.editing) {
+                root.visible = false
+                if (PillState.owner === "layout")
+                    PillState.owner = ""
+            }
+        }
     }
 
     IpcHandler {
@@ -542,8 +586,8 @@ PanelWindow {
             // grow overshoots past 1 and dips below 0; the picker never draws below the pill
             readonly property real t: Math.max(0, root.grow)
 
-            width: PillState.pillWidth + (openW - PillState.pillWidth) * t
-            height: PillState.pillHeight + (openH - PillState.pillHeight) * t
+            width: root.startW + (openW - root.startW) * t
+            height: root.startH + (openH - root.startH) * t
             x: (root.width - width) / 2
             y: PillState.cardY(height, root.height)
 

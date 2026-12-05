@@ -6,12 +6,12 @@ import "BarLayout.js" as BarLayout
 // Shared state for the bar pill and the morphing panels (wallpaper and colorscheme pickers,
 // app launcher, control drawer, power menu, lockscreen). The bar fades its pill from `progress` while a panel
 // owns it, and the owning panel grows out of the origin pill. The panels that belong to the
-// clock grow out of it instead where it is not in the center: a corner, or a side island.
+// clock grow out of it instead where it is not in the center: a corner (not in the pill style).
 QtObject {
     id: root
 
     // which panel is open: "", "wallpapers", "colorschemes", "applauncher", "clipboard", "focus",
-    // "share", "drawer", "powermenu", or "lock". One at a time, wherever it grows from.
+    // "share", "drawer", "powermenu", "layout", or "lock". One at a time, wherever it grows from.
     property string owner: ""
     readonly property bool active: owner !== ""
 
@@ -20,9 +20,9 @@ QtObject {
     // the clock's side of the bar: "left", "center" or "right"
     readonly property string clockSide: BarLayout.sideOf("clock", UserSettings.clockSide,
         UserSettings.barStyle)
-    // where its panels grow from: its side, or the center, as a joined pill holds it there too
-    readonly property string clockPlace: UserSettings.pill && !UserSettings.islands ? "center"
-        : clockSide
+    // where its panels grow from: its side in a corner, or the center in the pill style, where
+    // the islands stay as they are and one notch holds every panel
+    readonly property string clockPlace: UserSettings.pill ? "center" : clockSide
     function placeOf(name) { return clockPanels.includes(name) ? clockPlace : "center" }
     // whether the panel grows from an end of the bar: a corner, or a side island
     function atCorner(name) { return placeOf(name) !== "center" }
@@ -53,8 +53,9 @@ QtObject {
     readonly property int morphMs: Math.round(UserSettings.morphMs)
     // the lock screen's fade-in and reversed unlock: longer, so the elastic bounce reads
     readonly property int lockMs: 420
-    // how far the pill drops in the lock state; the bar's pill drops by the same amount while locked
-    readonly property int lockDrop: 20
+    // how far the pill drops in the lock state; the bar's pill drops by the same amount while locked.
+    // Only the pill style floats: the notch and the bar are on the screen's edge and stay there.
+    readonly property int lockDrop: UserSettings.pill ? 20 : 0
     // true from the lock until the centre clock lands back on the bar: the bar's pill sits dropped
     property bool pillDropped: false
     // true while the lock waits for the open panels to close back into the pill
@@ -109,6 +110,9 @@ QtObject {
     // the gap between the bar and the screen edge it sits on (the top, or the bottom)
     property real pillTop: 8
     property real pillWidth: 120
+    // how wide the open panel's card is right now, written by the panel that holds the pill; the
+    // side islands are pushed aside by what it has grown past the pill
+    property real cardWidth: 0
     property real pillHeight: 30
     // where the bar clock's centre is across the screen, written by the origin bar: the lock
     // screen's clock leaves from there and lands there
