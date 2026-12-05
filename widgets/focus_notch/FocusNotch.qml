@@ -499,11 +499,26 @@ Item {
         }
     }
 
+    // the bar modules the catcher leaves alone, set by the bar: a click on one of them reaches it
+    // instead of closing the panel, so they stay usable while it is open
+    property var holes: []
+
     // a click anywhere outside the card closes the open panel; the card sits above it
     MouseArea {
         id: catcher
         anchors.fill: parent
         onClicked: root.close()
+        containmentMask: QtObject {
+            function contains(point: point): bool {
+                for (let i = 0; i < root.holes.length; i++) {
+                    const h = root.holes[i]
+                    const at = h.mapFromItem(catcher, point.x, point.y)
+                    if (at.x >= 0 && at.y >= 0 && at.x < h.width && at.y < h.height)
+                        return false
+                }
+                return true
+            }
+        }
     }
 
     Notch {
