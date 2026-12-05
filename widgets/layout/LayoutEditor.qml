@@ -535,15 +535,17 @@ PanelWindow {
 
             readonly property real openW: row.implicitWidth + 2 * 18
             // in the bar style the filled strip's height is added, so the buttons sit below it
-            readonly property real topPad: UserSettings.filledBar ? Theme.effectiveBarHeight + 6 : 12
-            readonly property real openH: topPad + row.implicitHeight + 12
+            // in the filled bar the strip takes the card's bar side, so the row keeps clear of it
+            readonly property real stripPad: UserSettings.filledBar ? Theme.effectiveBarHeight + 6 : 12
+            readonly property real topPad: UserSettings.atBottom ? 12 : stripPad
+            readonly property real openH: topPad + row.implicitHeight + (UserSettings.atBottom ? stripPad : 12)
             // grow overshoots past 1 and dips below 0; the picker never draws below the pill
             readonly property real t: Math.max(0, root.grow)
 
             width: PillState.pillWidth + (openW - PillState.pillWidth) * t
             height: PillState.pillHeight + (openH - PillState.pillHeight) * t
             x: (root.width - width) / 2
-            y: PillState.pillTop
+            y: PillState.cardY(height, root.height)
 
             Notch {
                 x: -bodyX

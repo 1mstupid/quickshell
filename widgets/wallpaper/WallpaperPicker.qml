@@ -403,7 +403,7 @@ Item {
         width: fromW + (root.bandWidth - fromW) * Math.max(0, root.t)
         height: fromH + (root.bandHeight - fromH) * Math.max(0, root.t)
         x: (root.width - width) / 2
-        y: PillState.pillTop
+        y: PillState.cardY(height, root.height)
         color: "transparent"
     }
 

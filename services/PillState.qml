@@ -26,6 +26,11 @@ QtObject {
     function placeOf(name) { return clockPanels.includes(name) ? clockPlace : "center" }
     // whether the panel grows from an end of the bar: a corner, or a side island
     function atCorner(name) { return placeOf(name) !== "center" }
+    // the top of a card `h` tall in a window `parentH` tall: it starts level with the pill, which
+    // is pillTop in from the edge the bar sits on
+    function cardY(h, parentH) {
+        return UserSettings.atBottom ? parentH - pillTop - h : pillTop
+    }
     // the left edge of a card `w` wide, on a screen `screenW` wide, that grows from there
     function cardX(name, w, screenW) {
         const place = placeOf(name)
@@ -101,6 +106,7 @@ QtObject {
     readonly property string originName: originScreen ? originScreen.name : ""
 
     // pill geometry, written by the origin bar through Bindings
+    // the gap between the bar and the screen edge it sits on (the top, or the bottom)
     property real pillTop: 8
     property real pillWidth: 120
     property real pillHeight: 30

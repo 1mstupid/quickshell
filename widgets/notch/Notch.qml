@@ -29,6 +29,8 @@ Canvas {
 
     readonly property bool asPill: UserSettings.pill
     readonly property bool asBar: inBar && UserSettings.filledBar
+    // a bar at the bottom: drawn upside down, so the flat side is on the bottom edge
+    readonly property bool atBottom: UserSettings.atBottom
     // a pill has no shoulders, so its body starts at x = 0
     readonly property real bodyX: leftShoulder && !asPill ? shoulder : 0
 
@@ -40,6 +42,7 @@ Canvas {
     onFillColorChanged: requestPaint()
     onAsPillChanged: requestPaint()
     onAsBarChanged: requestPaint()
+    onAtBottomChanged: requestPaint()
     // a panel can animate its corner while it morphs
     onCornerChanged: requestPaint()
 
@@ -47,6 +50,10 @@ Canvas {
         const ctx = getContext("2d")
         const w = bodyWidth, h = bodyHeight
         ctx.reset()
+        if (atBottom) {
+            ctx.translate(0, h)
+            ctx.scale(1, -1)
+        }
         ctx.translate(bodyX, 0)
         ctx.beginPath()
         if (asPill) {

@@ -400,7 +400,7 @@ Item {
         width: fromW + (root.bandWidth - fromW) * Math.max(0, root.t)
         height: fromH + (root.bandHeight - fromH) * Math.max(0, root.t)
         x: (root.width - width) / 2
-        y: PillState.pillTop
+        y: PillState.cardY(height, root.height)
         // under glass the outline behind it is the fill, so this must not paint over the blur
         color: UserSettings.liquidGlass ? "transparent" : Theme.bg
         radius: 26

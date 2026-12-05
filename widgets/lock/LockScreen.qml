@@ -16,6 +16,8 @@ Item {
     property real t: 0
     // the pill stays at the top and drops a little in the lock state
     readonly property real lockTop: PillState.pillTop + PillState.lockDrop
+    // the top of something `h` tall `off` in from the bar's edge, the bottom one included
+    function fromEdge(off, h) { return UserSettings.atBottom ? root.height - h - off : off }
     // the bar clock's size (widgets/bar/Clock.qml): the centre clock lands on it
     readonly property real barClockPx: 15
     // t clamped to 0..1: the elastic overshoot moves position, but not widths, blur or scale
@@ -152,7 +154,8 @@ Item {
         readonly property bool cornered: UserSettings.cornerModules && PillState.clockSide !== "center"
         readonly property real homeX: cornered ? PillState.clockX
                                                : notchCenterX + PillState.clockX - screenCenterX
-        readonly property real homeY: cornered ? PillState.pillTop + PillState.pillHeight / 2 : notchCenterY
+        readonly property real homeY: cornered ? root.fromEdge(PillState.pillTop, PillState.pillHeight) + PillState.pillHeight / 2
+                                               : notchCenterY
         // the bounce past a corner would carry the clock off the screen, so it stops there
         readonly property real travel: cornered ? Math.max(0, root.t) : root.t
 
@@ -189,7 +192,7 @@ Item {
         bodyHeight: PillState.pillHeight
         x: (root.width - bodyWidth) / 2 - bodyX + root.shake
         // unlocking returns it to the bar's place, through the same progress t
-        y: PillState.pillTop + (root.lockTop - PillState.pillTop) * root.t
+        y: root.fromEdge(PillState.pillTop + (root.lockTop - PillState.pillTop) * root.t, bodyHeight)
     }
 
     // Password content inside the pill silhouette

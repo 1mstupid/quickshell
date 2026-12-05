@@ -28,7 +28,7 @@ PanelWindow {
         function toggle(): void { root.shown = !root.shown }
     }
 
-    anchors { top: true; left: true; right: true }
+    anchors { top: !UserSettings.atBottom; bottom: UserSettings.atBottom; left: true; right: true }
 
     WlrLayershell.layer: WlrLayer.Top
     // its own name, so a compositor blur rule can target the bar and the strip in it alone
@@ -42,6 +42,8 @@ PanelWindow {
     // right (see BarLayout.js). In notch and bar the ends are the top corners; in the pill
     // style they sit beside the center, as one pill or as three islands close together.
     readonly property real topGap: UserSettings.pill ? 8 : 0
+    // the top of something `h` tall that sits `off` in from the bar's edge, whichever edge that is
+    function fromEdge(off, h) { return UserSettings.atBottom ? root.height - h - off : off }
 
     // the pointer area of the pill also takes a margin below and around it (hoverZone)
     readonly property int hoverPad: 10
@@ -125,23 +127,25 @@ PanelWindow {
         // the corners and what is in them; nothing in the pill style, where the ends are
         // beside the center. By numbers, as an item's region does not follow its parent moving
         Region {
+            y: UserSettings.atBottom ? root.height - height : 0
             width: UserSettings.cornerModules ? leftEnd.width : 0
             height: Overview.open ? 0 : Theme.effectiveBarHeight
         }
         Region {
             x: root.width - width
+            y: UserSettings.atBottom ? root.height - height : 0
             width: UserSettings.cornerModules ? rightEnd.width : 0
             height: Overview.open ? 0 : Theme.effectiveBarHeight
         }
         // the side islands, which are outside the centre one; none while a panel covers them
         Region {
-            x: pill.x - pill.innerGap - pill.leftIsland
+            x: pill.x - pill.islandGap - pill.leftIsland
             y: pill.y
             width: pill.panelOwns ? 0 : pill.leftIsland
             height: pill.height
         }
         Region {
-            x: pill.x + pill.width + pill.innerGap
+            x: pill.x + pill.width + pill.islandGap
             y: pill.y
             width: pill.panelOwns ? 0 : pill.rightIsland
             height: pill.height
@@ -154,8 +158,8 @@ PanelWindow {
         anchors.fill: pill
         anchors.margins: -root.hoverPad
         // not over the side islands
-        anchors.leftMargin: pill.islands ? -pill.innerGap : -root.hoverPad
-        anchors.rightMargin: pill.islands ? -pill.innerGap : -root.hoverPad
+        anchors.leftMargin: pill.islands ? -pill.islandGap : -root.hoverPad
+        anchors.rightMargin: pill.islands ? -pill.islandGap : -root.hoverPad
         HoverHandler {
             id: pillHover
             enabled: root.isOrigin
@@ -197,7 +201,7 @@ PanelWindow {
     Binding {
         target: PillState
         property: "clockEdge"
-        value: !pill.islands ? 0 : Math.round((root.width - root.plan.pill) / 2) - pill.innerGap
+        value: !pill.islands ? 0 : Math.round((root.width - root.plan.pill) / 2) - pill.islandGap
             - root.clockEnd.width
         when: root.isOrigin
     }
@@ -213,7 +217,7 @@ PanelWindow {
         visible: UserSettings.cornerModules
         width: parent.width
         height: Theme.effectiveBarHeight
-        y: Overview.open ? -height : 0
+        y: root.fromEdge(Overview.open ? -height : 0, height)
         Behavior on y { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
         // the filled strip of the bar style, which the center notch sits in too
@@ -242,7 +246,7 @@ PanelWindow {
         BarEnd {
             id: leftEnd
             parent: UserSettings.pill ? pill : corners
-            x: UserSettings.pill && pill.islands ? -pill.innerGap - width : 0
+            x: UserSettings.pill && pill.islands ? -pill.islandGap - width : 0
             width: root.plan.left
             dimmed: (root.isOrigin && PillState.cornerSide === "left" && !PillState.returning)
                 || (UserSettings.pill && !pill.islands && pill.contentHidden)
@@ -252,7 +256,7 @@ PanelWindow {
             atRight: true
             parent: UserSettings.pill ? pill : corners
             x: !UserSettings.pill ? corners.width - width
-                : pill.islands ? pill.width + pill.innerGap : pill.width - width
+                : pill.islands ? pill.width + pill.islandGap : pill.width - width
             width: root.plan.right
             dimmed: (root.isOrigin && PillState.cornerSide === "right" && !PillState.returning)
                 || (UserSettings.pill && !pill.islands && pill.contentHidden)
@@ -264,6 +268,8 @@ PanelWindow {
 
         readonly property int pad: Math.round(10 * Theme.barScale)
         readonly property int innerGap: Math.round(6 * Theme.barScale)
+        // between the islands; the user's setting, where innerGap is the fixed spacing inside them
+        readonly property int islandGap: Math.round(UserSettings.islandGap * Theme.barScale)
         // the narrowest the center notch gets without the clock: with no module to show it is
         // still what the strip is hovered and the panels grow from
         readonly property int minW: Math.round(120 * Theme.barScale)
@@ -283,9 +289,9 @@ PanelWindow {
         readonly property real leftIsland: islands ? leftEnd.width : 0
         readonly property real rightIsland: islands ? rightEnd.width : 0
 
-        y: Overview.open ? -(height + root.topGap)
+        y: root.fromEdge(Overview.open ? -(height + root.topGap)
            // the strip's contents stay in it on unlock; the other styles drop and bounce back
-           : root.topGap + (PillState.pillDropped && !UserSettings.filledBar ? PillState.lockDrop : 0)
+           : root.topGap + (PillState.pillDropped && !UserSettings.filledBar ? PillState.lockDrop : 0), height)
         Behavior on y {
             NumberAnimation {
                 // in the filled strip the contents move with it, without the bounce
