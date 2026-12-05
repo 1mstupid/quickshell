@@ -1765,6 +1765,72 @@ Item {
                         }
                     }
 
+                    // this week, Monday first: today is filled and a dot marks a day with an open task
+                    Row {
+                        id: weekStrip
+                        width: parent.width
+                        height: 32
+
+                        // the seven dates, from this week's Monday; today moves them at midnight
+                        readonly property var days: {
+                            const mon = Todo.addDays(Todo.today, -((Todo.toDate(Todo.today).getDay() + 6) % 7))
+                            const out = []
+                            for (let i = 0; i < 7; i++)
+                                out.push(Todo.addDays(mon, i))
+                            return out
+                        }
+
+                        Repeater {
+                            model: weekStrip.days
+
+                            Item {
+                                id: dayChip
+                                required property string modelData
+                                required property int index
+                                readonly property bool isToday: modelData === Todo.today
+                                readonly property bool busy: Todo.items.some(t => t.due === modelData && !t.done)
+
+                                width: weekStrip.width / 7
+                                height: weekStrip.height
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    anchors.margins: 1
+                                    radius: 8
+                                    color: dayChip.isToday ? Qt.alpha(Theme.accent, 0.18) : "transparent"
+                                }
+                                Column {
+                                    anchors.centerIn: parent
+                                    Text {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        text: ["M", "T", "W", "T", "F", "S", "S"][dayChip.index]
+                                        color: Qt.alpha(Theme.fg, 0.5)
+                                        font.family: Theme.fontFamilySans
+                                        font.pixelSize: 9
+                                    }
+                                    Text {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        text: Todo.toDate(dayChip.modelData).getDate()
+                                        color: dayChip.isToday ? Theme.accent : Theme.fg
+                                        font.family: Theme.fontFamilyNum
+                                        font.pixelSize: 12
+                                        font.weight: dayChip.isToday ? Font.DemiBold : Font.Normal
+                                    }
+                                }
+                                Rectangle {
+                                    visible: dayChip.busy
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    anchors.bottom: parent.bottom
+                                    anchors.bottomMargin: 1
+                                    width: 3
+                                    height: 3
+                                    radius: 2
+                                    color: dayChip.isToday ? Theme.accent : Qt.alpha(Theme.fg, 0.5)
+                                }
+                            }
+                        }
+                    }
+
                     // today: what is nearest, with a button that puts it in focus
                     Rectangle {
                         width: parent.width
