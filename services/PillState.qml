@@ -53,8 +53,9 @@ QtObject {
     readonly property int morphMs: Math.round(UserSettings.morphMs)
     // the lock screen's fade-in and reversed unlock: longer, so the elastic bounce reads
     readonly property int lockMs: 420
-    // how far the pill drops in the lock state; the bar's pill drops by the same amount while locked
-    readonly property int lockDrop: 20
+    // how far the pill drops in the lock state; the bar's pill drops by the same amount while locked.
+    // Only the pill style floats: the notch and the bar are on the screen's edge and stay there.
+    readonly property int lockDrop: UserSettings.pill ? 20 : 0
     // true from the lock until the centre clock lands back on the bar: the bar's pill sits dropped
     property bool pillDropped: false
     // true while the lock waits for the open panels to close back into the pill
