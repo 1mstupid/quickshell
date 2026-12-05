@@ -109,6 +109,9 @@ QtObject {
     // the gap between the bar and the screen edge it sits on (the top, or the bottom)
     property real pillTop: 8
     property real pillWidth: 120
+    // how wide the open panel's card is right now, written by the panel that holds the pill; the
+    // side islands are pushed aside by what it has grown past the pill
+    property real cardWidth: 0
     property real pillHeight: 30
     // where the bar clock's centre is across the screen, written by the origin bar: the lock
     // screen's clock leaves from there and lands there

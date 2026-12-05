@@ -137,17 +137,17 @@ PanelWindow {
             width: UserSettings.cornerModules ? rightEnd.width : 0
             height: Overview.open ? 0 : Theme.effectiveBarHeight
         }
-        // the side islands, which are outside the centre one; none while a panel covers them
+        // the side islands, which are outside the centre one, and stay where a panel pushed them
         Region {
-            x: pill.x - pill.islandGap - pill.leftIsland
+            x: pill.x - pill.islandGap - pill.leftIsland - pill.pushLeft
             y: pill.y
-            width: pill.panelOwns ? 0 : pill.leftIsland
+            width: pill.leftIsland
             height: pill.height
         }
         Region {
-            x: pill.x + pill.width + pill.islandGap
+            x: pill.x + pill.width + pill.islandGap + pill.pushRight
             y: pill.y
-            width: pill.panelOwns ? 0 : pill.rightIsland
+            width: pill.rightIsland
             height: pill.height
         }
     }
@@ -246,7 +246,7 @@ PanelWindow {
         BarEnd {
             id: leftEnd
             parent: UserSettings.pill ? pill : corners
-            x: UserSettings.pill && pill.islands ? -pill.islandGap - width : 0
+            x: UserSettings.pill && pill.islands ? -pill.islandGap - width - pill.pushLeft : 0
             width: root.plan.left
             dimmed: (root.isOrigin && PillState.cornerSide === "left" && !PillState.returning)
                 || (UserSettings.pill && !pill.islands && pill.contentHidden)
@@ -256,7 +256,7 @@ PanelWindow {
             atRight: true
             parent: UserSettings.pill ? pill : corners
             x: !UserSettings.pill ? corners.width - width
-                : pill.islands ? pill.width + pill.islandGap : pill.width - width
+                : pill.islands ? pill.width + pill.islandGap + pill.pushRight : pill.width - width
             width: root.plan.right
             dimmed: (root.isOrigin && PillState.cornerSide === "right" && !PillState.returning)
                 || (UserSettings.pill && !pill.islands && pill.contentHidden)
@@ -288,6 +288,14 @@ PanelWindow {
         readonly property bool islands: UserSettings.pill && UserSettings.islands
         readonly property real leftIsland: islands ? leftEnd.width : 0
         readonly property real rightIsland: islands ? rightEnd.width : 0
+        // a center panel's card grows past the pill, and each island is pushed out by half of that
+        // so it stays in view beside the card. It stops at the screen's margin: no further.
+        readonly property real grown: islands && PillState.centreOwned
+            ? Math.max(0, (PillState.cardWidth - width) / 2) : 0
+        readonly property real pushLeft: Math.min(grown,
+            Math.max(0, x - islandGap - leftIsland - root.topGap))
+        readonly property real pushRight: Math.min(grown,
+            Math.max(0, root.width - root.topGap - (x + width + islandGap + rightIsland)))
 
         y: root.fromEdge(Overview.open ? -(height + root.topGap)
            // the strip's contents stay in it on unlock; the other styles drop and bounce back
@@ -310,13 +318,6 @@ PanelWindow {
         // the notch is painted by the Canvas below, so the rectangle itself stays clear
         color: "transparent"
 
-        // non-origin bars fade the whole pill; the origin keeps its background
-        // so the picker card can take over from the same spot
-        opacity: pill.panelOwns ? 0 : 1
-        Behavior on opacity {
-            enabled: !PillState.returning
-            NumberAnimation { duration: 120; easing.type: Easing.OutQuad }
-        }
         Behavior on width {
             NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
         }
@@ -330,10 +331,16 @@ PanelWindow {
         }
 
         // notch outline; the shoulders reach past the pill onto the screen edge (not in pill mode)
+        // it fades while a panel holds the center; the islands do not, as they are in this pill
         Notch {
             x: -bodyX
             bodyWidth: pill.width
             bodyHeight: pill.height
+            opacity: pill.panelOwns ? 0 : 1
+            Behavior on opacity {
+                enabled: !PillState.returning
+                NumberAnimation { duration: 120; easing.type: Easing.OutQuad }
+            }
         }
 
         // a file dragged onto the pill opens the share panel and joins its queue (origin screen only)
