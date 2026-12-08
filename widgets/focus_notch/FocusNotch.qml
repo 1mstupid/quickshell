@@ -87,6 +87,9 @@ Item {
     // pages hand focus back through these: the Day page's add box, and the panel's keys
     function focusDayInput() { dayPage.focusInput() }
     function focusKeys() { keyHost.forceActiveFocus() }
+
+    // the header's now-playing chip reads this; the Home page has its own copy of the state
+    MediaState { id: media; active: root.visible }
     // ss only runs while the Ports page is on screen
     Binding {
         target: Ports
