@@ -2,7 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Services.Pipewire
 import "../../services"
-import "../../services/menu"
+import "../../services/data"
 
 // The control panel, shown by the control drawer (Drawer.qml). Tiles for the quick switches,
 // sliders for display and sound, and the power profile. Brightness and the profile only
@@ -648,9 +648,9 @@ Item {
                     width: parent.width + 20
                     height: parent.height
                     active: root.inView
-                    source: root.view === "wifi" ? "../menu/WifiPanel.qml"
-                                            : root.view === "bluetooth" ? "../menu/BluetoothPanel.qml"
-                                            : root.view === "vpn" ? "../menu/VpnPanel.qml"
+                    source: root.view === "wifi" ? "WifiPanel.qml"
+                                            : root.view === "bluetooth" ? "BluetoothPanel.qml"
+                                            : root.view === "vpn" ? "VpnPanel.qml"
                                             : ""
                 }
             }

@@ -7,7 +7,7 @@ import Quickshell.Services.Notifications
 import Quickshell.Services.Pipewire
 import Quickshell.Services.Mpris
 import "../../services"
-import "../../services/menu"
+import "../../services/data"
 import "../notch"
 import "../bar/media"
 import "../bar"

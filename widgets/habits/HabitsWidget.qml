@@ -4,8 +4,8 @@ import Quickshell.Io
 import Quickshell.Wayland
 import "../../services"
 import "../common"
-import "../../services/menu"
-import "../../services/menu/MonthGrid.js" as Month
+import "../../services/data"
+import "../../services/data/MonthGrid.js" as Month
 
 // Habits on the wallpaper layer, top-right: one habit per page, shown as its
 // streak and total over this month's days, a dot each, Monday first. Click today's

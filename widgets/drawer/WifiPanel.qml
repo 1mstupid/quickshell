@@ -1,7 +1,7 @@
 import QtQuick
 import Quickshell.Io
 import "../../services"
-import "../../services/menu"
+import "../../services/data"
 
 // Wi-Fi tab: the wireless device with its radio switch and throughput, the
 // wired devices, then the scan list. A secured network that isn't saved asks

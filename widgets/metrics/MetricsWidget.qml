@@ -5,7 +5,7 @@ import Quickshell.Wayland
 import "../../services"
 import "../common"
 import "../focus_notch"
-import "../../services/menu/SystemMath.js" as SystemMath
+import "../../services/data/SystemMath.js" as SystemMath
 
 // How busy the machine is, on the wallpaper: a ring each for the processor, the memory
 // and the processor's temperature. The kernel's files announce no changes, so they are

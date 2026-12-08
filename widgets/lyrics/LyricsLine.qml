@@ -1,6 +1,6 @@
 import QtQuick
 import "../../services"
-import "../bar/media/LyricsMath.js" as LM
+import "./LyricsMath.js" as LM
 
 // One line of the lyrics stack. Its place, size and tilt follow from `d`, its distance from
 // the middle, so lines glide into place. The words fill as they are sung, and a diamond hops

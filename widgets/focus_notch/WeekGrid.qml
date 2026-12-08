@@ -1,6 +1,6 @@
 import QtQuick
 import "../../services"
-import "../../services/menu"
+import "../../services/data"
 
 // The Week tab: the schedule's grid. A row per day and a column per block, with
 // the start of each block under its name, today's row and the block that is on

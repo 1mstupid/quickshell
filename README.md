@@ -4,7 +4,7 @@ A Quickshell desktop shell in QML, for NixOS.
 
 ## Credits
 
-- **Lyrics widget** (`widgets/lyrics/`, `widgets/bar/media/LyricsMath.js`): adapted from
+- **Lyrics widget** (`widgets/lyrics/`, `widgets/lyrics/LyricsMath.js`): adapted from
   [sekaipop](https://github.com/blapples/sekaipop) by blapples, GPL-3.0. `LyricsMath.js` is its
   lyric timing maths, and `LyricsLine.qml` and `LyricsWidget.qml` follow its stack, sung-colour
   and marker design. The word stickers, diamonds and bursts (`LyricsWord.qml`, `DiamondDot.qml`,

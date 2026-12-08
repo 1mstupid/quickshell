@@ -12,7 +12,7 @@ Singleton {
     id: root
 
     readonly property string path: Quickshell.env("HOME") + "/.config/lumin/config.toml"
-    readonly property string script: Quickshell.shellDir + "/services/config.py"
+    readonly property string script: Quickshell.shellDir + "/scripts/config.py"
 
     property var data: ({})
 

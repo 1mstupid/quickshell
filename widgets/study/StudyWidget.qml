@@ -3,8 +3,8 @@ import Quickshell
 import Quickshell.Wayland
 import "../../services"
 import "../common"
-import "../../services/menu"
-import "../../services/menu/StudyMath.js" as StudyMath
+import "../../services/data"
+import "../../services/data/StudyMath.js" as StudyMath
 
 // Today's study on the wallpaper: the total, and a row per hour in six 10-minute
 // cells, filled where the task timer ran, one colour per subject. Hovering a block
