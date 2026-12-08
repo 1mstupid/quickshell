@@ -1,7 +1,7 @@
 import QtQuick
 import Quickshell.Io
 import "../../services"
-import "../../services/menu"
+import "../../services/data"
 
 // Bluetooth tab: the power switch, the paired devices (click to connect or
 // disconnect) and, after a scan, the nearby devices to pair. Without an

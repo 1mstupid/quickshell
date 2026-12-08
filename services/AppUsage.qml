@@ -3,8 +3,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
-import "menu"
-import "menu/StudyMath.js" as StudyMath
+import "data"
+import "data/StudyMath.js" as StudyMath
 
 // App focus time, from Hyprland's toplevels. The focused toplevel holds
 // keyboard focus, and its elapsed time goes to its app_id.

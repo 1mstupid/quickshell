@@ -4,7 +4,7 @@ import Quickshell.Io
 import QtQuick
 import "../../services"
 import "../bar/media"
-import "../bar/media/LyricsMath.js" as LM
+import "./LyricsMath.js" as LM
 
 // The desktop lyrics: the words of the song that is playing, sung along on the wallpaper.
 // No card: each line is a sticker (LyricsWord.qml) lying straight on the picture. The line

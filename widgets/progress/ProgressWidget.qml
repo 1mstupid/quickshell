@@ -4,7 +4,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import "../../services"
 import "../common"
-import "../../services/menu/ProgressMath.js" as ProgressMath
+import "../../services/data/ProgressMath.js" as ProgressMath
 
 // How far along the way to your dates, on the wallpaper: two to a row, each with its
 // percentage, a block of dots that fill up and the time left. The dates are written by

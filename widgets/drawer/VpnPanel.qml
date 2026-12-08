@@ -1,7 +1,7 @@
 import QtQuick
 import Quickshell.Io
 import "../../services"
-import "../../services/menu"
+import "../../services/data"
 
 // VPN tab: the saved VPN and WireGuard profiles with a switch each, and the
 // external tunnels, which are shown but not controlled here. Polls while open,

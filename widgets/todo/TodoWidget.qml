@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "../../services"
-import "../../services/menu"
+import "../../services/data"
 import "../common"
 
 // Tasks on the wallpaper layer, top-left: today's date in the header, then what is

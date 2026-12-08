@@ -6,7 +6,7 @@ import Quickshell.Wayland
 import "../../services"
 import "./media"
 import "../notch"
-import "../../services/menu"
+import "../../services/data"
 import "../wallpaper"
 import "../colorscheme"
 import "../app_launcher"
