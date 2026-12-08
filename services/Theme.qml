@@ -2,7 +2,6 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import "../widgets/colorscheme/Colorschemes.js" as Schemes
 
 Singleton {
     id: root
@@ -69,22 +68,6 @@ Singleton {
     readonly property int effectiveBarHeight: 30
     readonly property int cardRadius: 20
 
-
-    // the scheme in use, written by the colorscheme and wallpaper pickers; none, or one that is
-    // not in the list (the wallpaper's own), is dark
-    FileView {
-      path: Quickshell.env("HOME") + "/.local/state/lumin/colorscheme-current"
-      watchChanges: true
-
-      onFileChanged: reload()
-
-      onLoaded: {
-          const id = text().trim()
-          const at = Schemes.indexOfId(id)
-
-          console.log("Colorscheme:", id, "Index:", at)
-      }
-    }
 
     FileView {
         path: root.configDir + "/../.local/state/colors.ini"
