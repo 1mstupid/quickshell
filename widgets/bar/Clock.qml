@@ -13,14 +13,6 @@ Item {
         precision: SystemClock.Seconds
     }
 
-    // Hover pill behind the content
-    Rectangle {
-        anchors.fill: parent
-        radius: height / 2
-        color: Qt.alpha(Theme.accent, 0)
-        Behavior on color { ColorAnimation { duration: 150 } }
-    }
-
     Row {
         id: row
         anchors.centerIn: parent
