@@ -14,6 +14,7 @@ import "./widgets/frame"
 import "./widgets/border"
 import "./widgets/notify"
 import "./widgets/habits"
+import "./widgets/journal"
 import "./widgets/layout"
 import "./widgets/lyrics"
 import "./widgets/metrics"
@@ -68,6 +69,8 @@ ShellRoot {
     TodoWidget {}
 
     HabitsWidget {}
+
+    JournalWidget {}
 
     LayoutEditor {}
 

@@ -3,3 +3,4 @@ singleton Habits Habits.qml
 singleton Net Net.qml
 singleton TaskFocus TaskFocus.qml
 singleton Schedule Schedule.qml
+singleton Journal Journal.qml
