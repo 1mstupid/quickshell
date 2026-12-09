@@ -100,10 +100,14 @@ PanelWindow {
         minW: pill.minW,
         order: UserSettings.barOrder === "auto" ? [] : UserSettings.barOrder.split(",")
     })
-    readonly property var plan: BarLayout.sizes(widths, sides, UserSettings.barStyle,
-        UserSettings.islands, measures)
+    // the notch's islands lay out as the pill style does, with the island flag
+    readonly property string layoutStyle: UserSettings.pill || pill.islands ? "pill" : UserSettings.barStyle
+    // whether the two ends sit in the centre pill (pill style, or islands) rather than the corners
+    readonly property bool endsInPill: UserSettings.pill || pill.islands
+    readonly property var plan: BarLayout.sizes(widths, sides, layoutStyle,
+        pill.islands, measures)
     // each module's x within its end, or within the center pill as wide as it is now
-    readonly property var spots: BarLayout.positions(widths, sides, UserSettings.barStyle,
+    readonly property var spots: BarLayout.positions(widths, sides, layoutStyle,
         measures, pill.width, wave.implicitWidth, waveIn)
     // the pill style eases its center aside for media
     property real waveIn: has.wave && sides.wave === "center" ? 1 : 0
@@ -128,13 +132,13 @@ PanelWindow {
         // beside the center. By numbers, as an item's region does not follow its parent moving
         Region {
             y: UserSettings.atBottom ? root.height - height : 0
-            width: UserSettings.cornerModules ? leftEnd.width : 0
+            width: UserSettings.cornerModules && !pill.islands ? leftEnd.width : 0
             height: Overview.open ? 0 : Theme.effectiveBarHeight
         }
         Region {
             x: root.width - width
             y: UserSettings.atBottom ? root.height - height : 0
-            width: UserSettings.cornerModules ? rightEnd.width : 0
+            width: UserSettings.cornerModules && !pill.islands ? rightEnd.width : 0
             height: Overview.open ? 0 : Theme.effectiveBarHeight
         }
         // the side islands, which are outside the centre one, and stay where a panel pushed them
@@ -190,7 +194,7 @@ PanelWindow {
     // where the clock's centre is across the screen: its host's x, then its own within it
     readonly property real clockX: {
         const host = sides.clock === "left" ? leftEnd : sides.clock === "right" ? rightEnd : null
-        const from = host === null ? pill.x : (UserSettings.pill ? pill.x : 0) + host.x
+        const from = host === null ? pill.x : (root.endsInPill ? pill.x : 0) + host.x
         // with the clock module off, the middle of where it would be
         return from + (has.clock ? clock.x + clock.width / 2 : (host ?? pill).width / 2)
     }
@@ -214,7 +218,7 @@ PanelWindow {
     // while the volume readout is up or a center panel is open.
     Item {
         id: corners
-        visible: UserSettings.cornerModules
+        visible: UserSettings.cornerModules && !pill.islands
         width: parent.width
         height: Theme.effectiveBarHeight
         y: root.fromEdge(Overview.open ? -height : 0, height)
@@ -245,8 +249,8 @@ PanelWindow {
         // power menu growing from it. Declared after the button, so a module's click is its own.
         BarEnd {
             id: leftEnd
-            parent: UserSettings.pill ? pill : corners
-            x: UserSettings.pill && pill.islands ? -pill.islandGap - width - pill.pushLeft : 0
+            parent: root.endsInPill ? pill : corners
+            x: pill.islands ? -pill.islandGap - width - pill.pushLeft : 0
             width: root.plan.left
             dimmed: (root.isOrigin && PillState.cornerSide === "left" && !PillState.returning)
                 || (UserSettings.pill && !pill.islands && pill.contentHidden)
@@ -254,8 +258,8 @@ PanelWindow {
         BarEnd {
             id: rightEnd
             atRight: true
-            parent: UserSettings.pill ? pill : corners
-            x: !UserSettings.pill ? corners.width - width
+            parent: root.endsInPill ? pill : corners
+            x: !root.endsInPill ? corners.width - width
                 : pill.islands ? pill.width + pill.islandGap + pill.pushRight : pill.width - width
             width: root.plan.right
             dimmed: (root.isOrigin && PillState.cornerSide === "right" && !PillState.returning)
@@ -285,7 +289,7 @@ PanelWindow {
 
         // the pill style as islands: this one holds the center, and the two ends sit beside
         // it, each as wide as its modules (0 with none to show)
-        readonly property bool islands: UserSettings.pill && UserSettings.islands
+        readonly property bool islands: UserSettings.islands && !UserSettings.filledBar
         readonly property real leftIsland: islands ? leftEnd.width : 0
         readonly property real rightIsland: islands ? rightEnd.width : 0
         // a center panel's card grows past the pill, and each island is pushed out by half of that
@@ -334,6 +338,8 @@ PanelWindow {
         // it fades while a panel holds the center; the islands do not, as they are in this pill
         Notch {
             x: -bodyX
+            leftShoulder: !pill.islands
+            rightShoulder: !pill.islands
             bodyWidth: pill.width
             bodyHeight: pill.height
             opacity: pill.panelOwns ? 0 : 1
@@ -516,10 +522,10 @@ PanelWindow {
             x: -bodyX
             bodyWidth: end.width
             bodyHeight: end.height
-            leftShoulder: end.atRight
-            rightShoulder: !end.atRight
-            bottomLeftSquare: !end.atRight
-            bottomRightSquare: end.atRight
+            leftShoulder: end.atRight && !pill.islands
+            rightShoulder: !end.atRight && !pill.islands
+            bottomLeftSquare: !end.atRight && !pill.islands
+            bottomRightSquare: end.atRight && !pill.islands
         }
     }
 

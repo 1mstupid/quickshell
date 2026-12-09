@@ -23,7 +23,7 @@ PanelWindow {
     color: "transparent"
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.namespace: "quickshell-border"
-    visible: Theme.barStateReady && UserSettings.barStyle === "notch" && !Overview.open
+    visible: Theme.barStateReady && UserSettings.barStyle === "notch" && !UserSettings.islands && !Overview.open
     // an empty region: every click goes through
     mask: Region {}
 
