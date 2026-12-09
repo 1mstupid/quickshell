@@ -338,8 +338,6 @@ PanelWindow {
         // it fades while a panel holds the center; the islands do not, as they are in this pill
         Notch {
             x: -bodyX
-            leftShoulder: !pill.islands
-            rightShoulder: !pill.islands
             bodyWidth: pill.width
             bodyHeight: pill.height
             opacity: pill.panelOwns ? 0 : 1
@@ -522,8 +520,8 @@ PanelWindow {
             x: -bodyX
             bodyWidth: end.width
             bodyHeight: end.height
-            leftShoulder: end.atRight && !pill.islands
-            rightShoulder: !end.atRight && !pill.islands
+            leftShoulder: end.atRight
+            rightShoulder: !end.atRight
             bottomLeftSquare: !end.atRight && !pill.islands
             bottomRightSquare: end.atRight && !pill.islands
         }
