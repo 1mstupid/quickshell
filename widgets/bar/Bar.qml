@@ -525,6 +525,16 @@ PanelWindow {
             bottomLeftSquare: !end.atRight && !pill.islands
             bottomRightSquare: end.atRight && !pill.islands
         }
+
+        // with islands the drawer opens from the clock's island, as the corner did
+        MouseArea {
+            anchors.fill: parent
+            enabled: root.isOrigin && pill.islands && PillState.clockSide === (end.atRight ? "right" : "left")
+            cursorShape: Qt.PointingHandCursor
+            onClicked: DrawerState.toggle()
+            Accessible.role: Accessible.Button
+            Accessible.name: "Control panel"
+        }
     }
 
     // the pickers live in the origin bar's window, so they drop from the pill with no seam
