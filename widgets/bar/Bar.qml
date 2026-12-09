@@ -520,8 +520,9 @@ PanelWindow {
             x: -bodyX
             bodyWidth: end.width
             bodyHeight: end.height
-            leftShoulder: end.atRight
-            rightShoulder: !end.atRight
+            // an island has the inverse corner on both sides where it meets the top
+            leftShoulder: end.atRight || pill.islands
+            rightShoulder: !end.atRight || pill.islands
             bottomLeftSquare: !end.atRight && !pill.islands
             bottomRightSquare: end.atRight && !pill.islands
         }
