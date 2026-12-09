@@ -21,6 +21,9 @@ Canvas {
     // a square bottom corner, for a notch flush with that side of the screen
     property bool bottomLeftSquare: false
     property bool bottomRightSquare: false
+    // a rounded top corner, for an island's outer side, which does not sit on the screen's edge
+    property bool topLeftRound: false
+    property bool topRightRound: false
     // translucent under the Liquid glass setting, so a compositor blur behind the shape shows through
     property color fillColor: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 1)
 
@@ -43,6 +46,8 @@ Canvas {
     onAsPillChanged: requestPaint()
     onAsBarChanged: requestPaint()
     onAtBottomChanged: requestPaint()
+    onTopLeftRoundChanged: requestPaint()
+    onTopRightRoundChanged: requestPaint()
     // a panel can animate its corner while it morphs
     onCornerChanged: requestPaint()
 
@@ -90,8 +95,10 @@ Canvas {
         const r = Math.min(corner, w / 2, drop / 2)
         // in the strip, the shoulders grow in as the body comes out of it
         const s = asBar ? Math.min(shoulder, drop - r) : shoulder
-        ctx.moveTo(0, top)
-        ctx.lineTo(w, top)
+        ctx.moveTo(topLeftRound ? r : 0, top)
+        ctx.lineTo(topRightRound ? w - r : w, top)
+        if (topRightRound)
+            ctx.quadraticCurveTo(w, top, w, top + r)
         if (rightShoulder) {
             ctx.lineTo(w, edge)
             ctx.lineTo(w + s, edge)
@@ -112,6 +119,9 @@ Canvas {
             ctx.lineTo(0, edge + s)
             ctx.quadraticCurveTo(0, edge, -s, edge)
             ctx.lineTo(0, edge)
+        } else if (topLeftRound) {
+            ctx.lineTo(0, top + r)
+            ctx.quadraticCurveTo(0, top, r, top)
         }
         ctx.closePath()
         ctx.fillStyle = String(fillColor)

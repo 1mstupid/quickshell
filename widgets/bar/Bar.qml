@@ -524,6 +524,9 @@ PanelWindow {
             rightShoulder: !end.atRight
             bottomLeftSquare: !end.atRight && !pill.islands
             bottomRightSquare: end.atRight && !pill.islands
+            // an island's outer top corner rounds, as its bottom ones do
+            topLeftRound: !end.atRight && pill.islands
+            topRightRound: end.atRight && pill.islands
         }
 
         // with islands the drawer opens from the clock's island, as the corner did
