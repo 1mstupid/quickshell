@@ -31,7 +31,6 @@ Singleton {
         case "home": return UserSettings.focusHome
         case "work": case "day": case "week": case "focus": return UserSettings.focusWork
         case "ports": return UserSettings.focusPorts
-        case "journal": return UserSettings.focusJournal
         case "usage": return UserSettings.focusUsage
         case "share": return UserSettings.focusShare
         case "buds": return UserSettings.focusBuds
@@ -41,7 +40,7 @@ Singleton {
     }
     readonly property bool available: UserSettings.focusNotch
         && (UserSettings.focusHome || UserSettings.focusWork || UserSettings.focusPorts
-            || UserSettings.focusJournal || UserSettings.focusUsage || UserSettings.focusShare || UserSettings.focusBuds || UserSettings.focusTray)
+            || UserSettings.focusUsage || UserSettings.focusShare || UserSettings.focusBuds || UserSettings.focusTray)
 
     // the usage page, from `qs ipc call focusnotch usage`; opens it on its own
     function showUsage() {

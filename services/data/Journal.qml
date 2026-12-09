@@ -5,7 +5,7 @@ import Quickshell.Io
 import ".."
 
 // The journal: a day's note or a loose note, as plain markdown files in the vault folder.
-// The focus notch's editor writes them, and nvim can open the same file, so the file is the
+// The desktop card's editor writes them, and nvim can open the same file, so the file is the
 // only state. The editor saves a moment after typing stops. A change on disk while there
 // are unsaved edits waits for a choice (overwrite the file, or cancel the edits) rather than
 // being written over.

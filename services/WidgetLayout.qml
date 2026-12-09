@@ -31,6 +31,7 @@ Singleton {
     readonly property var corners: ["top-left", "top-right", "bottom-left", "bottom-right", "bottom-center"]
     readonly property var defaults: ({
         todo: "top-left",
+        journal: "bottom-right",
         habits: "top-right",
         focus: "bottom-left",
         usage: "bottom-right",
@@ -44,6 +45,7 @@ Singleton {
     // the glyph each widget is listed under in the layout bar
     readonly property var glyphs: ({
         todo: "󰄬",
+        journal: "󰏫",
         habits: "󰄳",
         focus: "󰔟",
         usage: "󰄪",
@@ -80,6 +82,7 @@ Singleton {
     // what config.toml says, for a widget with no `visible` of its own
     readonly property var legacy: ({
         todo: UserSettings.todoWidget,
+        journal: true,
         habits: UserSettings.habitsWidget,
         focus: UserSettings.focusWidget,
         usage: UserSettings.usageRing,

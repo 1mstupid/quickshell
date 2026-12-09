@@ -34,7 +34,6 @@ Singleton {
     property bool focusHome: Schema.defaultOf("focusHome")
     property bool focusWork: Schema.defaultOf("focusWork")
     property bool focusPorts: Schema.defaultOf("focusPorts")
-    property bool focusJournal: Schema.defaultOf("focusJournal")
     property bool focusUsage: Schema.defaultOf("focusUsage")
     property bool focusShare: Schema.defaultOf("focusShare")
     property bool focusBuds: Schema.defaultOf("focusBuds")

@@ -96,7 +96,6 @@ const SETTINGS = [
     { key: "focusHome", type: "bool", def: true, group: "strip", label: "Home Module" },
     { key: "focusWork", type: "bool", def: true, group: "strip", label: "Work Module" },
     { key: "focusPorts", type: "bool", def: true, group: "strip", label: "Ports Module" },
-    { key: "focusJournal", type: "bool", def: true, group: "strip", label: "Journal Module" },
     { key: "focusUsage", type: "bool", def: true, group: "strip", label: "Usage Module" },
     { key: "focusShare", type: "bool", def: true, group: "strip", label: "Share Module" },
     { key: "focusBuds", type: "bool", def: true, group: "strip", label: "Buds Module" },

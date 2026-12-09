@@ -63,12 +63,11 @@ Item {
     // "tray", remembered across openings
     // a page the settings turn off is not shown; the first one that is on takes its place
     readonly property string tab: FocusNotchState.pageOn(FocusNotchState.page) ? FocusNotchState.page : (pages[0] ?? "home")
-    readonly property var pages: ["home", "day", "week", "focus", "ports", "journal", "usage", "share", "buds", "tray"].filter(FocusNotchState.pageOn)
+    readonly property var pages: ["home", "day", "week", "focus", "ports", "usage", "share", "buds", "tray"].filter(FocusNotchState.pageOn)
     // the strip's tabs, minus the pages the settings turn off
     readonly property var tabList: [{ key: "home", glyph: "󰋜", name: "Home" },
                                     { key: "work", glyph: "󰸗", name: "Work" },
                                     { key: "ports", glyph: "󰈀", name: "Ports" },
-                                    { key: "journal", glyph: "󰏫", name: "Journal" },
                                     { key: "usage", glyph: "󰄧", name: "Usage" },
                                     { key: "share", glyph: "󰈔", name: "Share" },
                                     { key: "buds", glyph: "󰋋", name: "Buds" },
@@ -1190,15 +1189,6 @@ Item {
             PortsPage {
                 notch: root
                 visible: root.tab === "ports"
-                y: 46
-                width: panel.width
-                height: panel.height - y
-            }
-
-            // ── Journal: a note to write in, or today's daily note ─────────
-            JournalPage {
-                notch: root
-                visible: root.tab === "journal"
                 y: 46
                 width: panel.width
                 height: panel.height - y
