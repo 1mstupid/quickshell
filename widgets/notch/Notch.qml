@@ -128,7 +128,7 @@ Canvas {
             ctx.save()
             ctx.clip()
             const g = ctx.createLinearGradient(0, h, 0, h - gh)
-            g.addColorStop(0, String(Qt.alpha(Theme.accent, 0.4)))
+            g.addColorStop(0, String(Qt.alpha(Theme.accent, 0.25)))
             g.addColorStop(1, String(Qt.alpha(Theme.accent, 0)))
             ctx.fillStyle = g
             ctx.fillRect(-s, h - gh, w + 2 * s, gh)
