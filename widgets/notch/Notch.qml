@@ -24,6 +24,10 @@ Canvas {
     // translucent under the Liquid glass setting, so a compositor blur behind the shape shows through
     property color fillColor: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 1)
 
+    // islands: an accent glow inside the rounded bottom, and a hairline outline in the text colour
+    property bool glow: false
+    property bool highlight: false
+
     // false where there is no filled strip behind the notch, as on the lock screen
     property bool inBar: true
 
@@ -43,6 +47,8 @@ Canvas {
     onAsPillChanged: requestPaint()
     onAsBarChanged: requestPaint()
     onAtBottomChanged: requestPaint()
+    onGlowChanged: requestPaint()
+    onHighlightChanged: requestPaint()
     // a panel can animate its corner while it morphs
     onCornerChanged: requestPaint()
 
@@ -116,5 +122,22 @@ Canvas {
         ctx.closePath()
         ctx.fillStyle = String(fillColor)
         ctx.fill()
+        if (glow) {
+            // clipped to the shape, so the glow follows the rounded bottom
+            const gh = Math.min(h / 2, 16)
+            ctx.save()
+            ctx.clip()
+            const g = ctx.createLinearGradient(0, h, 0, h - gh)
+            g.addColorStop(0, String(Qt.alpha(Theme.accent, 0.4)))
+            g.addColorStop(1, String(Qt.alpha(Theme.accent, 0)))
+            ctx.fillStyle = g
+            ctx.fillRect(-s, h - gh, w + 2 * s, gh)
+            ctx.restore()
+        }
+        if (highlight) {
+            ctx.lineWidth = 1
+            ctx.strokeStyle = String(Qt.alpha(Theme.fg, 0.14))
+            ctx.stroke()
+        }
     }
 }
