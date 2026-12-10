@@ -28,6 +28,18 @@ Item {
     readonly property bool showBrightness: UserSettings.brightness && Power.hasBacklight
     readonly property bool showProfile: UserSettings.powerProfile && Power.hasProfiles
 
+    // every link that is up, so a wired connection shows even while the Wi-Fi radio is off
+    readonly property string netSummary: {
+        const parts = []
+        if (Net.wiredUp)
+            parts.push("Ethernet")
+        if (Net.hasWifi && Net.wifiOn && Net.wifiConn !== "")
+            parts.push(Net.wifiConn)
+        if (parts.length)
+            return parts.join(" · ")
+        return Net.hasWifi && !Net.wifiOn ? "Off" : "Not connected"
+    }
+
     // "" for the switches, or "wifi", "bluetooth" or "vpn" for a list in their place
     property string view: ""
     readonly property bool inView: view !== ""
@@ -405,10 +417,8 @@ Item {
                 glyph: "󰖩"
                 title: Net.hasWifi ? "Wi-Fi" : "Network"
                 // a wireless card that is idle while the cable is up reads "Ethernet", not "Not connected"
-                subtitle: Net.hasWifi
-                    ? (Net.wifiOn ? (Net.wifiConn !== "" ? Net.wifiConn : (Net.wiredUp ? "Ethernet" : "Not connected")) : "Off")
-                    : (Net.wiredUp ? "Ethernet" : "Disconnected")
-                active: Net.hasWifi ? Net.wifiOn : Net.wiredUp
+                subtitle: root.netSummary
+                active: Net.wiredUp || (Net.hasWifi && Net.wifiOn)
                 onClicked: {
                     if (Net.hasWifi)
                         Net.toggleWifi()
