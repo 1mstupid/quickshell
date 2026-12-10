@@ -101,7 +101,6 @@ PanelWindow {
     Notch {
         glow: true
         highlight: true
-        shadow: true
         id: outline
         bodyWidth: card.width
         bodyHeight: card.height

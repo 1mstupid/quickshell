@@ -530,7 +530,6 @@ Item {
     Notch {
         glow: true
         highlight: true
-        shadow: true
         bodyWidth: card.width
         // the band grows with the card, so it is nothing at the pill (no block under it) and full once open
         bodyHeight: card.height + 18 * root.grow
