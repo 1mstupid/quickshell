@@ -530,6 +530,7 @@ Item {
     Notch {
         glow: true
         highlight: true
+        shadow: true
         bodyWidth: card.width
         // the band grows with the card, so it is nothing at the pill (no block under it) and full once open
         bodyHeight: card.height + 18 * root.grow
@@ -566,7 +567,8 @@ Item {
         x: (root.width - width) / 2
         y: PillState.cardY(height, root.height)
         color: "transparent"
-        clip: true
+        // open at full size the card holds its content, so the shadow below it can show
+        clip: root.expand < 1
 
         HoverHandler {
             id: cardHover

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import "../../services"
 
 // Notch outline: flat top flush with the screen edge, rounded bottom corners,
@@ -27,6 +28,9 @@ Canvas {
     // islands: an accent glow inside the rounded bottom, and a hairline outline in the text colour
     property bool glow: false
     property bool highlight: false
+    // an island under the screen's top edge: the glow is radial from the bottom middle, and the
+    // hairline fades in from the edge, where the screen border line takes over
+    property bool island: false
 
     // false where there is no filled strip behind the notch, as on the lock screen
     property bool inBar: true
@@ -35,11 +39,30 @@ Canvas {
     readonly property bool asBar: inBar && UserSettings.filledBar
     // a bar at the bottom: drawn upside down, so the flat side is on the bottom edge
     readonly property bool atBottom: UserSettings.atBottom
+    // bound here, so a colorscheme change repaints the glow and the outline
+    readonly property color accentColor: Theme.accent
+    readonly property color textColor: Theme.fg
+    onAccentColorChanged: requestPaint()
+    onTextColorChanged: requestPaint()
     // a pill has no shoulders, so its body starts at x = 0
     readonly property real bodyX: leftShoulder && !asPill ? shoulder : 0
 
+    // a soft shadow falls below the body, so the canvas has room for it under the body
+    property bool shadow: false
+    // the shadow is a GPU effect on the layer: it follows the morph without a blur on each frame
+    readonly property int shadowRoom: shadow && !atBottom ? Math.round(18 * Theme.barScale) : 0
+
     width: bodyWidth + bodyX + (rightShoulder && !asPill ? shoulder : 0)
-    height: bodyHeight
+    height: bodyHeight + shadowRoom
+
+    layer.enabled: shadow && !atBottom
+    layer.effect: MultiEffect {
+        shadowEnabled: true
+        shadowColor: "#000000"
+        shadowOpacity: 0.45
+        shadowBlur: 0.6
+        shadowVerticalOffset: Math.round(4 * Theme.barScale)
+    }
 
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()
@@ -49,6 +72,7 @@ Canvas {
     onAtBottomChanged: requestPaint()
     onGlowChanged: requestPaint()
     onHighlightChanged: requestPaint()
+    onShadowChanged: requestPaint()
     // a panel can animate its corner while it morphs
     onCornerChanged: requestPaint()
 
@@ -77,6 +101,26 @@ Canvas {
             ctx.closePath()
             ctx.fillStyle = String(fillColor)
             ctx.fill()
+            // the same glow and hairline as the notch's islands, clipped to the rounded shape
+            if (glow && w > 0) {
+                const gh = Math.min(h / 2, 16)
+                const rx = w / 2
+                ctx.save()
+                ctx.clip()
+                ctx.translate(w / 2, h)
+                ctx.scale(1, gh / rx)
+                const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx)
+                g.addColorStop(0, String(Qt.alpha(accentColor, 0.3)))
+                g.addColorStop(1, String(Qt.alpha(accentColor, 0)))
+                ctx.fillStyle = g
+                ctx.fillRect(-rx, -rx, 2 * rx, rx)
+                ctx.restore()
+            }
+            if (highlight) {
+                ctx.lineWidth = 1
+                ctx.strokeStyle = String(Qt.alpha(textColor, 0.14))
+                ctx.stroke()
+            }
             return
         }
         // the edge the shoulders flare from: the screen's, or the filled strip's lower one
@@ -96,47 +140,76 @@ Canvas {
         const r = Math.min(corner, w / 2, drop / 2)
         // in the strip, the shoulders grow in as the body comes out of it
         const s = asBar ? Math.min(shoulder, drop - r) : shoulder
-        ctx.moveTo(0, top)
-        ctx.lineTo(w, top)
-        if (rightShoulder) {
-            ctx.lineTo(w, edge)
-            ctx.lineTo(w + s, edge)
-            ctx.quadraticCurveTo(w, edge, w, edge + s)
+        // a fill uses up the path, so the outline is traced again for the glow clip and the stroke
+        const trace = () => {
+            ctx.beginPath()
+            ctx.moveTo(0, top)
+            ctx.lineTo(w, top)
+            if (rightShoulder) {
+                ctx.lineTo(w, edge)
+                ctx.lineTo(w + s, edge)
+                ctx.quadraticCurveTo(w, edge, w, edge + s)
+            }
+            ctx.lineTo(w, h - r)
+            if (bottomRightSquare)
+                ctx.lineTo(w, h)
+            else
+                ctx.quadraticCurveTo(w, h, w - r, h)
+            if (bottomLeftSquare) {
+                ctx.lineTo(0, h)
+            } else {
+                ctx.lineTo(r, h)
+                ctx.quadraticCurveTo(0, h, 0, h - r)
+            }
+            if (leftShoulder) {
+                ctx.lineTo(0, edge + s)
+                ctx.quadraticCurveTo(0, edge, -s, edge)
+                ctx.lineTo(0, edge)
+            }
+            ctx.closePath()
         }
-        ctx.lineTo(w, h - r)
-        if (bottomRightSquare)
-            ctx.lineTo(w, h)
-        else
-            ctx.quadraticCurveTo(w, h, w - r, h)
-        if (bottomLeftSquare) {
-            ctx.lineTo(0, h)
-        } else {
-            ctx.lineTo(r, h)
-            ctx.quadraticCurveTo(0, h, 0, h - r)
-        }
-        if (leftShoulder) {
-            ctx.lineTo(0, edge + s)
-            ctx.quadraticCurveTo(0, edge, -s, edge)
-            ctx.lineTo(0, edge)
-        }
-        ctx.closePath()
+        trace()
         ctx.fillStyle = String(fillColor)
         ctx.fill()
-        if (glow) {
+        if (glow && w > 0) {
             // clipped to the shape, so the glow follows the rounded bottom
             const gh = Math.min(h / 2, 16)
             ctx.save()
+            trace()
             ctx.clip()
-            const g = ctx.createLinearGradient(0, h, 0, h - gh)
-            g.addColorStop(0, String(Qt.alpha(Theme.accent, 0.25)))
-            g.addColorStop(1, String(Qt.alpha(Theme.accent, 0)))
-            ctx.fillStyle = g
-            ctx.fillRect(-s, h - gh, w + 2 * s, gh)
+            ctx.beginPath()
+            if (island) {
+                // a radial glow from the bottom middle, squashed to gh tall: brightest at the
+                // middle of the bottom edge and fading toward the sides
+                const rx = w / 2 + s
+                ctx.translate(w / 2, h)
+                ctx.scale(1, gh / rx)
+                const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx)
+                g.addColorStop(0, String(Qt.alpha(accentColor, 0.3)))
+                g.addColorStop(1, String(Qt.alpha(accentColor, 0)))
+                ctx.fillStyle = g
+                ctx.fillRect(-rx, -rx, 2 * rx, rx)
+            } else {
+                ctx.rect(-s, h - gh, w + 2 * s, gh)
+                const g = ctx.createLinearGradient(0, h, 0, h - gh)
+                g.addColorStop(0, String(Qt.alpha(accentColor, 0.25)))
+                g.addColorStop(1, String(Qt.alpha(accentColor, 0)))
+                ctx.fillStyle = g
+                ctx.fill()
+            }
             ctx.restore()
         }
         if (highlight) {
+            trace()
             ctx.lineWidth = 1
-            ctx.strokeStyle = String(Qt.alpha(Theme.fg, 0.14))
+            if (island) {
+                const fade = ctx.createLinearGradient(0, 0, 0, Math.min(h, 12))
+                fade.addColorStop(0, String(Qt.alpha(textColor, 0)))
+                fade.addColorStop(1, String(Qt.alpha(textColor, 0.14)))
+                ctx.strokeStyle = fade
+            } else {
+                ctx.strokeStyle = String(Qt.alpha(textColor, 0.14))
+            }
             ctx.stroke()
         }
     }

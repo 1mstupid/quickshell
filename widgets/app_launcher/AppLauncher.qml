@@ -429,6 +429,7 @@ Item {
     Notch {
         glow: true
         highlight: true
+        shadow: true
         id: outline
         bodyWidth: card.width
         bodyHeight: card.height
@@ -455,7 +456,8 @@ Item {
         x: (root.width - width) / 2
         y: PillState.cardY(height, root.height)
         color: "transparent"
-        clip: true
+        // open at full size the card holds its content, so the shadow below it can show
+        clip: root.t < 1
 
         Column {
             anchors {

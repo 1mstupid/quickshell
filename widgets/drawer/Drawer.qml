@@ -124,6 +124,7 @@ Item {
     Notch {
         glow: true
         highlight: true
+        shadow: true
         bodyWidth: card.width
         bodyHeight: card.height
         x: card.x - bodyX
@@ -151,7 +152,8 @@ Item {
         x: PillState.cardX("drawer", width, root.width)
         y: PillState.cardY(height, root.height)
         color: "transparent"
-        clip: true
+        // open at full size the card holds its content, so the shadow below it can show
+        clip: root.t < 1
 
         // clicks on the card stay on it, not on the catcher behind
         MouseArea { anchors.fill: parent }

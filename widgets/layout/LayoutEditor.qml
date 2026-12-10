@@ -594,6 +594,7 @@ PanelWindow {
             Notch {
                 glow: true
                 highlight: true
+                shadow: true
                 x: -bodyX
                 bodyWidth: picker.width
                 bodyHeight: picker.height
