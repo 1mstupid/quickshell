@@ -83,7 +83,7 @@ Singleton {
     // the screen edge the bar sits on: "top" or "bottom"
     property string barPosition: Schema.defaultOf("barPosition")
     readonly property bool atBottom: barPosition === "bottom"
-    // the pill style as separate islands, rather than one pill
+    // the pill and notch styles as separate islands, rather than one pill or a notch
     property bool islands: Schema.defaultOf("islands")
     // the space between them, in px at scale 1
     property real islandGap: Schema.defaultOf("islandGap")

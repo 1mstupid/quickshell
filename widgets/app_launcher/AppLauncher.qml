@@ -427,6 +427,8 @@ Item {
     readonly property Item maskItem: outline
 
     Notch {
+        glow: true
+        highlight: true
         id: outline
         bodyWidth: card.width
         bodyHeight: card.height

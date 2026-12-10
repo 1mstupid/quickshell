@@ -43,9 +43,9 @@ const SETTINGS = [
       options: [{ value: "top", label: "Top" },
                 { value: "bottom", label: "Bottom" }] },
     // the pill split into three: workspaces, clock and the other modules
-    { key: "islands", type: "bool", def: true, styles: ["pill"], group: "bar", label: "Floating islands" },
-    // the space between the islands, so it only shows with them on
-    { key: "islandGap", type: "number", def: 6, min: 0, max: 40, step: 1, unit: "px", styles: ["pill"], group: "bar", label: "Island spacing" },
+    { key: "islands", type: "bool", def: true, styles: ["pill", "notch"], group: "bar", label: "Floating islands" },
+    // the space between the islands (pill and notch), so it only shows with them on
+    { key: "islandGap", type: "number", def: 6, min: 0, max: 100, step: 1, unit: "px", styles: ["pill", "notch"], group: "bar", label: "Island spacing" },
     { key: "wave", type: "bool", def: false, group: "bar", label: "Media Module" },
     { key: "workspaces", type: "bool", def: false, group: "bar", label: "Workspaces Module" },
     { key: "recording", type: "bool", def: false, group: "bar", label: "Recording Module" },

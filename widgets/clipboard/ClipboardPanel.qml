@@ -163,6 +163,8 @@ Item {
 
     // ── Card ───────────────────────────────────────────────────────────────
     Notch {
+        glow: true
+        highlight: true
         id: outline
         bodyWidth: card.width
         bodyHeight: card.height

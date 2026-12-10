@@ -3,9 +3,9 @@ import Quickshell
 import Quickshell.Wayland
 import "../../services"
 
-// A hairline around one screen in the notch's colour, with rounded inner corners, so
-// the notch reads as part of the screen's edge. Only with the notch style: a pill
-// floats clear of the edge and the filled bar has an edge of its own. Hidden while
+// A thin border around one screen in the notch's colour, with rounded inner corners, so
+// the notch reads as part of the screen's edge. Only with the notch style, islands included:
+// a pill floats clear of the edge and the filled bar has an edge of its own. Hidden while
 // the overview is open. Clicks pass through.
 PanelWindow {
     id: root
@@ -27,7 +27,7 @@ PanelWindow {
     // an empty region: every click goes through
     mask: Region {}
 
-    readonly property int thickness: 1
+    readonly property int thickness: 2
     // the inner corners' radius
     readonly property int corner: 12
 
