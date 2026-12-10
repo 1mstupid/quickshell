@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import "../../services"
 
 // Notch outline: flat top flush with the screen edge, rounded bottom corners,
@@ -38,30 +39,33 @@ Canvas {
     readonly property bool asBar: inBar && UserSettings.filledBar
     // a bar at the bottom: drawn upside down, so the flat side is on the bottom edge
     readonly property bool atBottom: UserSettings.atBottom
+    // bound here, so a colorscheme change repaints the glow and the outline
+    readonly property color accentColor: Theme.accent
+    readonly property color textColor: Theme.fg
+    onAccentColorChanged: requestPaint()
+    onTextColorChanged: requestPaint()
     // a pill has no shoulders, so its body starts at x = 0
     readonly property real bodyX: leftShoulder && !asPill ? shoulder : 0
 
     // a soft shadow falls below the body, so the canvas has room for it under the body
     property bool shadow: false
-    // the shadow is drawn once the size has stopped changing: a blurred shadow is slow to repaint
-    // on every frame of a morph, so the shape is drawn without it while it moves
-    property bool settled: true
-    Timer {
-        id: settle
-        // about two frames: the shadow follows the size as soon as it stops changing
-        interval: 40
-        onTriggered: {
-            notch.settled = true
-            notch.requestPaint()
-        }
-    }
+    // the shadow is a GPU effect on the layer: it follows the morph without a blur on each frame
     readonly property int shadowRoom: shadow && !atBottom ? Math.round(18 * Theme.barScale) : 0
 
     width: bodyWidth + bodyX + (rightShoulder && !asPill ? shoulder : 0)
     height: bodyHeight + shadowRoom
 
-    onWidthChanged: { settled = false; settle.restart(); requestPaint() }
-    onHeightChanged: { settled = false; settle.restart(); requestPaint() }
+    layer.enabled: shadow && !atBottom
+    layer.effect: MultiEffect {
+        shadowEnabled: true
+        shadowColor: "#000000"
+        shadowOpacity: 0.45
+        shadowBlur: 0.6
+        shadowVerticalOffset: Math.round(4 * Theme.barScale)
+    }
+
+    onWidthChanged: requestPaint()
+    onHeightChanged: requestPaint()
     onFillColorChanged: requestPaint()
     onAsPillChanged: requestPaint()
     onAsBarChanged: requestPaint()
@@ -145,15 +149,8 @@ Canvas {
             ctx.closePath()
         }
         trace()
-        if (shadow && !atBottom && settled) {
-            ctx.shadowColor = "rgba(0, 0, 0, 0.45)"
-            ctx.shadowBlur = Math.round(14 * Theme.barScale)
-            ctx.shadowOffsetY = Math.round(4 * Theme.barScale)
-        }
         ctx.fillStyle = String(fillColor)
         ctx.fill()
-        // the glow and the outline below are not shadowed
-        ctx.shadowColor = "transparent"
         if (glow && w > 0) {
             // clipped to the shape, so the glow follows the rounded bottom
             const gh = Math.min(h / 2, island ? 20 : 16)
@@ -176,19 +173,19 @@ Canvas {
                 ctx.lineTo(w + s, h)
                 ctx.closePath()
                 const g = ctx.createLinearGradient(0, h, 0, h - H)
-                g.addColorStop(0, String(Qt.alpha(Theme.accent, 0.3)))
-                g.addColorStop(1, String(Qt.alpha(Theme.accent, 0)))
+                g.addColorStop(0, String(Qt.alpha(accentColor, 0.3)))
+                g.addColorStop(1, String(Qt.alpha(accentColor, 0)))
                 ctx.fillStyle = g
                 // the blur, inside the clip, so it only softens the glow's edge
-                ctx.shadowColor = String(Qt.alpha(Theme.accent, 0.3))
+                ctx.shadowColor = String(Qt.alpha(accentColor, 0.3))
                 ctx.shadowBlur = Math.round(8 * Theme.barScale)
                 ctx.fill()
                 ctx.shadowColor = "transparent"
             } else {
                 ctx.rect(-s, h - gh, w + 2 * s, gh)
                 const g = ctx.createLinearGradient(0, h, 0, h - gh)
-                g.addColorStop(0, String(Qt.alpha(Theme.accent, 0.25)))
-                g.addColorStop(1, String(Qt.alpha(Theme.accent, 0)))
+                g.addColorStop(0, String(Qt.alpha(accentColor, 0.25)))
+                g.addColorStop(1, String(Qt.alpha(accentColor, 0)))
                 ctx.fillStyle = g
                 ctx.fill()
             }
@@ -199,11 +196,11 @@ Canvas {
             ctx.lineWidth = 1
             if (island) {
                 const fade = ctx.createLinearGradient(0, 0, 0, Math.min(h, 12))
-                fade.addColorStop(0, String(Qt.alpha(Theme.fg, 0)))
-                fade.addColorStop(1, String(Qt.alpha(Theme.fg, 0.14)))
+                fade.addColorStop(0, String(Qt.alpha(textColor, 0)))
+                fade.addColorStop(1, String(Qt.alpha(textColor, 0.14)))
                 ctx.strokeStyle = fade
             } else {
-                ctx.strokeStyle = String(Qt.alpha(Theme.fg, 0.14))
+                ctx.strokeStyle = String(Qt.alpha(textColor, 0.14))
             }
             ctx.stroke()
         }
