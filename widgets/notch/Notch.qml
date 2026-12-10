@@ -153,34 +153,22 @@ Canvas {
         ctx.fill()
         if (glow && w > 0) {
             // clipped to the shape, so the glow follows the rounded bottom
-            const gh = Math.min(h / 2, island ? 20 : 16)
+            const gh = Math.min(h / 2, 16)
             ctx.save()
             trace()
             ctx.clip()
             ctx.beginPath()
             if (island) {
-                // a sharp-sided dip, like a flat floor with angled ends: the rim is low, and the
-                // blur below softens its edge
-                const H = Math.min(h / 2, 14)
-                const k = H * 0.8
-                ctx.moveTo(-s, h)
-                ctx.lineTo(-s, h - H)
-                ctx.lineTo(0, h - H)
-                ctx.lineTo(k, h - 0.4 * H)
-                ctx.lineTo(w - k, h - 0.4 * H)
-                ctx.lineTo(w, h - H)
-                ctx.lineTo(w + s, h - H)
-                ctx.lineTo(w + s, h)
-                ctx.closePath()
-                const g = ctx.createLinearGradient(0, h, 0, h - H)
+                // a radial glow from the bottom middle, squashed to gh tall: brightest at the
+                // middle of the bottom edge and fading toward the sides
+                const rx = w / 2 + s
+                ctx.translate(w / 2, h)
+                ctx.scale(1, gh / rx)
+                const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx)
                 g.addColorStop(0, String(Qt.alpha(accentColor, 0.3)))
                 g.addColorStop(1, String(Qt.alpha(accentColor, 0)))
                 ctx.fillStyle = g
-                // the blur, inside the clip, so it only softens the glow's edge
-                ctx.shadowColor = String(Qt.alpha(accentColor, 0.3))
-                ctx.shadowBlur = Math.round(8 * Theme.barScale)
-                ctx.fill()
-                ctx.shadowColor = "transparent"
+                ctx.fillRect(-rx, -rx, 2 * rx, rx)
             } else {
                 ctx.rect(-s, h - gh, w + 2 * s, gh)
                 const g = ctx.createLinearGradient(0, h, 0, h - gh)
