@@ -82,6 +82,8 @@ const SETTINGS = [
     { key: "morphPeriod", type: "number", def: 0.4, min: 0.3, max: 2.0, step: 0.05, group: "appearance", label: "Panel bounce" },
     // the focus strip as translucent glass, so a compositor blur behind it can show through
     { key: "liquidGlass", type: "bool", def: false, group: "appearance", label: "Liquid glass" },
+    // the accent glow and hairline on the island outlines (the notch style with islands)
+    { key: "islandGlow", type: "bool", def: true, group: "appearance", label: "Island glow" },
 
     // 12 or 24 hours on the clocks (the bar and the lock screen)
     { key: "clock24", type: "bool", def: false, group: "clock", label: "24-hour clock" },
