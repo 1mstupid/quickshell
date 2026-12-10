@@ -25,7 +25,7 @@ Item {
             text: Qt.formatDateTime(clock.date, UserSettings.clockFormat)
             // SF Rounded, as the lock screen's clock, so the handoff between them is the same glyphs
             font.family: Theme.fontFamilyRounded
-            font.pixelSize: 15
+            font.pixelSize: Math.round(15 * Theme.barScale / 0.95)
             font.bold: true
             color: Theme.fg
         }

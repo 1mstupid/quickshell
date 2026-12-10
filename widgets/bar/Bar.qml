@@ -235,7 +235,6 @@ PanelWindow {
             visible: UserSettings.filledBar
             width: parent.width
             stripHeight: parent.height
-            roundTop: corners.inset > 0
             glow: UserSettings.islandGlow
             highlight: UserSettings.islandGlow
         }

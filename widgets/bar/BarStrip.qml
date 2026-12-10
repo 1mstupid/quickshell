@@ -14,8 +14,8 @@ Canvas {
     property color fillColor: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 1)
     property bool glow: false
     property bool highlight: false
-    // inset from the screen's sides, all four corners round; flush against them the top stays square
-    property bool roundTop: false
+    // all four corners round, the top ones at the screen's ends too
+    property bool roundTop: true
     // bound here, so a colorscheme change repaints the glow and the hairline
     readonly property color accentColor: Theme.accent
     readonly property color textColor: Theme.fg
