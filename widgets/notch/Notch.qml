@@ -38,8 +38,12 @@ Canvas {
     // a pill has no shoulders, so its body starts at x = 0
     readonly property real bodyX: leftShoulder && !asPill ? shoulder : 0
 
+    // a soft shadow falls below the body, so the canvas has room for it under the body
+    property bool shadow: false
+    readonly property int shadowRoom: shadow && !atBottom ? Math.round(18 * Theme.barScale) : 0
+
     width: bodyWidth + bodyX + (rightShoulder && !asPill ? shoulder : 0)
-    height: bodyHeight
+    height: bodyHeight + shadowRoom
 
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()
@@ -49,6 +53,7 @@ Canvas {
     onAtBottomChanged: requestPaint()
     onGlowChanged: requestPaint()
     onHighlightChanged: requestPaint()
+    onShadowChanged: requestPaint()
     // a panel can animate its corner while it morphs
     onCornerChanged: requestPaint()
 
@@ -120,8 +125,15 @@ Canvas {
             ctx.lineTo(0, edge)
         }
         ctx.closePath()
+        if (shadow && !atBottom) {
+            ctx.shadowColor = "rgba(0, 0, 0, 0.45)"
+            ctx.shadowBlur = Math.round(14 * Theme.barScale)
+            ctx.shadowOffsetY = Math.round(4 * Theme.barScale)
+        }
         ctx.fillStyle = String(fillColor)
         ctx.fill()
+        // the glow and the outline below are not shadowed
+        ctx.shadowColor = "transparent"
         if (glow) {
             // clipped to the shape, so the glow follows the rounded bottom
             const gh = Math.min(h / 2, 16)
