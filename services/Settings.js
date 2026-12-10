@@ -87,6 +87,9 @@ const SETTINGS = [
     // the shadow under the notch, islands and filled bar, moved sideways and down
     { key: "shadowX", type: "number", def: 0, min: -10, max: 10, step: 1, unit: "px", group: "appearance", label: "Shadow offset X" },
     { key: "shadowY", type: "number", def: 4, min: -10, max: 10, step: 1, unit: "px", group: "appearance", label: "Shadow offset Y" },
+    // the bar and the panels that drop from it move together; the screen border stays put
+    { key: "barOffsetX", type: "number", def: 0, min: -40, max: 40, step: 1, unit: "px", group: "bar", label: "Bar offset X" },
+    { key: "barOffsetY", type: "number", def: 0, min: -10, max: 10, step: 1, unit: "px", group: "bar", label: "Bar offset Y" },
 
     // 12 or 24 hours on the clocks (the bar and the lock screen)
     { key: "clock24", type: "bool", def: false, group: "clock", label: "24-hour clock" },

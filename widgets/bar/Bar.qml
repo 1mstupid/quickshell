@@ -41,7 +41,8 @@ PanelWindow {
     // menu), which grow from wherever the clock is. Each module is placed left, center or
     // right (see BarLayout.js). In notch and bar the ends are the top corners; in the pill
     // style they sit beside the center, as one pill or as three islands close together.
-    readonly property real topGap: UserSettings.pill ? 8 : 0
+    // the bar's offset moves the floating parts; never above the screen's edge
+    readonly property real topGap: Math.max(0, (UserSettings.pill ? 8 : 0) + UserSettings.barOffsetY)
     // the top of something `h` tall that sits `off` in from the bar's edge, whichever edge that is
     function fromEdge(off, h) { return UserSettings.atBottom ? root.height - h - off : off }
 
@@ -318,6 +319,7 @@ PanelWindow {
             }
         }
         anchors.horizontalCenter: parent.horizontalCenter
+        anchors.horizontalCenterOffset: UserSettings.barOffsetX
         width: volumeOn ? volumeRow.implicitWidth + 4 * pad
              : lockOn ? lockRow.implicitWidth + 4 * pad
              : root.plan.pill
