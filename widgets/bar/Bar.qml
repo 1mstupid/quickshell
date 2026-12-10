@@ -41,8 +41,10 @@ PanelWindow {
     // menu), which grow from wherever the clock is. Each module is placed left, center or
     // right (see BarLayout.js). In notch and bar the ends are the top corners; in the pill
     // style they sit beside the center, as one pill or as three islands close together.
-    // the bar's offset moves the floating parts; never above the screen's edge
-    readonly property real topGap: Math.max(0, (UserSettings.pill ? 8 : 0) + UserSettings.barOffsetY)
+    // the bar's Y offset moves the pill and the filled strip, which can float; the notch is flush
+    // with the screen's top, so it cannot float without looking detached, and ignores the offset
+    readonly property real topGap: Math.max(0, (UserSettings.pill ? 8 : 0)
+        + (UserSettings.pill || UserSettings.filledBar ? UserSettings.barOffsetY : 0))
     // the top of something `h` tall that sits `off` in from the bar's edge, whichever edge that is
     function fromEdge(off, h) { return UserSettings.atBottom ? root.height - h - off : off }
 
@@ -222,7 +224,7 @@ PanelWindow {
         visible: UserSettings.cornerModules && !pill.islands
         width: parent.width
         height: Theme.effectiveBarHeight
-        y: root.fromEdge(Overview.open ? -height : 0, height)
+        y: root.fromEdge(Overview.open ? -height : 0, height) + (UserSettings.filledBar ? root.topGap : 0)
         Behavior on y { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
         // the filled strip of the bar style, which the center notch sits in too
