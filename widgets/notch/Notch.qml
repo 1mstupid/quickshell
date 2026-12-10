@@ -101,6 +101,26 @@ Canvas {
             ctx.closePath()
             ctx.fillStyle = String(fillColor)
             ctx.fill()
+            // the same glow and hairline as the notch's islands, clipped to the rounded shape
+            if (glow && w > 0) {
+                const gh = Math.min(h / 2, 16)
+                const rx = w / 2
+                ctx.save()
+                ctx.clip()
+                ctx.translate(w / 2, h)
+                ctx.scale(1, gh / rx)
+                const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx)
+                g.addColorStop(0, String(Qt.alpha(accentColor, 0.3)))
+                g.addColorStop(1, String(Qt.alpha(accentColor, 0)))
+                ctx.fillStyle = g
+                ctx.fillRect(-rx, -rx, 2 * rx, rx)
+                ctx.restore()
+            }
+            if (highlight) {
+                ctx.lineWidth = 1
+                ctx.strokeStyle = String(Qt.alpha(textColor, 0.14))
+                ctx.stroke()
+            }
             return
         }
         // the edge the shoulders flare from: the screen's, or the filled strip's lower one
