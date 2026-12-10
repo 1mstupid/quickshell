@@ -7,6 +7,8 @@ Item {
 
     property string state: "disconnected" // "wifi", "ethernet", "disconnected"
     property int strength: 0
+    // the script's lines, collected until it finishes
+    property var lines: []
 
     implicitWidth: state === "ethernet" ? 14 : 15
     implicitHeight: 12
@@ -14,24 +16,24 @@ Item {
     onStateChanged: wifiCanvas.requestPaint()
     onStrengthChanged: wifiCanvas.requestPaint()
 
+    // "ethernet" or "wifi" for each link that is up, then the active network's signal (0-100)
     Process {
         id: netProc
-        command: ["sh", "-c", "nmcli -t -f TYPE,STATE,SIGNAL dev wifi list --rescan no 2>/dev/null | grep ':activated:' || nmcli -t -f TYPE,STATE dev | grep ':connected'"]
+        command: ["sh", "-c", "nmcli -t -f TYPE,STATE dev 2>/dev/null | sed -n 's/^\\(ethernet\\|wifi\\):connected.*/\\1/p'; nmcli -t -f IN-USE,SIGNAL dev wifi list --rescan no 2>/dev/null | sed -n 's/^\\*://p'"]
         stdout: SplitParser {
-            onRead: data => {
-                const line = data.trim()
-                if (line.startsWith("802-3-ethernet") || line.startsWith("ethernet")) {
-                    root.state = "ethernet"
-                    root.strength = 100
-                } else if (line.includes(":activated:") || line.startsWith("802-11-wireless")) {
-                    root.state = "wifi"
-                    const parts = line.split(":")
-                    root.strength = parts.length >= 3 ? (parseInt(parts[2]) || 0) : 75
-                } else {
-                    root.state = "disconnected"
-                    root.strength = 0
-                }
+            onRead: data => root.lines.push(data.trim())
+        }
+        onRunningChanged: {
+            if (running) {
+                root.lines = []
+                return
             }
+            // wired wins over Wi-Fi when both are up, since that is the link traffic usually takes
+            const wired = root.lines.includes("ethernet")
+            const wifi = root.lines.includes("wifi")
+            const signal = root.lines.find(l => /^\d+$/.test(l))
+            root.state = wired ? "ethernet" : wifi ? "wifi" : "disconnected"
+            root.strength = wifi && signal !== undefined ? parseInt(signal) : 0
         }
     }
 
@@ -40,10 +42,7 @@ Item {
         running: root.visible
         repeat: true
         triggeredOnStart: true
-        onTriggered: {
-            root.state = "disconnected"
-            netProc.running = true
-        }
+        onTriggered: netProc.running = true
     }
 
     // Wi-Fi fan: bottom dot + 3 rounded-cap arcs (matches right icon in reference)
