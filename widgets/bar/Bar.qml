@@ -273,7 +273,9 @@ PanelWindow {
         readonly property int pad: Math.round(10 * Theme.barScale)
         readonly property int innerGap: Math.round(6 * Theme.barScale)
         // between the islands; the user's setting, where innerGap is the fixed spacing inside them
-        readonly property int islandGap: Math.round(UserSettings.islandGap * Theme.barScale)
+        // the notch's islands keep at least 20 px apart; the pill's follow the setting as it is
+        readonly property int islandGap: Math.round((UserSettings.pill ? UserSettings.islandGap
+            : Math.max(20, UserSettings.islandGap)) * Theme.barScale)
         // the narrowest the center notch gets without the clock: with no module to show it is
         // still what the strip is hovered and the panels grow from
         readonly property int minW: Math.round(120 * Theme.barScale)
