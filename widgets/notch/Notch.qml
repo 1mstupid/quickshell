@@ -48,7 +48,8 @@ Canvas {
     property bool settled: true
     Timer {
         id: settle
-        interval: 160
+        // about two frames: the shadow follows the size as soon as it stops changing
+        interval: 40
         onTriggered: {
             notch.settled = true
             notch.requestPaint()
@@ -161,27 +162,36 @@ Canvas {
             ctx.clip()
             ctx.beginPath()
             if (island) {
-                // a bowl, higher at the two bottom corners than in the middle: the top edge
-                // runs from the corners down to a dip at 70% of the height, so the fade stays soft
+                // a sharp-sided dip, like a flat floor with angled ends: the rim is low, and the
+                // blur below softens its edge
+                const H = Math.min(h / 2, 14)
+                const k = H * 0.8
                 ctx.moveTo(-s, h)
-                ctx.lineTo(-s, h - gh)
-                ctx.lineTo(0, h - gh)
-                ctx.quadraticCurveTo(w / 2, h - 0.4 * gh, w, h - gh)
-                ctx.lineTo(w + s, h - gh)
+                ctx.lineTo(-s, h - H)
+                ctx.lineTo(0, h - H)
+                ctx.lineTo(k, h - 0.4 * H)
+                ctx.lineTo(w - k, h - 0.4 * H)
+                ctx.lineTo(w, h - H)
+                ctx.lineTo(w + s, h - H)
                 ctx.lineTo(w + s, h)
                 ctx.closePath()
-                const g = ctx.createLinearGradient(0, h, 0, h - gh)
-                g.addColorStop(0, String(Qt.alpha(Theme.accent, 0.5)))
+                const g = ctx.createLinearGradient(0, h, 0, h - H)
+                g.addColorStop(0, String(Qt.alpha(Theme.accent, 0.3)))
                 g.addColorStop(1, String(Qt.alpha(Theme.accent, 0)))
                 ctx.fillStyle = g
+                // the blur, inside the clip, so it only softens the glow's edge
+                ctx.shadowColor = String(Qt.alpha(Theme.accent, 0.3))
+                ctx.shadowBlur = Math.round(8 * Theme.barScale)
+                ctx.fill()
+                ctx.shadowColor = "transparent"
             } else {
                 ctx.rect(-s, h - gh, w + 2 * s, gh)
                 const g = ctx.createLinearGradient(0, h, 0, h - gh)
-                g.addColorStop(0, String(Qt.alpha(Theme.accent, 0.35)))
+                g.addColorStop(0, String(Qt.alpha(Theme.accent, 0.25)))
                 g.addColorStop(1, String(Qt.alpha(Theme.accent, 0)))
                 ctx.fillStyle = g
+                ctx.fill()
             }
-            ctx.fill()
             ctx.restore()
         }
         if (highlight) {
