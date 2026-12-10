@@ -258,6 +258,8 @@ PanelWindow {
     }
 
     Notch {
+        glow: true
+        highlight: true
         id: outline
         opacity: root.fadeOut * (root.taken ? root.t : 1)
         bodyWidth: card.width

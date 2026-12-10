@@ -386,6 +386,8 @@ Item {
     // the card: starts exactly over the bar pill, then widens into the band
     // the outline is a notch, drawn behind the card and sized to it
     Notch {
+        glow: true
+        highlight: true
         id: outline
         bodyWidth: card.width
         bodyHeight: card.height

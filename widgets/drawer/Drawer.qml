@@ -122,6 +122,8 @@ Item {
     }
 
     Notch {
+        glow: true
+        highlight: true
         bodyWidth: card.width
         bodyHeight: card.height
         x: card.x - bodyX

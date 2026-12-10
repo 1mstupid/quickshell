@@ -340,8 +340,6 @@ PanelWindow {
         // it fades while a panel holds the center; the islands do not, as they are in this pill
         Notch {
             x: -bodyX
-            glow: pill.islands
-            highlight: pill.islands
             bodyWidth: pill.width
             bodyHeight: pill.height
             opacity: pill.panelOwns ? 0 : 1
@@ -524,8 +522,6 @@ PanelWindow {
             x: -bodyX
             bodyWidth: end.width
             bodyHeight: end.height
-            glow: pill.islands
-            highlight: pill.islands
             // an island has the inverse corner on both sides where it meets the top
             leftShoulder: end.atRight || pill.islands
             rightShoulder: !end.atRight || pill.islands

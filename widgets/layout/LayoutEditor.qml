@@ -592,6 +592,8 @@ PanelWindow {
             y: PillState.cardY(height, root.height)
 
             Notch {
+                glow: true
+                highlight: true
                 x: -bodyX
                 bodyWidth: picker.width
                 bodyHeight: picker.height
