@@ -40,13 +40,24 @@ Canvas {
 
     // a soft shadow falls below the body, so the canvas has room for it under the body
     property bool shadow: false
+    // the shadow is drawn once the size has stopped changing: a blurred shadow is slow to repaint
+    // on every frame of a morph, so the shape is drawn without it while it moves
+    property bool settled: true
+    Timer {
+        id: settle
+        interval: 160
+        onTriggered: {
+            root.settled = true
+            root.requestPaint()
+        }
+    }
     readonly property int shadowRoom: shadow && !atBottom ? Math.round(18 * Theme.barScale) : 0
 
     width: bodyWidth + bodyX + (rightShoulder && !asPill ? shoulder : 0)
     height: bodyHeight + shadowRoom
 
-    onWidthChanged: requestPaint()
-    onHeightChanged: requestPaint()
+    onWidthChanged: { settled = false; settle.restart(); requestPaint() }
+    onHeightChanged: { settled = false; settle.restart(); requestPaint() }
     onFillColorChanged: requestPaint()
     onAsPillChanged: requestPaint()
     onAsBarChanged: requestPaint()
@@ -125,7 +136,7 @@ Canvas {
             ctx.lineTo(0, edge)
         }
         ctx.closePath()
-        if (shadow && !atBottom) {
+        if (shadow && !atBottom && settled) {
             ctx.shadowColor = "rgba(0, 0, 0, 0.45)"
             ctx.shadowBlur = Math.round(14 * Theme.barScale)
             ctx.shadowOffsetY = Math.round(4 * Theme.barScale)
