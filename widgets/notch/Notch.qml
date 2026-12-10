@@ -27,6 +27,9 @@ Canvas {
     // islands: an accent glow inside the rounded bottom, and a hairline outline in the text colour
     property bool glow: false
     property bool highlight: false
+    // an island under the screen's top edge: the glow is radial from the bottom middle, and the
+    // hairline fades in from the edge, where the screen border line takes over
+    property bool island: false
 
     // false where there is no filled strip behind the notch, as on the lock screen
     property bool inBar: true
@@ -47,8 +50,8 @@ Canvas {
         id: settle
         interval: 160
         onTriggered: {
-            root.settled = true
-            root.requestPaint()
+            notch.settled = true
+            notch.requestPaint()
         }
     }
     readonly property int shadowRoom: shadow && !atBottom ? Math.round(18 * Theme.barScale) : 0
@@ -145,21 +148,41 @@ Canvas {
         ctx.fill()
         // the glow and the outline below are not shadowed
         ctx.shadowColor = "transparent"
-        if (glow) {
+        if (glow && w > 0) {
             // clipped to the shape, so the glow follows the rounded bottom
             const gh = Math.min(h / 2, 16)
             ctx.save()
             ctx.clip()
-            const g = ctx.createLinearGradient(0, h, 0, h - gh)
-            g.addColorStop(0, String(Qt.alpha(Theme.accent, 0.25)))
-            g.addColorStop(1, String(Qt.alpha(Theme.accent, 0)))
-            ctx.fillStyle = g
-            ctx.fillRect(-s, h - gh, w + 2 * s, gh)
+            if (island) {
+                // a radial glow in an ellipse squashed to gh tall: brightest at the middle of the
+                // bottom edge and fading toward the sides, so it reads as a concave bowl
+                const rx = w / 2 + s
+                ctx.translate(w / 2, h)
+                ctx.scale(1, gh / rx)
+                const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx)
+                g.addColorStop(0, String(Qt.alpha(Theme.accent, 0.4)))
+                g.addColorStop(1, String(Qt.alpha(Theme.accent, 0)))
+                ctx.fillStyle = g
+                ctx.fillRect(-rx, -rx, 2 * rx, rx)
+            } else {
+                const g = ctx.createLinearGradient(0, h, 0, h - gh)
+                g.addColorStop(0, String(Qt.alpha(Theme.accent, 0.25)))
+                g.addColorStop(1, String(Qt.alpha(Theme.accent, 0)))
+                ctx.fillStyle = g
+                ctx.fillRect(-s, h - gh, w + 2 * s, gh)
+            }
             ctx.restore()
         }
         if (highlight) {
             ctx.lineWidth = 1
-            ctx.strokeStyle = String(Qt.alpha(Theme.fg, 0.14))
+            if (island) {
+                const fade = ctx.createLinearGradient(0, 0, 0, Math.min(h, 12))
+                fade.addColorStop(0, String(Qt.alpha(Theme.fg, 0)))
+                fade.addColorStop(1, String(Qt.alpha(Theme.fg, 0.14)))
+                ctx.strokeStyle = fade
+            } else {
+                ctx.strokeStyle = String(Qt.alpha(Theme.fg, 0.14))
+            }
             ctx.stroke()
         }
     }

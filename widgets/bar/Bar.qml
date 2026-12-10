@@ -343,6 +343,7 @@ PanelWindow {
             shadow: pill.islands && !UserSettings.pill
             glow: pill.islands && UserSettings.islandGlow
             highlight: pill.islands && UserSettings.islandGlow
+            island: pill.islands
             bodyWidth: pill.width
             bodyHeight: pill.height
             opacity: pill.panelOwns ? 0 : 1
@@ -528,6 +529,7 @@ PanelWindow {
             shadow: pill.islands && !UserSettings.pill
             glow: pill.islands && UserSettings.islandGlow
             highlight: pill.islands && UserSettings.islandGlow
+            island: pill.islands
             // an island has the inverse corner on both sides where it meets the top
             leftShoulder: end.atRight || pill.islands
             rightShoulder: !end.atRight || pill.islands
