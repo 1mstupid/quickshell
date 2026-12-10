@@ -419,13 +419,15 @@ Item {
             }
             Tile {
                 width: root.tileWidth
-                visible: UserSettings.bluetooth && Net.btPresent
-                expandable: true
+                // shown even without an adapter, so its absence is visible; it is dimmed and inert then
+                visible: UserSettings.bluetooth
+                opacity: Net.btPresent ? 1 : 0.4
+                expandable: Net.btPresent
                 glyph: "󰂯"
                 title: "Bluetooth"
-                subtitle: Net.btOn ? "On" : "Off"
+                subtitle: !Net.btPresent ? "No adapter" : Net.btOn ? "On" : "Off"
                 active: Net.btOn
-                onClicked: Net.toggleBluetooth()
+                onClicked: if (Net.btPresent) Net.toggleBluetooth()
                 onExpand: root.view = "bluetooth"
             }
             // which profile to switch is a choice, so a tap opens the list
