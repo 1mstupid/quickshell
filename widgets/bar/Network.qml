@@ -14,24 +14,29 @@ Item {
     onStateChanged: wifiCanvas.requestPaint()
     onStrengthChanged: wifiCanvas.requestPaint()
 
+    // every line of one read: "wifi:connected" per device, then "yes:72" for the active
+    // Wi-Fi network's signal. The state is set once the read is in, so a poll does not blink it.
+    property var lines: []
+
+    function apply() {
+        const wired = lines.some(l => l.startsWith("ethernet:connected"))
+        const wifi = lines.some(l => l.startsWith("wifi:connected"))
+        const sig = lines.find(l => l.startsWith("yes:"))
+        strength = wifi ? (parseInt(sig ? sig.slice(4) : "0") || 0) : 0
+        state = wired ? "ethernet" : wifi ? "wifi" : "disconnected"
+    }
+
     Process {
         id: netProc
-        command: ["sh", "-c", "nmcli -t -f TYPE,STATE,SIGNAL dev wifi list --rescan no 2>/dev/null | grep ':activated:' || nmcli -t -f TYPE,STATE dev | grep ':connected'"]
+        command: ["sh", "-c", "nmcli -t -f TYPE,STATE dev 2>/dev/null; nmcli -t -f ACTIVE,SIGNAL dev wifi list --rescan no 2>/dev/null | grep '^yes:'"]
         stdout: SplitParser {
-            onRead: data => {
-                const line = data.trim()
-                if (line.startsWith("802-3-ethernet") || line.startsWith("ethernet")) {
-                    root.state = "ethernet"
-                    root.strength = 100
-                } else if (line.includes(":activated:") || line.startsWith("802-11-wireless")) {
-                    root.state = "wifi"
-                    const parts = line.split(":")
-                    root.strength = parts.length >= 3 ? (parseInt(parts[2]) || 0) : 75
-                } else {
-                    root.state = "disconnected"
-                    root.strength = 0
-                }
-            }
+            onRead: line => root.lines.push(line.trim())
+        }
+        onRunningChanged: {
+            if (running)
+                root.lines = []
+            else
+                root.apply()
         }
     }
 
@@ -40,10 +45,7 @@ Item {
         running: root.visible
         repeat: true
         triggeredOnStart: true
-        onTriggered: {
-            root.state = "disconnected"
-            netProc.running = true
-        }
+        onTriggered: netProc.running = true
     }
 
     // Wi-Fi fan: bottom dot + 3 rounded-cap arcs (matches right icon in reference)
