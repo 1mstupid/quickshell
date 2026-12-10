@@ -115,30 +115,35 @@ Canvas {
         const r = Math.min(corner, w / 2, drop / 2)
         // in the strip, the shoulders grow in as the body comes out of it
         const s = asBar ? Math.min(shoulder, drop - r) : shoulder
-        ctx.moveTo(0, top)
-        ctx.lineTo(w, top)
-        if (rightShoulder) {
-            ctx.lineTo(w, edge)
-            ctx.lineTo(w + s, edge)
-            ctx.quadraticCurveTo(w, edge, w, edge + s)
+        // a fill uses up the path, so the outline is traced again for the glow clip and the stroke
+        const trace = () => {
+            ctx.beginPath()
+            ctx.moveTo(0, top)
+            ctx.lineTo(w, top)
+            if (rightShoulder) {
+                ctx.lineTo(w, edge)
+                ctx.lineTo(w + s, edge)
+                ctx.quadraticCurveTo(w, edge, w, edge + s)
+            }
+            ctx.lineTo(w, h - r)
+            if (bottomRightSquare)
+                ctx.lineTo(w, h)
+            else
+                ctx.quadraticCurveTo(w, h, w - r, h)
+            if (bottomLeftSquare) {
+                ctx.lineTo(0, h)
+            } else {
+                ctx.lineTo(r, h)
+                ctx.quadraticCurveTo(0, h, 0, h - r)
+            }
+            if (leftShoulder) {
+                ctx.lineTo(0, edge + s)
+                ctx.quadraticCurveTo(0, edge, -s, edge)
+                ctx.lineTo(0, edge)
+            }
+            ctx.closePath()
         }
-        ctx.lineTo(w, h - r)
-        if (bottomRightSquare)
-            ctx.lineTo(w, h)
-        else
-            ctx.quadraticCurveTo(w, h, w - r, h)
-        if (bottomLeftSquare) {
-            ctx.lineTo(0, h)
-        } else {
-            ctx.lineTo(r, h)
-            ctx.quadraticCurveTo(0, h, 0, h - r)
-        }
-        if (leftShoulder) {
-            ctx.lineTo(0, edge + s)
-            ctx.quadraticCurveTo(0, edge, -s, edge)
-            ctx.lineTo(0, edge)
-        }
-        ctx.closePath()
+        trace()
         if (shadow && !atBottom && settled) {
             ctx.shadowColor = "rgba(0, 0, 0, 0.45)"
             ctx.shadowBlur = Math.round(14 * Theme.barScale)
@@ -150,30 +155,37 @@ Canvas {
         ctx.shadowColor = "transparent"
         if (glow && w > 0) {
             // clipped to the shape, so the glow follows the rounded bottom
-            const gh = Math.min(h / 2, 16)
+            const gh = Math.min(h / 2, island ? 20 : 16)
             ctx.save()
+            trace()
             ctx.clip()
+            ctx.beginPath()
             if (island) {
-                // a radial glow in an ellipse squashed to gh tall: brightest at the middle of the
-                // bottom edge and fading toward the sides, so it reads as a concave bowl
-                const rx = w / 2 + s
-                ctx.translate(w / 2, h)
-                ctx.scale(1, gh / rx)
-                const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx)
-                g.addColorStop(0, String(Qt.alpha(Theme.accent, 0.4)))
-                g.addColorStop(1, String(Qt.alpha(Theme.accent, 0)))
-                ctx.fillStyle = g
-                ctx.fillRect(-rx, -rx, 2 * rx, rx)
-            } else {
+                // a bowl, higher at the two bottom corners than in the middle: the top edge
+                // runs from the corners down to a dip at 70% of the height, so the fade stays soft
+                ctx.moveTo(-s, h)
+                ctx.lineTo(-s, h - gh)
+                ctx.lineTo(0, h - gh)
+                ctx.quadraticCurveTo(w / 2, h - 0.4 * gh, w, h - gh)
+                ctx.lineTo(w + s, h - gh)
+                ctx.lineTo(w + s, h)
+                ctx.closePath()
                 const g = ctx.createLinearGradient(0, h, 0, h - gh)
-                g.addColorStop(0, String(Qt.alpha(Theme.accent, 0.25)))
+                g.addColorStop(0, String(Qt.alpha(Theme.accent, 0.5)))
                 g.addColorStop(1, String(Qt.alpha(Theme.accent, 0)))
                 ctx.fillStyle = g
-                ctx.fillRect(-s, h - gh, w + 2 * s, gh)
+            } else {
+                ctx.rect(-s, h - gh, w + 2 * s, gh)
+                const g = ctx.createLinearGradient(0, h, 0, h - gh)
+                g.addColorStop(0, String(Qt.alpha(Theme.accent, 0.35)))
+                g.addColorStop(1, String(Qt.alpha(Theme.accent, 0)))
+                ctx.fillStyle = g
             }
+            ctx.fill()
             ctx.restore()
         }
         if (highlight) {
+            trace()
             ctx.lineWidth = 1
             if (island) {
                 const fade = ctx.createLinearGradient(0, 0, 0, Math.min(h, 12))
