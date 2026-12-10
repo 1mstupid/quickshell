@@ -61,7 +61,8 @@ Canvas {
         shadowColor: "#000000"
         shadowOpacity: 0.45
         shadowBlur: 0.6
-        shadowVerticalOffset: Math.round(4 * Theme.barScale)
+        shadowHorizontalOffset: UserSettings.shadowX
+        shadowVerticalOffset: UserSettings.shadowY
     }
 
     onWidthChanged: requestPaint()

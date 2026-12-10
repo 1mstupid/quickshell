@@ -97,6 +97,8 @@ Singleton {
     // the focus strip as translucent glass, rather than solid
     property bool liquidGlass: Schema.defaultOf("liquidGlass")
     property bool islandGlow: Schema.defaultOf("islandGlow")
+    property real shadowX: Schema.defaultOf("shadowX")
+    property real shadowY: Schema.defaultOf("shadowY")
 
     // takes the [settings] table; a key that is missing or of the wrong type keeps its default
     function parse(table) {

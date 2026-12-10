@@ -84,6 +84,9 @@ const SETTINGS = [
     { key: "liquidGlass", type: "bool", def: false, group: "appearance", label: "Liquid glass" },
     // the accent glow and hairline on the island outlines (the notch style with islands)
     { key: "islandGlow", type: "bool", def: true, group: "appearance", label: "Island glow" },
+    // the shadow under the notch, islands and filled bar, moved sideways and down
+    { key: "shadowX", type: "number", def: 0, min: -10, max: 10, step: 1, unit: "px", group: "appearance", label: "Shadow offset X" },
+    { key: "shadowY", type: "number", def: 4, min: -10, max: 10, step: 1, unit: "px", group: "appearance", label: "Shadow offset Y" },
 
     // 12 or 24 hours on the clocks (the bar and the lock screen)
     { key: "clock24", type: "bool", def: false, group: "clock", label: "24-hour clock" },

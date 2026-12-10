@@ -225,10 +225,12 @@ PanelWindow {
         Behavior on y { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
         // the filled strip of the bar style, which the center notch sits in too
-        Rectangle {
+        BarStrip {
             visible: UserSettings.filledBar
-            anchors.fill: parent
-            color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 1)
+            width: parent.width
+            stripHeight: parent.height
+            glow: UserSettings.islandGlow
+            highlight: UserSettings.islandGlow
         }
 
         // a click on a corner clock opens or closes the control drawer (origin screen only)
