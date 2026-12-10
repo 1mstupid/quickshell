@@ -90,6 +90,8 @@ const SETTINGS = [
     // the bar and the panels that drop from it move together; the screen border stays put
     { key: "barOffsetX", type: "number", def: 0, min: -40, max: 40, step: 1, unit: "px", group: "bar", label: "Bar offset X" },
     { key: "barOffsetY", type: "number", def: 0, min: -10, max: 10, step: 1, unit: "px", group: "bar", label: "Bar offset Y" },
+    // the size of the bar's text, icons and modules; 0.95 is the default look
+    { key: "barScale", type: "number", def: 0.95, min: 0.6, max: 1.4, step: 0.05, group: "bar", label: "Bar scale" },
 
     // 12 or 24 hours on the clocks (the bar and the lock screen)
     { key: "clock24", type: "bool", def: false, group: "clock", label: "24-hour clock" },

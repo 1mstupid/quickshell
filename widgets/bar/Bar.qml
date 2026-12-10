@@ -222,7 +222,10 @@ PanelWindow {
     Item {
         id: corners
         visible: UserSettings.cornerModules && !pill.islands
-        width: parent.width
+        // the filled bar's edges come in by the positive X offset, so it reads as compressed
+        readonly property real inset: UserSettings.filledBar ? Math.max(0, UserSettings.barOffsetX) : 0
+        x: inset
+        width: parent.width - 2 * inset
         height: Theme.effectiveBarHeight
         y: root.fromEdge(Overview.open ? -height : 0, height) + (UserSettings.filledBar ? root.topGap : 0)
         Behavior on y { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
@@ -232,6 +235,7 @@ PanelWindow {
             visible: UserSettings.filledBar
             width: parent.width
             stripHeight: parent.height
+            roundTop: corners.inset > 0
             glow: UserSettings.islandGlow
             highlight: UserSettings.islandGlow
         }
@@ -321,7 +325,8 @@ PanelWindow {
             }
         }
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.horizontalCenterOffset: UserSettings.barOffsetX
+        // the filled bar's X offset compresses its edges instead, so the centre stays put there
+        anchors.horizontalCenterOffset: UserSettings.filledBar ? 0 : UserSettings.barOffsetX
         width: volumeOn ? volumeRow.implicitWidth + 4 * pad
              : lockOn ? lockRow.implicitWidth + 4 * pad
              : root.plan.pill

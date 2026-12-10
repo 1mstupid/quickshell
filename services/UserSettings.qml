@@ -101,6 +101,7 @@ Singleton {
     property real shadowY: Schema.defaultOf("shadowY")
     property real barOffsetX: Schema.defaultOf("barOffsetX")
     property real barOffsetY: Schema.defaultOf("barOffsetY")
+    property real barScale: Schema.defaultOf("barScale")
 
     // takes the [settings] table; a key that is missing or of the wrong type keeps its default
     function parse(table) {

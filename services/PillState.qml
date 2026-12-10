@@ -35,7 +35,7 @@ QtObject {
     function cardX(name, w, screenW) {
         const place = placeOf(name)
         return place === "left" ? clockEdge : place === "right" ? screenW - clockEdge - w
-            : (screenW - w) / 2 + UserSettings.barOffsetX
+            : (screenW - w) / 2 + (UserSettings.filledBar ? 0 : UserSettings.barOffsetX)
     }
     // which of the places the open panel holds: its content gives way to the panel
     readonly property bool cornerOwned: atCorner(owner)

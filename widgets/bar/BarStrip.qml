@@ -14,6 +14,8 @@ Canvas {
     property color fillColor: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 1)
     property bool glow: false
     property bool highlight: false
+    // inset from the screen's sides, all four corners round; flush against them the top stays square
+    property bool roundTop: false
     // bound here, so a colorscheme change repaints the glow and the hairline
     readonly property color accentColor: Theme.accent
     readonly property color textColor: Theme.fg
@@ -27,6 +29,7 @@ Canvas {
     onAccentColorChanged: requestPaint()
     onTextColorChanged: requestPaint()
     onStripHeightChanged: requestPaint()
+    onRoundTopChanged: requestPaint()
 
     layer.enabled: true
     layer.effect: MultiEffect {
@@ -46,8 +49,15 @@ Canvas {
         const r = Math.min(UserSettings.cornerRadius, h, w / 2)
         const trace = () => {
             ctx.beginPath()
-            ctx.moveTo(0, 0)
-            ctx.lineTo(w, 0)
+            if (roundTop) {
+                ctx.moveTo(0, r)
+                ctx.quadraticCurveTo(0, 0, r, 0)
+                ctx.lineTo(w - r, 0)
+                ctx.quadraticCurveTo(w, 0, w, r)
+            } else {
+                ctx.moveTo(0, 0)
+                ctx.lineTo(w, 0)
+            }
             ctx.lineTo(w, h - r)
             ctx.quadraticCurveTo(w, h, w - r, h)
             ctx.lineTo(r, h)
