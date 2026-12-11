@@ -33,7 +33,7 @@ Rectangle {
             text: btn.glyph
             color: btn.main ? Theme.bg : Theme.fg
             font.family: Theme.fontFamily
-            font.pixelSize: 12
+            font.pixelSize: Theme.iconSm
         }
         Text {
             anchors.verticalCenter: parent.verticalCenter

@@ -1007,7 +1007,7 @@ Item {
                                 text: tabButton.modelData.glyph
                                 color: tabButton.on ? Theme.fg : Qt.alpha(Theme.fg, 0.55)
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 12
+                                font.pixelSize: Theme.iconSm
                             }
                             Text {
                                 id: tabName

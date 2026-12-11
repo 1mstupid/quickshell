@@ -154,7 +154,7 @@ PanelWindow {
                             text: "󰂚"
                             color: card.critical ? Theme.red : Theme.accent
                             font.family: Theme.fontFamily
-                            font.pixelSize: 16
+                            font.pixelSize: Theme.iconLg
                         }
 
                         Column {

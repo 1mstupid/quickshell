@@ -437,7 +437,7 @@ Item {
             text: "󰍉"
             color: Qt.alpha(Theme.fg, 0.5)
             font.family: Theme.fontFamily
-            font.pixelSize: 16
+            font.pixelSize: Theme.iconLg
         }
         Text {
             id: typed
@@ -479,7 +479,7 @@ Item {
                 text: "󰒝"
                 color: shuffleMa.containsMouse ? Theme.accent : Qt.alpha(Theme.fg, 0.6)
                 font.family: Theme.fontFamily
-                font.pixelSize: 16
+                font.pixelSize: Theme.iconLg
                 Behavior on color { ColorAnimation { duration: 120 } }
 
                 MouseArea {

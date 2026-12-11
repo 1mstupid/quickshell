@@ -470,9 +470,9 @@ PanelWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 // nf-md-volume_high / nf-md-volume_off
                 text: Volume.muted ? "󰝟" : "󰕾"
-                color: Volume.muted ? Qt.alpha(Theme.fg, 0.5) : Theme.accent
+                color: Volume.muted ? Qt.alpha(Theme.fg, Theme.iconOff) : Theme.accent
                 font.family: Theme.fontFamily
-                font.pixelSize: Theme.iconSize
+                font.pixelSize: Theme.iconMd
             }
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter

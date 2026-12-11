@@ -178,7 +178,7 @@ Item {
                 color: btRow.isNew ? Qt.alpha(Theme.fg, 0.7)
                      : btRow.connected ? Theme.accent : Theme.fg
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: Theme.iconSm
                 font.bold: btRow.connected
                 elide: Text.ElideRight
             }

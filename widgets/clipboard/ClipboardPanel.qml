@@ -217,7 +217,7 @@ Item {
                     text: "󰅍"
                     color: Theme.primary
                     font.family: Theme.fontFamily
-                    font.pixelSize: 15
+                    font.pixelSize: Theme.iconLg
                 }
 
                 TextInput {

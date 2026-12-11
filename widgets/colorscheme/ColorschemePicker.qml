@@ -436,7 +436,7 @@ Item {
             text: "󰍉"
             color: Qt.alpha(Theme.fg, 0.5)
             font.family: Theme.fontFamily
-            font.pixelSize: 16
+            font.pixelSize: Theme.iconLg
         }
         Text {
             id: typed

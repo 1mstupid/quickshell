@@ -27,7 +27,7 @@ Rectangle {
         text: btn.glyph
         color: btn.main || btn.danger ? Theme.bg : Theme.fg
         font.family: Theme.fontFamily
-        font.pixelSize: 15
+        font.pixelSize: Theme.iconLg
     }
     MouseArea {
         id: mouse

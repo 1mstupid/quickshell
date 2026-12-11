@@ -354,7 +354,7 @@ Item {
                 // dark on the fill, light on the bare track
                 color: fill.width > 28 ? Theme.bg : Qt.alpha(Theme.fg, row.dim ? 0.5 : 0.8)
                 font.family: Theme.fontFamily
-                font.pixelSize: 15
+                font.pixelSize: Theme.iconLg
             }
         }
 

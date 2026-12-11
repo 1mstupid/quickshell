@@ -483,7 +483,7 @@ Item {
                     text: "󰍉"
                     color: Qt.alpha(Theme.fg, 0.45)
                     font.family: Theme.fontFamily
-                    font.pixelSize: 15
+                    font.pixelSize: Theme.iconLg
                 }
 
                 TextInput {
