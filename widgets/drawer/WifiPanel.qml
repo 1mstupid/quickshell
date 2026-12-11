@@ -242,7 +242,7 @@ Item {
                     text: (devRow.modelData.type === "wifi" ? "󰖩  " : "󰈀  ") + devRow.modelData.dev
                     color: Theme.fg
                     font.family: Theme.fontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.iconSm
                 }
 
                 Text {

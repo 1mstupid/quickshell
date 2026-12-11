@@ -219,7 +219,7 @@ Item {
                 text: "󰐕"
                 color: Qt.alpha(Theme.fg, 0.5)
                 font.family: Theme.fontFamily
-                font.pixelSize: 14
+                font.pixelSize: Theme.iconMd
             }
             TextInput {
                 id: input

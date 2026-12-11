@@ -110,7 +110,7 @@ Item {
                 text: "󰦝  " + vpnRow.modelData.name
                 color: vpnRow.modelData.active ? Theme.green : Theme.fg
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: Theme.iconSm
             }
 
             Text {

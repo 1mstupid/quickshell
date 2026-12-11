@@ -193,7 +193,7 @@ PanelWindow {
                             text: page.modelData.glyph
                             color: page.on ? Theme.bg : Theme.fg
                             font.family: Theme.fontFamily
-                            font.pixelSize: 14
+                            font.pixelSize: Theme.iconMd
                         }
                     }
                     Text {

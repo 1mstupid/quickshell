@@ -213,7 +213,7 @@ Item {
             text: "󰌾"
             color: root.lock.failed ? Theme.alert : Qt.alpha(Theme.fg, 0.6)
             font.family: Theme.fontFamily
-            font.pixelSize: 14
+            font.pixelSize: Theme.iconMd
             Behavior on color { ColorAnimation { duration: 120 } }
 
             SequentialAnimation on opacity {

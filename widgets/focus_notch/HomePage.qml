@@ -385,7 +385,7 @@ Item {
                     text: sourceRow.playing ? "󰕾" : "󰏤"
                     color: sourceRow.playing ? Theme.accent : Qt.alpha(Theme.fg, 0.4)
                     font.family: Theme.fontFamily
-                    font.pixelSize: 14
+                    font.pixelSize: Theme.iconMd
                 }
 
                 MouseArea {
@@ -512,7 +512,7 @@ Item {
                 text: "󰕾"
                 color: Qt.alpha(Theme.fg, 0.6)
                 font.family: Theme.fontFamily
-                font.pixelSize: 14
+                font.pixelSize: Theme.iconMd
             }
             Rectangle {
                 id: volTrack
@@ -618,7 +618,7 @@ Item {
                     text: "󰐕"
                     color: Theme.fg
                     font.family: Theme.fontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.iconSm
                 }
                 MouseArea {
                     id: plusMouse
@@ -725,7 +725,7 @@ Item {
                         text: "󰃭"
                         color: Theme.accent
                         font.family: Theme.fontFamily
-                        font.pixelSize: 14
+                        font.pixelSize: Theme.iconMd
                     }
                 }
                 Column {

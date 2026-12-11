@@ -62,6 +62,13 @@ Singleton {
     readonly property real barScale: 0.95
     readonly property int fontSize: Math.round(13 * barScale)
     readonly property int iconSize: Math.round(15 * barScale)
+    // the three sizes a glyph icon takes anywhere in the shell: small in rows and headers,
+    // medium in the bar, large on buttons and tiles. Big figures and art set their own.
+    readonly property int iconSm: 12
+    readonly property int iconMd: 14
+    readonly property int iconLg: 16
+    // a glyph that is off: the bar's modules and the volume readout when muted
+    readonly property real iconOff: 0.4
     readonly property int moduleHeight: Math.round(26 * barScale)
     // between the modules at the bar's right, and between the tray's icons
     readonly property int moduleGap: Math.round(10 * barScale)

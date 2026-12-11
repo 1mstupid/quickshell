@@ -589,7 +589,7 @@ FocusScope {
             text: "󰅁"
             color: Qt.alpha(Theme.fg, 0.6)
             font.family: Theme.fontFamily
-            font.pixelSize: 16
+            font.pixelSize: Theme.iconLg
             MouseArea {
                 anchors.fill: parent
                 anchors.margins: -6
@@ -606,7 +606,7 @@ FocusScope {
             text: "󰅂"
             color: Qt.alpha(Theme.fg, 0.6)
             font.family: Theme.fontFamily
-            font.pixelSize: 16
+            font.pixelSize: Theme.iconLg
             MouseArea {
                 anchors.fill: parent
                 anchors.margins: -6

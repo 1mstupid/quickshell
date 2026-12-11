@@ -48,7 +48,7 @@ Rectangle {
                     text: root.glyph
                     color: Qt.alpha(Theme.fg, 0.6)
                     font.family: Theme.fontFamily
-                    font.pixelSize: 13
+                    font.pixelSize: Theme.iconMd
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
