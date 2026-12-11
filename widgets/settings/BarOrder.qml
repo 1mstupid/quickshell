@@ -14,7 +14,7 @@ Item {
         { name: "workspaces", label: "Spaces" }, { name: "wave", label: "Media" },
         { name: "recording", label: "Rec" }, { name: "pomo", label: "Timer" },
         { name: "tray", label: "Tray" }, { name: "network", label: "Network" },
-        { name: "bluetooth", label: "Bluetooth" },
+        { name: "bluetooth", label: "Bluetooth" }, { name: "stats", label: "Stats" },
         { name: "battery", label: "Battery" }, { name: "clock", label: "Clock" }
     ]
     readonly property var sideNames: ["left", "center", "right"]
@@ -29,7 +29,7 @@ Item {
         workspaces: UserSettings.workspaces, wave: UserSettings.wave,
         recording: UserSettings.recording, pomo: UserSettings.pomo,
         tray: UserSettings.systemTray, network: UserSettings.network,
-        bluetooth: UserSettings.bluetoothModule,
+        bluetooth: UserSettings.bluetoothModule, stats: UserSettings.statsModule,
         battery: UserSettings.battery, clock: UserSettings.pill || UserSettings.clockModule
     })
     readonly property var order: UserSettings.barOrder === "auto" ? [] : UserSettings.barOrder.split(",")
