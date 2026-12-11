@@ -70,6 +70,11 @@ Canvas {
     onAsPillChanged: requestPaint()
     onAsBarChanged: requestPaint()
     onAtBottomChanged: requestPaint()
+    // a floating filled bar has rounded ends, which a panel at an end has to share
+    readonly property real barInset: UserSettings.barInset
+    readonly property real barGap: UserSettings.barGap
+    onBarInsetChanged: requestPaint()
+    onBarGapChanged: requestPaint()
     onGlowChanged: requestPaint()
     onHighlightChanged: requestPaint()
     onShadowChanged: requestPaint()
@@ -131,8 +136,12 @@ Canvas {
         const top = asBar && fillColor.a < 1 ? edge : 0
         if (h <= top)
             return
+        // a side without a shoulder is at an end of the strip, so it takes that end's corners
+        const endR = asBar && barInset > 0 ? Math.min(corner, edge / 2, w / 2) : 0
+        const capR = barGap > 0 && top === 0 ? endR : 0
+        const atEnd = endR > 0 && (!leftShoulder || !rightShoulder)
         // still inside the strip: a plain block, which cannot be told from the strip
-        if (drop === 0) {
+        if (drop === 0 && !atEnd) {
             ctx.fillStyle = String(fillColor)
             ctx.fillRect(0, top, w, h - top)
             return
@@ -140,31 +149,34 @@ Canvas {
         const r = Math.min(corner, w / 2, drop / 2)
         // in the strip, the shoulders grow in as the body comes out of it
         const s = asBar ? Math.min(shoulder, drop - r) : shoulder
+        const topLeft = leftShoulder ? 0 : capR
+        const topRight = rightShoulder ? 0 : capR
+        const bottomRight = !rightShoulder && endR > 0 ? Math.max(r, endR) : bottomRightSquare ? 0 : r
+        const bottomLeft = !leftShoulder && endR > 0 ? Math.max(r, endR) : bottomLeftSquare ? 0 : r
         // a fill uses up the path, so the outline is traced again for the glow clip and the stroke
         const trace = () => {
             ctx.beginPath()
-            ctx.moveTo(0, top)
-            ctx.lineTo(w, top)
+            ctx.moveTo(topLeft, top)
+            ctx.lineTo(w - topRight, top)
+            if (topRight > 0)
+                ctx.quadraticCurveTo(w, top, w, top + topRight)
             if (rightShoulder) {
                 ctx.lineTo(w, edge)
                 ctx.lineTo(w + s, edge)
                 ctx.quadraticCurveTo(w, edge, w, edge + s)
             }
-            ctx.lineTo(w, h - r)
-            if (bottomRightSquare)
-                ctx.lineTo(w, h)
-            else
-                ctx.quadraticCurveTo(w, h, w - r, h)
-            if (bottomLeftSquare) {
-                ctx.lineTo(0, h)
-            } else {
-                ctx.lineTo(r, h)
-                ctx.quadraticCurveTo(0, h, 0, h - r)
-            }
+            ctx.lineTo(w, h - bottomRight)
+            ctx.quadraticCurveTo(w, h, w - bottomRight, h)
+            ctx.lineTo(bottomLeft, h)
+            ctx.quadraticCurveTo(0, h, 0, h - bottomLeft)
             if (leftShoulder) {
                 ctx.lineTo(0, edge + s)
                 ctx.quadraticCurveTo(0, edge, -s, edge)
                 ctx.lineTo(0, edge)
+            }
+            if (topLeft > 0) {
+                ctx.lineTo(0, top + topLeft)
+                ctx.quadraticCurveTo(0, top, topLeft, top)
             }
             ctx.closePath()
         }

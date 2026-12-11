@@ -118,7 +118,8 @@ QtObject {
     // screen's clock leaves from there and lands there
     property real clockX: 0
     // the width of the notch or island at the clock's end of the bar, and how far its outer
-    // edge is from that side of the screen (0 in a corner), written by the origin bar
+    // edge is from that side of the screen (0 in a corner, the X offset on a floating bar),
+    // written by the origin bar
     property real cornerWidth: 0
     property real clockEdge: 0
 }
