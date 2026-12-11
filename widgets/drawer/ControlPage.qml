@@ -6,8 +6,8 @@ import "../../services/data"
 import "../focus_notch"
 
 // The control panel, shown by the control drawer (Drawer.qml). Tiles for the quick switches,
-// sliders for display and sound, and the power profile. Brightness and the profile only
-// show on hardware that has them, and every item can be turned off in config.toml.
+// sliders for display and sound, and the power profile. The profile only shows on hardware
+// that has it, and every item can be turned off in config.toml.
 // The Wi-Fi and Bluetooth tiles switch on a tap and open their list from the
 // arrow; the VPN tile opens its list. A list replaces the switches until Back.
 // The arrow on Sound opens the per-app volumes. The drawer sizes its card to this page:
@@ -26,7 +26,6 @@ Item {
     width: implicitWidth
     height: implicitHeight
 
-    readonly property bool showBrightness: UserSettings.brightness && Power.hasBacklight
     readonly property bool showProfile: UserSettings.powerProfile && Power.hasProfiles
 
     // every link that is up, so a wired connection shows even while the Wi-Fi radio is off
@@ -78,34 +77,6 @@ Item {
 
     // so the brightness and profile rows are known before the first opening
     Component.onCompleted: Power.refresh()
-
-    // brightness execution using ddcutil for absolute values
-    property int pendingBrightness: -1
-
-    function moveBrightness(v) {
-        const p = Math.max(0, Math.min(100, Math.round(v * 100)))
-        Power.brightness = p
-        pendingBrightness = p
-        if (!gate.running)
-            gate.flush()
-    }
-
-    Timer {
-        id: gate
-        interval: 100
-        function flush() {
-            if (root.pendingBrightness >= 0) {
-                // Execute ddcutil command for absolute brightness setting (VCP 10)
-                Quickshell.execDetached(["sh", "-c", "ddcutil --display 1 setvcp 10 " + root.pendingBrightness])
-                root.pendingBrightness = -1
-            }
-            start()
-        }
-        onTriggered: {
-            if (root.pendingBrightness >= 0)
-                flush()
-        }
-    }
 
     // the network tiles are read on demand, so keep them fresh while the page is up
     Timer {
@@ -539,7 +510,7 @@ Item {
                 glyph: "󰃟"
                 value: Power.brightness / 100
                 readout: Power.brightness.toString()
-                onMoved: v => root.moveBrightness(v)
+                onMoved: v => Power.setBrightness(v * 100)
             }
 
             SliderRow {
