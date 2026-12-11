@@ -107,6 +107,8 @@ PanelWindow {
         gap: Theme.moduleGap,
         tight: Math.round(4 * Theme.barScale),
         minW: pill.minW,
+        // the notch's center island keeps media at its left edge and its art at the right one
+        pinned: UserSettings.barStyle === "notch" && pill.islands,
         order: UserSettings.barOrder === "auto" ? [] : UserSettings.barOrder.split(",")
     })
     // the notch's islands lay out as the pill style does, with the island flag

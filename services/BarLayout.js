@@ -5,6 +5,9 @@
 // style gives it. Within a side they go in the order of the `barOrder` setting, or by default
 // with the clock at the outer end. No QML types, so it can be tested with plain node.
 //
+// With `pinned` (the notch style's islands) media keeps to the left edge of the center island and
+// its album art to the right edge, and what else is in the center sits between them, centered.
+//
 // `widths` holds each module's width, 0 for one with nothing to show; `sides` its side;
 // `m` the bar's measures: { pad, innerGap, gap, tight, minW, order }, where `order` is the
 // names in the order the user set (empty for the default one).
@@ -126,11 +129,20 @@ function placed(sides, on, style, order, name, side, k) {
 // the center in its three parts: media, then the rest, then what is running
 function center(widths, sides, style, m) {
     const names = shownOn("center", widths, sides, style, m)
+    const gap = style === "pill" ? m.gap : m.tight
     return {
         start: names.includes("wave") ? widths.wave : 0,
+        tail: names.includes("waveArt") ? widths.waveArt : 0,
+        // what is running, without the art: between the pinned media and art
+        run: row(names.filter(n => ACTIVITY.includes(n) && n !== "waveArt"), widths, gap),
         mid: row(names.filter(n => n !== "wave" && !ACTIVITY.includes(n)), widths, m.gap),
         end: row(names.filter(n => ACTIVITY.includes(n)), widths, style === "pill" ? m.gap : m.tight)
     }
+}
+
+// what sits between the pinned media and art
+function pinnedRest(c, m) {
+    return c.mid.w + (c.mid.w > 0 && c.run.w > 0 ? m.gap : 0) + c.run.w
 }
 
 // what follows media in the pill style's center
@@ -146,7 +158,14 @@ function sizes(widths, sides, style, islands, m) {
     const padded = w => w > 0 ? w + 2 * m.pad : 0
     const c = center(widths, sides, style, m)
     let pill
-    if (style === "pill") {
+    if (style === "pill" && m.pinned) {
+        // the same room at both edges, so the middle is centered and the island does not lean
+        const rest = pinnedRest(c, m)
+        const wing = Math.max(c.start, c.tail)
+        pill = (rest > 0 ? rest + 2 * (wing + (wing > 0 ? m.pad : 0)) : 2 * wing) + 2 * m.pad
+        if (!(sides.clock === "center" && widths.clock > 0))
+            pill = Math.max(pill, m.minW)
+    } else if (style === "pill") {
         const rest = pillRest(c, m)
         const content = c.start + (c.start > 0 && rest > 0 ? m.pad : 0) + rest
         // a joined pill holds both ends, with the same room for each, so its center stays put
@@ -179,7 +198,15 @@ function positions(widths, sides, style, m, pillW, waveW, waveIn) {
     put(row(shownOn("left", widths, sides, style, m), widths, m.gap), m.pad)
     put(row(shownOn("right", widths, sides, style, m), widths, m.gap), m.pad)
     const c = center(widths, sides, style, m)
-    if (style === "pill") {
+    if (style === "pill" && m.pinned) {
+        if (c.start > 0)
+            x.wave = m.pad
+        if (c.tail > 0)
+            x.waveArt = pillW - m.pad - c.tail
+        const from = (pillW - pinnedRest(c, m)) / 2
+        put(c.mid, from)
+        put(c.run, from + c.mid.w + (c.mid.w > 0 && c.run.w > 0 ? m.gap : 0))
+    } else if (style === "pill") {
         // media and the rest are centered together
         const rest = pillRest(c, m)
         const room = waveW + (rest > 0 ? m.pad : 0)
