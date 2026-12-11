@@ -82,6 +82,11 @@ Singleton {
     property string barStyle: Schema.defaultOf("barStyle")
     readonly property bool pill: barStyle === "pill"
     readonly property bool filledBar: barStyle === "bar"
+    // how far the filled bar floats from the screen; barInset and barGap are 0 in the other styles
+    property real barOffsetX: Schema.defaultOf("barOffsetX")
+    property real barOffsetY: Schema.defaultOf("barOffsetY")
+    readonly property real barInset: filledBar ? barOffsetX : 0
+    readonly property real barGap: filledBar ? barOffsetY : 0
     // the screen edge the bar sits on: "top" or "bottom"
     property string barPosition: Schema.defaultOf("barPosition")
     readonly property bool atBottom: barPosition === "bottom"

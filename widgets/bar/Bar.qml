@@ -41,7 +41,7 @@ PanelWindow {
     // menu), which grow from wherever the clock is. Each module is placed left, center or
     // right (see BarLayout.js). In notch and bar the ends are the top corners; in the pill
     // style they sit beside the center, as one pill or as three islands close together.
-    readonly property real topGap: UserSettings.pill ? 8 : 0
+    readonly property real topGap: UserSettings.pill ? 8 : UserSettings.barGap
     // the top of something `h` tall that sits `off` in from the bar's edge, whichever edge that is
     function fromEdge(off, h) { return UserSettings.atBottom ? root.height - h - off : off }
 
@@ -134,13 +134,14 @@ PanelWindow {
         // the corners and what is in them; nothing in the pill style, where the ends are
         // beside the center. By numbers, as an item's region does not follow its parent moving
         Region {
-            y: UserSettings.atBottom ? root.height - height : 0
+            x: UserSettings.barInset
+            y: root.fromEdge(UserSettings.barGap, height)
             width: UserSettings.cornerModules && !pill.islands ? leftEnd.width : 0
             height: Overview.open ? 0 : Theme.effectiveBarHeight
         }
         Region {
-            x: root.width - width
-            y: UserSettings.atBottom ? root.height - height : 0
+            x: root.width - width - UserSettings.barInset
+            y: root.fromEdge(UserSettings.barGap, height)
             width: UserSettings.cornerModules && !pill.islands ? rightEnd.width : 0
             height: Overview.open ? 0 : Theme.effectiveBarHeight
         }
@@ -197,7 +198,7 @@ PanelWindow {
     // where the clock's centre is across the screen: its host's x, then its own within it
     readonly property real clockX: {
         const host = sides.clock === "left" ? leftEnd : sides.clock === "right" ? rightEnd : null
-        const from = host === null ? pill.x : (root.endsInPill ? pill.x : 0) + host.x
+        const from = host === null ? pill.x : (root.endsInPill ? pill.x : corners.x) + host.x
         // with the clock module off, the middle of where it would be
         return from + (has.clock ? clock.x + clock.width / 2 : (host ?? pill).width / 2)
     }
@@ -208,7 +209,7 @@ PanelWindow {
     Binding {
         target: PillState
         property: "clockEdge"
-        value: !pill.islands ? 0 : Math.round((root.width - root.plan.pill) / 2) - pill.islandGap
+        value: !pill.islands ? UserSettings.barInset : Math.round((root.width - root.plan.pill) / 2) - pill.islandGap
             - root.clockEnd.width
         when: root.isOrigin
     }
@@ -222,15 +223,25 @@ PanelWindow {
     Item {
         id: corners
         visible: UserSettings.cornerModules && !pill.islands
-        width: parent.width
+        x: UserSettings.barInset
+        width: parent.width - 2 * UserSettings.barInset
         height: Theme.effectiveBarHeight
-        y: root.fromEdge(Overview.open ? -height : 0, height)
+        y: root.fromEdge(Overview.open ? -(height + UserSettings.barGap) : UserSettings.barGap, height)
         Behavior on y { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
         // the filled strip of the bar style, which the center notch sits in too
         Rectangle {
+            // a corner rounds once both its sides are clear of the screen
+            readonly property real inner: UserSettings.barInset > 0
+                ? Math.min(UserSettings.cornerRadius, height / 2) : 0
+            readonly property real outer: UserSettings.barGap > 0 ? inner : 0
+
             visible: UserSettings.filledBar
             anchors.fill: parent
+            topLeftRadius: UserSettings.atBottom ? inner : outer
+            topRightRadius: topLeftRadius
+            bottomLeftRadius: UserSettings.atBottom ? outer : inner
+            bottomRightRadius: bottomLeftRadius
             color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 1)
         }
 
