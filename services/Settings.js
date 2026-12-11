@@ -18,6 +18,7 @@ const GROUPS = [
     { id: "strip", title: "Strip", glyph: "󰔟" },
     { id: "appearance", title: "Appearance", glyph: "󰏘" },
     { id: "clock", title: "Clock", glyph: "󰅐" },
+    { id: "media", title: "Media", glyph: "󰎆" },
     { id: "widgets", title: "Widgets", glyph: "󰕮" },
     { id: "controlCenter", title: "Control Center", glyph: "󰘮" }
 ]
@@ -97,6 +98,9 @@ const SETTINGS = [
     { key: "liquidGlass", type: "bool", def: false, group: "appearance", label: "Liquid glass" },
     // the accent glow and hairline on the island outlines (the notch style with islands)
     { key: "islandGlow", type: "bool", def: true, group: "appearance", label: "Island glow" },
+
+    // the bar's media module: the cover in a round frame with the track's progress round it
+    { key: "mediaArt", type: "bool", def: false, group: "media", label: "Album art" },
 
     // 12 or 24 hours on the clocks (the bar and the lock screen)
     { key: "clock24", type: "bool", def: false, group: "clock", label: "24-hour clock" },

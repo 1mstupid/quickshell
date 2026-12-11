@@ -26,9 +26,23 @@ Item {
         onClicked: root.flipped = !root.flipped
     }
 
+    // The line box of SF Rounded Nerd Font is not centred on its digits, so the time sat off
+    // the other modules. Its digits are centred on the module instead: `lift` is how far they
+    // are from the middle of the text's own box.
+    TextMetrics {
+        id: digits
+        text: "0"
+        font.family: Theme.fontFamilyRounded
+        font.pixelSize: 15
+        font.bold: true
+    }
+    readonly property real lift: timeText.height / 2
+        - (timeText.baselineOffset + digits.tightBoundingRect.y + digits.tightBoundingRect.height / 2)
+
     Row {
         id: row
-        anchors.centerIn: parent
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Math.round(root.height / 2 - row.height / 2 + root.lift)
         spacing: 5
 
         // Hour and minute
