@@ -8,8 +8,9 @@ import "../focus_notch"
 import "../../services/data/SystemMath.js" as SystemMath
 
 // How busy the machine is, on the wallpaper: a ring each for the processor, the memory
-// and the processor's temperature. The kernel's files announce no changes, so they are
-// read every two seconds, and only while the widget shows. Off until switched on in the
+// and the system disk, with the processor's temperature and the sizes underneath. None
+// of these announce changes, so they are read only while the widget shows: the kernel's
+// files every two seconds, the disk every half minute. Off until switched on in the
 // layout edit mode, or with `qs ipc call metrics toggle`. Nothing on it is clickable.
 // Hidden while the overview is open.
 PanelWindow {
@@ -45,6 +46,7 @@ PanelWindow {
     // each null until it has been read; the processor takes two readings
     property var cpu: null
     property var memory: null
+    property var disk: null
     property var temperature: null
     // the processor's counters at the last reading
     property var ticks: null
@@ -73,6 +75,22 @@ PanelWindow {
         }
     }
 
+    Timer {
+        interval: 30000
+        repeat: true
+        running: root.visible
+        triggeredOnStart: true
+        onTriggered: diskProc.running = true
+    }
+
+    Process {
+        id: diskProc
+        command: ["df", "-kP", "/"]
+        stdout: StdioCollector {
+            onStreamFinished: root.disk = SystemMath.diskUse(text)
+        }
+    }
+
     FileView {
         id: statFile
         path: "/proc/stat"
@@ -86,7 +104,7 @@ PanelWindow {
     FileView {
         id: memoryFile
         path: "/proc/meminfo"
-        onLoaded: root.memory = SystemMath.memShare(text())
+        onLoaded: root.memory = SystemMath.memUse(text())
     }
 
     FileView {
@@ -111,13 +129,14 @@ PanelWindow {
         function toggle(): void { WidgetLayout.toggle("metrics") }
     }
 
-    // a ring with an icon in it, and its figure underneath
+    // a ring with an icon in it, its figure underneath and a quieter detail below that
     component Gauge: Column {
         id: gauge
 
         property alias glyph: ring.label
         property alias fraction: ring.fraction
         property string caption
+        property string detail
 
         spacing: 8
 
@@ -125,12 +144,24 @@ PanelWindow {
             id: ring
             anchors.horizontalCenter: parent.horizontalCenter
         }
-        Text {
+        Column {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: gauge.caption
-            color: Qt.alpha(Theme.fg, 0.8)
-            font.family: Theme.fontFamilyNum
-            font.pixelSize: 11
+            spacing: 2
+
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: gauge.caption
+                color: Qt.alpha(Theme.fg, 0.8)
+                font.family: Theme.fontFamilyNum
+                font.pixelSize: 11
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: gauge.detail
+                color: Qt.alpha(Theme.fg, 0.5)
+                font.family: Theme.fontFamilyNum
+                font.pixelSize: 10
+            }
         }
     }
 
@@ -150,19 +181,21 @@ PanelWindow {
                 glyph: "󰻠"
                 fraction: root.cpu ?? 0
                 caption: "CPU " + root.percent(root.cpu)
+                detail: root.temperature === null ? "–" : root.temperature + "°C"
             }
             Gauge {
                 width: gauges.cellW
                 glyph: "󰍛"
-                fraction: root.memory ?? 0
-                caption: "RAM " + root.percent(root.memory)
+                fraction: root.memory?.share ?? 0
+                caption: "RAM " + root.percent(root.memory?.share ?? null)
+                detail: root.memory ? SystemMath.sizes(root.memory.used, root.memory.total) : "–"
             }
-            // the ring is full at 100 degrees
             Gauge {
                 width: gauges.cellW
-                glyph: "󰔏"
-                fraction: Math.max(0, Math.min(1, (root.temperature ?? 0) / 100))
-                caption: "Temp " + (root.temperature === null ? "–" : root.temperature + "°C")
+                glyph: "󰋊"
+                fraction: root.disk?.share ?? 0
+                caption: "Disk " + root.percent(root.disk?.share ?? null)
+                detail: root.disk ? SystemMath.sizes(root.disk.used, root.disk.total) : "–"
             }
         }
     }
