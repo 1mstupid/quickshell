@@ -238,10 +238,13 @@ PanelWindow {
 
             visible: UserSettings.filledBar
             anchors.fill: parent
-            topLeftRadius: UserSettings.atBottom ? inner : outer
-            topRightRadius: topLeftRadius
-            bottomLeftRadius: UserSettings.atBottom ? outer : inner
-            bottomRightRadius: bottomLeftRadius
+            // the corner by an open drawer or power menu is square: the panel carries on from it
+            readonly property real innerLeft: PillState.cornerSide === "left" ? 0 : inner
+            readonly property real innerRight: PillState.cornerSide === "right" ? 0 : inner
+            topLeftRadius: UserSettings.atBottom ? innerLeft : outer
+            topRightRadius: UserSettings.atBottom ? innerRight : outer
+            bottomLeftRadius: UserSettings.atBottom ? outer : innerLeft
+            bottomRightRadius: UserSettings.atBottom ? outer : innerRight
             color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 1)
         }
 

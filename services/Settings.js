@@ -46,7 +46,7 @@ const SETTINGS = [
     { key: "islands", type: "bool", def: true, styles: ["pill", "notch"], group: "bar", label: "Floating islands" },
     // the space between the islands (pill and notch), so it only shows with them on
     // the filled bar floated off the screen: from its two sides, and from the edge it sits on
-    { key: "barOffsetX", type: "number", def: 0, min: 0, max: 40, step: 1, unit: "px", styles: ["bar"], group: "bar", label: "Bar offset X" },
+    { key: "barOffsetX", type: "number", def: 0, min: 0, max: 120, step: 1, unit: "px", styles: ["bar"], group: "bar", label: "Bar offset X" },
     { key: "barOffsetY", type: "number", def: 0, min: 0, max: 40, step: 1, unit: "px", styles: ["bar"], group: "bar", label: "Bar offset Y" },
     { key: "islandGap", type: "number", def: 6, min: 0, max: 100, step: 1, unit: "px", styles: ["pill", "notch"], group: "bar", label: "Island spacing" },
     { key: "wave", type: "bool", def: false, group: "bar", label: "Media Module" },
