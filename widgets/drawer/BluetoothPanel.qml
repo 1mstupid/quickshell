@@ -1,160 +1,62 @@
 import QtQuick
-import Quickshell.Io
 import "../../services"
 import "../../services/data"
 
 // Bluetooth tab: the power switch, the paired devices (click to connect or
 // disconnect) and, after a scan, the nearby devices to pair. Without an
-// adapter the tab says so. Polls while open, and refreshes after each action.
+// adapter the tab says so. The lists follow Quickshell's Bluetooth service;
+// the actions go through bluetoothctl, which reports errors and pairs.
 Item {
     id: panel
 
     // the Loader in the drawer sizes this panel
     anchors.fill: parent
 
-    property bool btPresent: false
-    property bool btOn: false
-    property var btDevices: []
-    property var btFound: []
-    property bool btScanning: false
+    readonly property bool btPresent: Net.btPresent
+    readonly property bool btOn: Net.btOn
+    readonly property bool btScanning: scan.running
+    // unpaired devices are only listed once this panel has looked for them
+    property bool scanned: false
 
-    // one list: paired devices, then the new ones found by a scan
-    readonly property var rows: btOn
-        ? btDevices.map(d => ({ kind: "paired", mac: d.mac, name: d.name, connected: d.connected }))
-            .concat(btFound.map(d => ({ kind: "new", mac: d.mac, name: d.name, connected: false })))
-        : []
-
-    property var _btPaired: []
-    property var _btConn: []
-    property bool _btPastMark: false
-    property var _btAll: []
-    property bool _sawController: false
-
-    Component.onCompleted: refresh()
-
-    Connections {
-        target: Net
-        function onFinished() { panel.refresh() }
+    // one list: paired devices, then the new ones found by a scan. A device
+    // with no name of its own is called by its address, and is left out.
+    readonly property var rows: {
+        if (!btOn)
+            return []
+        const paired = Net.btDevices.filter(d => d.paired)
+        const found = scanned
+            ? Net.btDevices.filter(d => !d.paired && !/^([0-9A-F]{2}-){5}[0-9A-F]{2}$/i.test(d.name))
+            : []
+        return paired.concat(found)
     }
 
-    Timer {
-        interval: 5000
-        repeat: true
-        running: true
-        onTriggered: panel.refresh()
-    }
-
-    function refresh() {
-        btShowProc.running = true
-        btDevsProc.running = true
-    }
+    // closing the panel ends a scan it started
+    Component.onDestruction: if (scan.running && Net.btAdapter) Net.btAdapter.discovering = false
 
     function btScan() {
-        if (btScanning)
+        if (btScanning || !Net.btAdapter)
             return
-        btScanning = true
-        btFound = []
-        btScanProc.running = true
+        scanned = true
+        Net.btAdapter.discovering = true
+        scan.start()
     }
 
     function btToggleDevice(d) {
-        Net.run(["bluetoothctl", d.connected ? "disconnect" : "connect", d.mac],
+        Net.run(["bluetoothctl", d.connected ? "disconnect" : "connect", d.address],
             (d.connected ? "disconnecting " : "connecting ") + d.name + "…")
     }
 
     function btPairNew(d) {
         Net.run(["sh", "-c",
-            "bluetoothctl pair " + d.mac + " && bluetoothctl trust " + d.mac
-            + " && bluetoothctl connect " + d.mac],
+            "bluetoothctl pair " + d.address + " && bluetoothctl trust " + d.address
+            + " && bluetoothctl connect " + d.address],
             "pairing " + d.name + "…")
-        btFound = btFound.filter(f => f.mac !== d.mac)
     }
 
-    Process {
-        id: btShowProc
-
-        command: ["sh", "-c", "bluetoothctl show 2>/dev/null"]
-
-        stdout: SplitParser {
-            onRead: line => {
-                if (line.indexOf("Controller ") === 0)
-                    panel._sawController = true
-                if (line.trim().indexOf("Powered:") === 0)
-                    panel.btOn = line.indexOf("yes") !== -1
-            }
-        }
-
-        onRunningChanged: {
-            if (running)
-                panel._sawController = false
-            else
-                panel.btPresent = panel._sawController
-        }
-    }
-
-    Process {
-        id: btDevsProc
-
-        command: ["sh", "-c",
-            "bluetoothctl devices Paired 2>/dev/null; echo ===; bluetoothctl devices Connected 2>/dev/null"]
-
-        stdout: SplitParser {
-            onRead: line => {
-                if (line.trim() === "===") {
-                    panel._btPastMark = true
-                    return
-                }
-                const p = line.trim().split(" ")
-                if (p[0] !== "Device" || p.length < 3)
-                    return
-                const d = { mac: p[1], name: p.slice(2).join(" ") }
-                if (panel._btPastMark)
-                    panel._btConn.push(d.mac)
-                else
-                    panel._btPaired.push(d)
-            }
-        }
-
-        onRunningChanged: {
-            if (running) {
-                panel._btPaired = []
-                panel._btConn = []
-                panel._btPastMark = false
-            } else {
-                panel.btDevices = panel._btPaired.map(d => ({
-                    mac: d.mac,
-                    name: d.name,
-                    connected: panel._btConn.indexOf(d.mac) !== -1
-                }))
-            }
-        }
-    }
-
-    Process {
-        id: btScanProc
-
-        command: ["sh", "-c",
-            "bluetoothctl --timeout 8 scan on >/dev/null 2>&1; bluetoothctl devices 2>/dev/null"]
-
-        stdout: SplitParser {
-            onRead: line => {
-                const p = line.trim().split(" ")
-                if (p[0] === "Device" && p.length >= 3)
-                    panel._btAll.push({ mac: p[1], name: p.slice(2).join(" ") })
-            }
-        }
-
-        onRunningChanged: {
-            if (running) {
-                panel._btAll = []
-            } else {
-                const paired = panel.btDevices.map(d => d.mac)
-                panel.btFound = panel._btAll.filter(d =>
-                    paired.indexOf(d.mac) === -1
-                    && !/^([0-9A-F]{2}-){5}[0-9A-F]{2}$/i.test(d.name))
-                panel.btScanning = false
-            }
-        }
+    Timer {
+        id: scan
+        interval: 8000
+        onTriggered: if (Net.btAdapter) Net.btAdapter.discovering = false
     }
 
     // header: title, then pair new and the power switch
@@ -256,15 +158,15 @@ Item {
         delegate: Rectangle {
             id: btRow
             required property var modelData
+            readonly property bool connected: modelData?.connected ?? false
+            readonly property bool isNew: !(modelData?.paired ?? false)
             width: ListView.view.width
             height: 30
             radius: 8
-            color: btRow.modelData.connected ? Qt.alpha(Theme.accent, 0.25)
+            color: btRow.connected ? Qt.alpha(Theme.accent, 0.25)
                  : btMa.containsMouse ? Qt.alpha(Theme.fg, 0.1)
                  : "transparent"
             Behavior on color { ColorAnimation { duration: 120 } }
-
-            readonly property bool isNew: modelData.kind === "new"
 
             Text {
                 anchors.left: parent.left
@@ -272,12 +174,12 @@ Item {
                 anchors.right: btTag.left
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
-                text: (btRow.isNew ? "󰂱  " : "󰂯  ") + btRow.modelData.name
+                text: (btRow.isNew ? "󰂱  " : "󰂯  ") + (btRow.modelData?.name ?? "")
                 color: btRow.isNew ? Qt.alpha(Theme.fg, 0.7)
-                     : btRow.modelData.connected ? Theme.accent : Theme.fg
+                     : btRow.connected ? Theme.accent : Theme.fg
                 font.family: Theme.fontFamily
                 font.pixelSize: 12
-                font.bold: btRow.modelData.connected
+                font.bold: btRow.connected
                 elide: Text.ElideRight
             }
 
@@ -286,8 +188,11 @@ Item {
                 anchors.right: parent.right
                 anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
-                text: btRow.isNew ? "pair" : btRow.modelData.connected ? "connected" : "paired"
-                color: btRow.modelData.connected ? Theme.green : Theme.disabled
+                text: btRow.isNew ? "pair"
+                    : !btRow.connected ? "paired"
+                    : btRow.modelData.batteryAvailable ? Math.round(btRow.modelData.battery * 100) + "%"
+                    : "connected"
+                color: btRow.connected ? Theme.green : Theme.disabled
                 font.family: Theme.fontFamily
                 font.pixelSize: 11
             }

@@ -67,6 +67,7 @@ PanelWindow {
         pomo: sideFor("pomo", UserSettings.pomoSide),
         tray: sideFor("tray", UserSettings.traySide),
         network: sideFor("network", UserSettings.networkSide),
+        bluetooth: sideFor("bluetooth", UserSettings.bluetoothSide),
         battery: sideFor("battery", UserSettings.batterySide),
         clock: sideFor("clock", UserSettings.clockSide)
     })
@@ -79,6 +80,7 @@ PanelWindow {
         pomo: UserSettings.pomo && pomo.opacity > 0,
         tray: tray.shown,
         network: UserSettings.network,
+        bluetooth: UserSettings.bluetoothModule && Net.btPresent,
         battery: UserSettings.battery && battery.hasBattery,
         clock: UserSettings.pill || UserSettings.clockModule
     })
@@ -89,6 +91,7 @@ PanelWindow {
         pomo: has.pomo ? pomo.width : 0,
         tray: has.tray ? tray.width : 0,
         network: has.network ? network.width : 0,
+        bluetooth: has.bluetooth ? bluetooth.width : 0,
         battery: has.battery ? battery.width : 0,
         clock: has.clock ? clock.width : 0
     })
@@ -417,6 +420,13 @@ PanelWindow {
                 x: Math.round(root.spots.network ?? 0)
                 y: Math.round((parent.height - height) / 2)
                 visible: root.has.network
+            }
+            BluetoothIcon {
+                id: bluetooth
+                parent: root.hostOf("bluetooth")
+                x: Math.round(root.spots.bluetooth ?? 0)
+                y: Math.round((parent.height - height) / 2)
+                visible: root.has.bluetooth
             }
             Battery {
                 id: battery
