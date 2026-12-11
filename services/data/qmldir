@@ -4,3 +4,4 @@ singleton Net Net.qml
 singleton TaskFocus TaskFocus.qml
 singleton Schedule Schedule.qml
 singleton Journal Journal.qml
+singleton SysStats SysStats.qml

@@ -68,6 +68,7 @@ PanelWindow {
         tray: sideFor("tray", UserSettings.traySide),
         network: sideFor("network", UserSettings.networkSide),
         bluetooth: sideFor("bluetooth", UserSettings.bluetoothSide),
+        stats: sideFor("stats", UserSettings.statsSide),
         battery: sideFor("battery", UserSettings.batterySide),
         clock: sideFor("clock", UserSettings.clockSide)
     })
@@ -81,6 +82,7 @@ PanelWindow {
         tray: tray.shown,
         network: UserSettings.network,
         bluetooth: UserSettings.bluetoothModule && Net.btPresent,
+        stats: UserSettings.statsModule && stats.shown,
         battery: UserSettings.battery && battery.hasBattery,
         clock: UserSettings.pill || UserSettings.clockModule
     })
@@ -92,6 +94,7 @@ PanelWindow {
         tray: has.tray ? tray.width : 0,
         network: has.network ? network.width : 0,
         bluetooth: has.bluetooth ? bluetooth.width : 0,
+        stats: has.stats ? stats.width : 0,
         battery: has.battery ? battery.width : 0,
         clock: has.clock ? clock.width : 0
     })
@@ -438,6 +441,13 @@ PanelWindow {
                 x: Math.round(root.spots.bluetooth ?? 0)
                 y: Math.round((parent.height - height) / 2)
                 visible: root.has.bluetooth
+            }
+            Stats {
+                id: stats
+                parent: root.hostOf("stats")
+                x: Math.round(root.spots.stats ?? 0)
+                y: Math.round((parent.height - height) / 2)
+                visible: root.has.stats
             }
             Battery {
                 id: battery

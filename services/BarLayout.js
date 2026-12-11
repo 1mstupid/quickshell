@@ -14,7 +14,7 @@ const ACTIVITY = ["recording", "pomo"]
 // in the center, media is first and these two last, whatever the order says
 const FIXED_CENTER = ["wave"].concat(ACTIVITY)
 // the modules that take no click of their own
-const PASSIVE = ["clock", "network", "bluetooth", "battery"]
+const PASSIVE = ["clock", "network", "bluetooth", "stats", "battery"]
 
 function sideOf(name, chosen, style) {
     if (chosen === "left" || chosen === "center" || chosen === "right")
@@ -33,13 +33,13 @@ function sideOf(name, chosen, style) {
 // left to right
 function orderOf(side, style) {
     if (side === "left")
-        return ["clock", "battery", "network", "bluetooth", "tray", "workspaces", "wave", "recording", "pomo"]
+        return ["clock", "battery", "network", "bluetooth", "stats", "tray", "workspaces", "wave", "recording", "pomo"]
     if (side === "center")
-        return ["wave", "workspaces", "tray", "network", "bluetooth", "battery", "clock", "recording", "pomo"]
+        return ["wave", "workspaces", "tray", "network", "bluetooth", "stats", "battery", "clock", "recording", "pomo"]
     // in a corner the modules that take no click stay together beside the clock
     return style === "pill"
-        ? ["workspaces", "wave", "tray", "network", "bluetooth", "battery", "recording", "pomo", "clock"]
-        : ["workspaces", "wave", "recording", "pomo", "tray", "network", "bluetooth", "battery", "clock"]
+        ? ["workspaces", "wave", "tray", "network", "bluetooth", "stats", "battery", "recording", "pomo", "clock"]
+        : ["workspaces", "wave", "recording", "pomo", "tray", "network", "bluetooth", "stats", "battery", "clock"]
 }
 
 // the order of a side: the user's where they set one, then what they did not name as default

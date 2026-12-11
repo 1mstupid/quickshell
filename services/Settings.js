@@ -57,6 +57,12 @@ const SETTINGS = [
     // not "bluetooth", which is the control panel's tile
     { key: "bluetoothModule", type: "bool", def: false, group: "bar", label: "Bluetooth Module" },
     { key: "battery", type: "bool", def: false, group: "bar", label: "Battery Module" },
+    // one module with up to four small readouts, each with its own switch
+    { key: "statsModule", type: "bool", def: false, group: "bar", label: "Stats Module" },
+    { key: "statNet", type: "bool", def: true, group: "bar", label: "Stats: network speed" },
+    { key: "statCpu", type: "bool", def: true, group: "bar", label: "Stats: processor and memory" },
+    { key: "statDisk", type: "bool", def: false, group: "bar", label: "Stats: disk space free" },
+    { key: "statTemp", type: "bool", def: false, group: "bar", label: "Stats: temperature" },
     // apps' tray icons; the strip's "Tray Module" is its page of files
     { key: "systemTray", type: "bool", def: false, group: "bar", label: "System Tray Module" },
     // the pill always has its clock
@@ -69,6 +75,7 @@ const SETTINGS = [
     sideSetting("networkSide", "Network side"),
     sideSetting("bluetoothSide", "Bluetooth side"),
     sideSetting("batterySide", "Battery side"),
+    sideSetting("statsSide", "Stats side"),
     sideSetting("traySide", "System tray side"),
     sideSetting("clockSide", "Clock side"),
     // the modules' order within a side, as names with commas between; "auto" is the default one

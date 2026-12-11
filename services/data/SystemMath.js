@@ -59,3 +59,49 @@ function degrees(text) {
     const t = String(text).trim()
     return /^-?\d+$/.test(t) ? Math.round(Number(t) / 1000) : null
 }
+
+// the bytes received and sent since boot by every interface but the loopback, from /proc/net/dev
+function netBytes(text) {
+    let rx = 0, tx = 0, seen = false
+    for (const line of String(text).split("\n")) {
+        const i = line.indexOf(":")
+        if (i < 0 || line.slice(0, i).trim() === "lo")
+            continue
+        const f = line.slice(i + 1).trim().split(/\s+/).map(Number)
+        // receive bytes is the first column, transmit bytes the ninth
+        if (f.length < 9 || !isFinite(f[0]) || !isFinite(f[8]))
+            continue
+        rx += f[0]
+        tx += f[8]
+        seen = true
+    }
+    return seen ? { rx: rx, tx: tx } : null
+}
+
+// bytes per second between two readings `ms` apart; a counter that stepped back counts as 0
+function netRate(last, now, ms) {
+    if (!last || !now || ms <= 0)
+        return null
+    return { rx: Math.max(0, now.rx - last.rx) * 1000 / ms, tx: Math.max(0, now.tx - last.tx) * 1000 / ms }
+}
+
+// a rate in bytes per second as short as the bar needs: "0K", "512K", "1.2M", "120M"
+function fmtRate(b) {
+    if (!isFinite(b) || b < 0)
+        return "–"
+    const k = b / 1024
+    if (k < 1000)
+        return Math.round(k) + "K"
+    const m = k / 1024
+    return (m < 100 ? m.toFixed(1) : Math.round(m)) + "M"
+}
+
+// a size in KiB as "412G" or "1.8T"
+function fmtKiB(kib) {
+    if (!isFinite(kib) || kib < 0)
+        return "–"
+    const g = kib / 1048576
+    if (g >= 1000)
+        return (g / 1024).toFixed(1) + "T"
+    return (g < 10 ? g.toFixed(1) : Math.round(g)) + "G"
+}
