@@ -93,6 +93,14 @@ const SETTINGS = [
 
     // 12 or 24 hours on the clocks (the bar and the lock screen)
     { key: "clock24", type: "bool", def: false, group: "clock", label: "24-hour clock" },
+    // what the bar's clock shows: the time (a right click flips it to the date), or both
+    { key: "clockShows", type: "choice", def: "time", group: "clock", label: "Bar clock shows",
+      options: [{ value: "time", label: "Time" }, { value: "both", label: "Time and date" }] },
+    { key: "dateFormat", type: "choice", def: "ddd d MMM", group: "clock", label: "Date format",
+      options: [{ value: "ddd d MMM", label: "Fri 11 Dec" },
+                { value: "d MMM", label: "11 Dec" },
+                { value: "dd/MM", label: "11/12" },
+                { value: "MM/dd", label: "12/11" }] },
 
     // the corner widgets and the media player
     { key: "usageRing", type: "bool", def: true, layout: "usage", group: "widgets", label: "Screen time" },
