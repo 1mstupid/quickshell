@@ -200,6 +200,13 @@ Canvas {
             ctx.restore()
         }
         if (highlight) {
+            ctx.save()
+            // the filled strip has no outline, so the hairline starts below it
+            if (asBar) {
+                ctx.beginPath()
+                ctx.rect(-s - 1, edge + 1, w + 2 * s + 2, h)
+                ctx.clip()
+            }
             trace()
             ctx.lineWidth = 1
             if (island) {
@@ -211,6 +218,7 @@ Canvas {
                 ctx.strokeStyle = String(Qt.alpha(textColor, 0.14))
             }
             ctx.stroke()
+            ctx.restore()
         }
     }
 }
