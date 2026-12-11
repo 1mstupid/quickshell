@@ -27,13 +27,31 @@ function cpuShare(last, now) {
     return clamp((now.busy - last.busy) / (now.total - last.total))
 }
 
-// the share of the memory that is not available to a new program, from /proc/meminfo
-function memShare(meminfo) {
+// the memory that is not available to a new program, from /proc/meminfo; sizes in KiB
+function memUse(meminfo) {
     const total = /^MemTotal:\s+(\d+)/m.exec(meminfo)
     const available = /^MemAvailable:\s+(\d+)/m.exec(meminfo)
     if (!total || !available || Number(total[1]) === 0)
         return null
-    return clamp(1 - Number(available[1]) / Number(total[1]))
+    const used = Number(total[1]) - Number(available[1])
+    return { share: clamp(used / Number(total[1])), used: used, total: Number(total[1]) }
+}
+
+// a filesystem's use from `df -kP`; the share leaves out the reserved blocks, as df's does
+function diskUse(df) {
+    const f = (String(df).trim().split("\n")[1] ?? "").split(/\s+/)
+    const total = Number(f[1]), used = Number(f[2]), free = Number(f[3])
+    if (![total, used, free].every(v => isFinite(v)) || used + free <= 0)
+        return null
+    return { share: clamp(used / (used + free)), used: used, total: total }
+}
+
+// "6.2/16 GB" from two sizes in KiB, in the unit that suits the total
+function sizes(used, total) {
+    const tb = total >= 1000 * 1048576
+    const unit = tb ? 1073741824 : 1048576
+    const short = v => v < 10 * unit ? (v / unit).toFixed(1) : String(Math.round(v / unit))
+    return short(used) + "/" + short(total) + (tb ? " TB" : " GB")
 }
 
 // whole degrees from a hwmon temperature file, which counts in thousandths
