@@ -51,6 +51,8 @@ const SETTINGS = [
     { key: "recording", type: "bool", def: false, group: "bar", label: "Recording Module" },
     { key: "pomo", type: "bool", def: false, group: "bar", label: "Pomodoro Module" },
     { key: "network", type: "bool", def: false, group: "bar", label: "Network Module" },
+    // not "bluetooth", which is the control panel's tile
+    { key: "bluetoothModule", type: "bool", def: false, group: "bar", label: "Bluetooth Module" },
     { key: "battery", type: "bool", def: false, group: "bar", label: "Battery Module" },
     // apps' tray icons; the strip's "Tray Module" is its page of files
     { key: "systemTray", type: "bool", def: false, group: "bar", label: "System Tray Module" },
@@ -62,6 +64,7 @@ const SETTINGS = [
     sideSetting("recordingSide", "Recording side"),
     sideSetting("pomoSide", "Pomodoro side"),
     sideSetting("networkSide", "Network side"),
+    sideSetting("bluetoothSide", "Bluetooth side"),
     sideSetting("batterySide", "Battery side"),
     sideSetting("traySide", "System tray side"),
     sideSetting("clockSide", "Clock side"),

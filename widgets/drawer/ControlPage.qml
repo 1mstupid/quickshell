@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Services.Pipewire
 import "../../services"
 import "../../services/data"
+import "../focus_notch"
 
 // The control panel, shown by the control drawer (Drawer.qml). Tiles for the quick switches,
 // sliders for display and sound, and the power profile. Brightness and the profile only
@@ -39,6 +40,11 @@ Item {
             return parts.join(" · ")
         return Net.hasWifi && !Net.wifiOn ? "Off" : "Not connected"
     }
+
+    // the connected device with the least battery left, of those that report it
+    readonly property var btLowest: Net.btDevices
+        .filter(d => d.connected && d.batteryAvailable)
+        .sort((a, b) => a.battery - b.battery)[0] ?? null
 
     // "" for the switches, or "wifi", "bluetooth" or "vpn" for a list in their place
     property string view: ""
@@ -134,6 +140,8 @@ Item {
         property string title
         property string subtitle
         property bool active: false
+        // 0 to 1 draws a ring round a smaller badge; below 0 there is none
+        property real level: -1
         // with an arrow at the right that opens a list, apart from the tap
         property bool expandable: false
         signal clicked()
@@ -148,23 +156,37 @@ Item {
         Accessible.role: Accessible.Button
         Accessible.name: tile.title
 
-        Rectangle {
+        // holds its width with or without the ring, so the names stay in line
+        Item {
             id: badge
             anchors.left: parent.left
             anchors.leftMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             width: 32
             height: 32
-            radius: 16
-            color: tile.active ? Theme.accent : Qt.alpha(Theme.fg, 0.10)
-            Behavior on color { ColorAnimation { duration: 120 } }
 
-            Text {
+            Ring {
+                visible: tile.level >= 0
+                size: parent.width
+                fraction: Math.max(0, tile.level)
+                tint: tile.level <= 0.2 ? Theme.alert : Theme.accent
+            }
+
+            Rectangle {
                 anchors.centerIn: parent
-                text: tile.glyph
-                color: tile.active ? Theme.bg : Theme.fg
-                font.family: Theme.fontFamily
-                font.pixelSize: 16
+                width: tile.level >= 0 ? 22 : 32
+                height: width
+                radius: width / 2
+                color: tile.active ? Theme.accent : Qt.alpha(Theme.fg, 0.10)
+                Behavior on color { ColorAnimation { duration: 120 } }
+
+                Text {
+                    anchors.centerIn: parent
+                    text: tile.glyph
+                    color: tile.active ? Theme.bg : Theme.fg
+                    font.family: Theme.fontFamily
+                    font.pixelSize: tile.level >= 0 ? 13 : 16
+                }
             }
         }
 
@@ -435,8 +457,10 @@ Item {
                 expandable: Net.btPresent
                 glyph: "󰂯"
                 title: "Bluetooth"
-                subtitle: !Net.btPresent ? "No adapter" : Net.btOn ? "On" : "Off"
+                subtitle: !Net.btPresent ? "No adapter" : !Net.btOn ? "Off"
+                    : root.btLowest ? root.btLowest.name : "On"
                 active: Net.btOn
+                level: root.btLowest ? root.btLowest.battery : -1
                 onClicked: if (Net.btPresent) Net.toggleBluetooth()
                 onExpand: root.view = "bluetooth"
             }

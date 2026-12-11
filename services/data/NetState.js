@@ -1,10 +1,8 @@
 .pragma library
 
-// Reads the output of the state script in Net.qml: one tagged line each for the
-// Wi-Fi radio and the Bluetooth adapter, then one per network device and per
-// saved connection.
+// Reads the output of the state script in Net.qml: one tagged line for the
+// Wi-Fi radio, then one per network device and per saved connection.
 //   wifi:enabled
-//   bt:on | bt:off | bt:absent
 //   dev:DEVICE:TYPE:STATE:CONNECTION
 //   con:NAME:TYPE:ACTIVE
 // A missing line, or a tool that is not installed, leaves its fields off. No
@@ -21,8 +19,6 @@ function parse(lines) {
         wifiOn: false,
         wifiConn: "",
         wiredUp: false,
-        btPresent: false,
-        btOn: false,
         vpnCount: 0,
         vpnActive: []
     }
@@ -36,10 +32,6 @@ function parse(lines) {
 
         if (tag === "wifi") {
             out.wifiOn = rest.trim() === "enabled"
-        } else if (tag === "bt") {
-            const v = rest.trim()
-            out.btPresent = v === "on" || v === "off"
-            out.btOn = v === "on"
         } else if (tag === "dev") {
             const p = rest.split(":")
             if (p.length < 3)
