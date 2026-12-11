@@ -63,6 +63,7 @@ PanelWindow {
     readonly property var sides: ({
         workspaces: sideFor("workspaces", UserSettings.workspacesSide),
         wave: sideFor("wave", UserSettings.waveSide),
+        waveArt: sideFor("wave", UserSettings.waveSide),
         recording: sideFor("recording", UserSettings.recordingSide),
         pomo: sideFor("pomo", UserSettings.pomoSide),
         tray: sideFor("tray", UserSettings.traySide),
@@ -77,6 +78,7 @@ PanelWindow {
     readonly property var has: ({
         workspaces: UserSettings.workspaces,
         wave: UserSettings.wave && wave.opacity > 0,
+        waveArt: UserSettings.wave && UserSettings.mediaArt && waveArt.opacity > 0,
         recording: UserSettings.recording && recording.opacity > 0,
         pomo: UserSettings.pomo && pomo.opacity > 0,
         tray: tray.shown,
@@ -89,6 +91,7 @@ PanelWindow {
     readonly property var widths: ({
         workspaces: has.workspaces ? workspaces.width : 0,
         wave: has.wave ? wave.width : 0,
+        waveArt: has.waveArt ? waveArt.width : 0,
         recording: has.recording ? recording.width : 0,
         pomo: has.pomo ? pomo.width : 0,
         tray: has.tray ? tray.width : 0,
@@ -405,6 +408,13 @@ PanelWindow {
                 x: Math.round(root.spots.wave ?? 0)
                 y: Math.round((parent.height - height) / 2)
                 visible: root.has.wave
+            }
+            MediaArt {
+                id: waveArt
+                parent: root.hostOf("waveArt")
+                x: Math.round(root.spots.waveArt ?? 0)
+                y: Math.round((parent.height - height) / 2)
+                visible: root.has.waveArt
             }
             RecordingDot {
                 id: recording

@@ -9,8 +9,10 @@
 // `m` the bar's measures: { pad, innerGap, gap, tight, minW, order }, where `order` is the
 // names in the order the user set (empty for the default one).
 
-// the recorder and the pomodoro: they keep to the right end of the notch's center
-const ACTIVITY = ["recording", "pomo"]
+// the recorder, the pomodoro and media's album art, which sits apart from the wave: they keep to
+// the right end of the notch's center. In a corner the art goes right after the wave, and it has
+// no chip in the order editor: it is on the side of the wave and is not placed on its own.
+const ACTIVITY = ["recording", "pomo", "waveArt"]
 // in the center, media is first and these two last, whatever the order says
 const FIXED_CENTER = ["wave"].concat(ACTIVITY)
 // the modules that take no click of their own
@@ -33,20 +35,26 @@ function sideOf(name, chosen, style) {
 // left to right
 function orderOf(side, style) {
     if (side === "left")
-        return ["clock", "battery", "network", "bluetooth", "stats", "tray", "workspaces", "wave", "recording", "pomo"]
+        return ["clock", "battery", "network", "bluetooth", "stats", "tray", "workspaces", "wave", "waveArt", "recording", "pomo"]
     if (side === "center")
-        return ["wave", "workspaces", "tray", "network", "bluetooth", "stats", "battery", "clock", "recording", "pomo"]
+        return ["wave", "workspaces", "tray", "network", "bluetooth", "stats", "battery", "clock", "recording", "pomo", "waveArt"]
     // in a corner the modules that take no click stay together beside the clock
     return style === "pill"
-        ? ["workspaces", "wave", "tray", "network", "bluetooth", "stats", "battery", "recording", "pomo", "clock"]
-        : ["workspaces", "wave", "recording", "pomo", "tray", "network", "bluetooth", "stats", "battery", "clock"]
+        ? ["workspaces", "wave", "waveArt", "tray", "network", "bluetooth", "stats", "battery", "recording", "pomo", "clock"]
+        : ["workspaces", "wave", "waveArt", "recording", "pomo", "tray", "network", "bluetooth", "stats", "battery", "clock"]
 }
 
 // the order of a side: the user's where they set one, then what they did not name as default
 function ordered(side, style, order) {
     const base = orderOf(side, style)
     const set = (order ?? []).filter(n => base.includes(n))
-    return set.concat(base.filter(n => !set.includes(n)))
+    const all = set.concat(base.filter(n => !set.includes(n)))
+    // the art follows the wave wherever the saved order put it; in the center it ends the row
+    if (side === "center" || !all.includes("waveArt"))
+        return all
+    const rest = all.filter(n => n !== "waveArt")
+    rest.splice(rest.indexOf("wave") + 1, 0, "waveArt")
+    return rest
 }
 
 function shownOn(side, widths, sides, style, m) {

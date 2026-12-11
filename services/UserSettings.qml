@@ -85,6 +85,7 @@ Singleton {
     property bool clock24: Schema.defaultOf("clock24")
     readonly property string clockFormat: clock24 ? "HH:mm" : "h:mm AP"
     property string clockShows: Schema.defaultOf("clockShows")
+    property bool mediaArt: Schema.defaultOf("mediaArt")
     property string dateFormat: Schema.defaultOf("dateFormat")
     // the shape of the bar and its panels: "notch", "pill" or "bar"
     property string barStyle: Schema.defaultOf("barStyle")
