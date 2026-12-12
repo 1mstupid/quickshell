@@ -113,6 +113,11 @@ QtObject {
     // how wide the open panel's card is right now, written by the panel that holds the pill; the
     // side islands are pushed aside by what it has grown past the pill
     property real cardWidth: 0
+    // whether the filled strip is cut under the open panel: the bar leaves a gap as wide as the card,
+    // and a see-through panel then starts at the screen's edge. Only once the card is wider than the
+    // notch it grows from (it grows from and shrinks back to it, which the strip already is), and not
+    // for the lock screen, which covers it.
+    readonly property bool stripGap: active && owner !== "lock" && cardWidth > originW(owner) + 1
     property real pillHeight: 30
     // where the bar clock's centre is across the screen, written by the origin bar: the lock
     // screen's clock leaves from there and lands there

@@ -32,6 +32,10 @@ Canvas {
     // hairline fades in from the edge, where the screen border line takes over
     property bool island: false
 
+    // the bar's own pill, which is part of the strip: it stays below the strip's edge even where
+    // the strip is cut for a panel, or it would show over that panel as it fades out
+    property bool ofStrip: false
+
     // false where there is no filled strip behind the notch, as on the lock screen
     property bool inBar: true
 
@@ -49,13 +53,16 @@ Canvas {
 
     // a soft shadow falls below the body, so the canvas has room for it under the body
     property bool shadow: false
-    // the shadow is a GPU effect on the layer: it follows the morph without a blur on each frame
-    readonly property int shadowRoom: shadow && !atBottom ? Math.round(18 * Theme.barScale) : 0
+    // The shadow is a GPU effect on the layer: it follows the morph without a blur on each frame.
+    // Not on the filled strip: there it would fall on the strip beside the panel, and show through
+    // a see-through body.
+    readonly property bool casts: shadow && !atBottom && !asBar
+    readonly property int shadowRoom: casts ? Math.round(18 * Theme.barScale) : 0
 
     width: bodyWidth + bodyX + (rightShoulder && !asPill ? shoulder : 0)
     height: bodyHeight + shadowRoom
 
-    layer.enabled: shadow && !atBottom
+    layer.enabled: casts
     layer.effect: MultiEffect {
         shadowEnabled: true
         shadowColor: "#000000"
@@ -69,6 +76,9 @@ Canvas {
     onFillColorChanged: requestPaint()
     onAsPillChanged: requestPaint()
     onAsBarChanged: requestPaint()
+    // the paint reads it, so a panel opening or closing repaints the body
+    readonly property bool stripGap: PillState.stripGap
+    onStripGapChanged: requestPaint()
     onAtBottomChanged: requestPaint()
     // a floating filled bar has rounded ends, which a panel at an end has to share
     readonly property real barInset: UserSettings.barInset
@@ -132,8 +142,9 @@ Canvas {
         const edge = asBar ? Theme.effectiveBarHeight : 0
         // how far the body reaches past that edge
         const drop = Math.max(0, h - edge)
-        // a see-through fill starts at the edge, or it would darken where it overlaps the strip
-        const top = asBar && fillColor.a < 1 ? edge : 0
+        // a see-through fill starts at the edge, or it would darken where it overlaps the strip: only
+        // where the strip steps aside for an open panel does it start at the screen's edge
+        const top = asBar && fillColor.a < 1 && (ofStrip || !stripGap) ? edge : 0
         if (h <= top)
             return
         // a side without a shoulder is at an end of the strip, so it takes that end's corners
@@ -180,10 +191,86 @@ Canvas {
             }
             ctx.closePath()
         }
-        trace()
-        ctx.fillStyle = String(fillColor)
-        ctx.fill()
-        if (glow && w > 0) {
+        // on the strip the ring is drawn first and the body beneath it: the top of the ring thins out
+        // toward its ends by a mask, which only works while the ring is all that is on the canvas
+        const ring = glow && w > 0 && asBar && !island
+        if (!ring) {
+            trace()
+            ctx.fillStyle = String(fillColor)
+            ctx.fill()
+        }
+        if (ring) {
+            const steps = 16, spread = 6, strength = 0.2
+            // wide, faint strokes first, each adding to the ones before: strongest at the edge
+            const a = 1 - Math.pow(1 - strength, 1 / steps)
+            const strokeRing = () => {
+                for (let i = steps; i >= 1; i--) {
+                    ctx.lineWidth = 2 * spread * i / steps
+                    ctx.stroke()
+                }
+            }
+            ctx.strokeStyle = String(Qt.alpha(accentColor, a))
+            // Where the strip steps aside for the panel, its top has the ring too, thinning out toward
+            // both ends so it does not close the panel off from the strip beside it. A see-through body
+            // that starts at the strip's lower edge has no top of its own.
+            if (top === 0) {
+                ctx.save()
+                trace()
+                ctx.clip()
+                ctx.beginPath()
+                ctx.moveTo(0, top)
+                ctx.lineTo(w, top)
+                strokeRing()
+                ctx.restore()
+                // a mask on the whole ring, not a gradient on each stroke: those are too faint to
+                // fade in smooth steps and came out as blocks
+                const fade = Math.min(0.5, 28 / w)
+                const g = ctx.createLinearGradient(0, 0, w, 0)
+                g.addColorStop(0, "#00000000")
+                g.addColorStop(fade, "#ff000000")
+                g.addColorStop(1 - fade, "#ff000000")
+                g.addColorStop(1, "#00000000")
+                ctx.globalCompositeOperation = "destination-in"
+                ctx.fillStyle = g
+                ctx.fillRect(-s - 2, -2, w + 2 * s + 4, h + 4)
+                ctx.globalCompositeOperation = "source-over"
+            }
+            // as on the strip: a soft ring just inside the outline. The shoulders carry it up to the
+            // strip's lower edge.
+            ctx.save()
+            trace()
+            ctx.clip()
+            ctx.beginPath()
+            if (rightShoulder) {
+                ctx.moveTo(w + s, edge)
+                ctx.quadraticCurveTo(w, edge, w, edge + s)
+            } else {
+                // an end on a floating bar has its side too; one on the screen's edge has none
+                ctx.moveTo(w, barInset > 0 ? top + topRight : h - bottomRight)
+            }
+            // rounder bottom corners than the shape's: the ring's inner edge is the outline moved in,
+            // which turns a small corner square
+            const gr = bottomRight > 0 ? Math.min(bottomRight + spread / 2, w / 2, drop / 2) : 0
+            const gl = bottomLeft > 0 ? Math.min(bottomLeft + spread / 2, w / 2, drop / 2) : 0
+            ctx.lineTo(w, h - gr)
+            ctx.quadraticCurveTo(w, h, w - gr, h)
+            ctx.lineTo(gl, h)
+            ctx.quadraticCurveTo(0, h, 0, h - gl)
+            if (leftShoulder) {
+                ctx.lineTo(0, edge + s)
+                ctx.quadraticCurveTo(0, edge, -s, edge)
+            } else if (barInset > 0) {
+                ctx.lineTo(0, top + topLeft)
+            }
+            strokeRing()
+            ctx.restore()
+            // the body, under the ring
+            ctx.globalCompositeOperation = "destination-over"
+            trace()
+            ctx.fillStyle = String(fillColor)
+            ctx.fill()
+            ctx.globalCompositeOperation = "source-over"
+        } else if (glow && w > 0) {
             // clipped to the shape, so the glow follows the rounded bottom
             const gh = Math.min(h / 2, 16)
             ctx.save()

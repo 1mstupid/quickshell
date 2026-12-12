@@ -27,6 +27,16 @@ Rectangle {
     // translucent under the Liquid glass setting, so a compositor blur shows through the card
     color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 0.92)
 
+    // a soft ring just inside the edge, under the content; Glow in the settings turns it off
+    GlowRing {
+        topLeft: root.radius
+        topRight: root.radius
+        bottomLeft: root.radius
+        bottomRight: root.radius
+        strength: 0.26
+        spread: 7
+    }
+
     Column {
         id: col
         anchors.left: parent.left

@@ -13,6 +13,7 @@ import "../app_launcher"
 import "../clipboard"
 import "../focus_notch"
 import "../drawer"
+import "../common"
 import "../../services/BarLayout.js" as BarLayout
 
 PanelWindow {
@@ -237,20 +238,67 @@ PanelWindow {
         y: root.fromEdge(Overview.open ? -(height + UserSettings.barGap) : UserSettings.barGap, height)
         Behavior on y { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
-        // the filled strip of the bar style, which the center notch sits in too
-        Rectangle {
-            // a corner rounds once both its sides are clear of the screen
-            readonly property real inner: UserSettings.barInset > 0
-                ? Math.min(UserSettings.cornerRadius, height / 2) : 0
-            readonly property real outer: UserSettings.barGap > 0 ? inner : 0
+        // Where an open panel sits, the strip steps aside: two pieces around a gap as wide as the card,
+        // so the strip's glow does not run under the panel or get cut by it, and a see-through panel
+        // shows the wallpaper there, not the strip. The lock screen covers it all, so it keeps it.
+        readonly property bool gapped: root.isOrigin && PillState.stripGap
+        // the gap, from this item's left edge: where the card is on the screen, less the strip's inset
+        readonly property real gapStart: Math.max(0, Math.min(width,
+            PillState.cardX(PillState.owner, PillState.cardWidth, root.width) - x))
+        readonly property real gapEnd: Math.min(width, gapStart + PillState.cardWidth)
 
-            visible: UserSettings.filledBar
-            anchors.fill: parent
-            topLeftRadius: UserSettings.atBottom ? inner : outer
-            topRightRadius: topLeftRadius
-            bottomLeftRadius: UserSettings.atBottom ? outer : inner
-            bottomRightRadius: bottomLeftRadius
-            color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 1)
+        // the filled strip of the bar style, which the center notch sits in too: one piece, or the
+        // two either side of the gap (the second only exists then)
+        Repeater {
+            model: 2
+
+            Rectangle {
+                id: seg
+
+                readonly property bool first: index === 0
+                // the ends facing the gap are square, flush with the panel
+                readonly property bool leftEnd: seg.first
+                readonly property bool rightEnd: !seg.first || !corners.gapped
+                // a corner rounds once both its sides are clear of the screen
+                readonly property real inner: UserSettings.barInset > 0
+                    ? Math.min(UserSettings.cornerRadius, height / 2) : 0
+                readonly property real outer: UserSettings.barGap > 0 ? inner : 0
+                // the corner by an open drawer or power menu is square: the panel carries on from it
+                // (this only shows when the strip stays whole, under a see-through panel)
+                readonly property real innerLeft: seg.leftEnd && PillState.cornerSide !== "left" ? inner : 0
+                readonly property real innerRight: seg.rightEnd && PillState.cornerSide !== "right" ? inner : 0
+                readonly property real outerLeft: seg.leftEnd ? outer : 0
+                readonly property real outerRight: seg.rightEnd ? outer : 0
+
+                visible: UserSettings.filledBar && width > 0
+                x: seg.first || !corners.gapped ? 0 : corners.gapEnd
+                width: !corners.gapped ? (seg.first ? corners.width : 0)
+                    : seg.first ? corners.gapStart : corners.width - corners.gapEnd
+                height: corners.height
+                topLeftRadius: UserSettings.atBottom ? innerLeft : outerLeft
+                topRightRadius: UserSettings.atBottom ? innerRight : outerRight
+                bottomLeftRadius: UserSettings.atBottom ? outerLeft : innerLeft
+                bottomRightRadius: UserSettings.atBottom ? outerRight : innerRight
+                color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 1)
+
+                // a ring round it, except along the screen's edges: the far side once it floats
+                // off the edge, the sides once it is inset, and the ends at the gap
+                GlowRing {
+                    topLeft: parent.topLeftRadius
+                    topRight: parent.topRightRadius
+                    bottomLeft: parent.bottomLeftRadius
+                    bottomRight: parent.bottomRightRadius
+                    edgeLeft: seg.leftEnd && UserSettings.barInset > 0
+                    edgeRight: seg.rightEnd && UserSettings.barInset > 0
+                    edgeTop: UserSettings.atBottom || UserSettings.barGap > 0
+                    edgeBottom: !UserSettings.atBottom || UserSettings.barGap > 0
+                    // it thins out toward the gap, so it does not stop dead at the panel
+                    fadeLeft: seg.leftEnd ? 0 : 28
+                    fadeRight: seg.rightEnd ? 0 : 28
+                    strength: 0.2
+                    spread: 6
+                }
+            }
         }
 
         // a click on a corner clock opens or closes the control drawer (origin screen only)
@@ -362,6 +410,7 @@ PanelWindow {
         // it fades while a panel holds the center; the islands do not, as they are in this pill
         Notch {
             x: -bodyX
+            ofStrip: true
             shadow: pill.islands && !UserSettings.pill
             glow: pill.islands && UserSettings.islandGlow
             highlight: pill.islands && UserSettings.islandGlow
