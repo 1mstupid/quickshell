@@ -132,13 +132,16 @@ Canvas {
         const edge = asBar ? Theme.effectiveBarHeight : 0
         // how far the body reaches past that edge
         const drop = Math.max(0, h - edge)
-        // a see-through fill starts at the edge, or it would darken where it overlaps the strip
-        const top = asBar && fillColor.a < 1 ? edge : 0
+        // The body starts just above the strip's lower edge, not at the screen's: the strip's own
+        // glow runs round its edges, and a body drawn over all of the strip would cut a dark hole
+        // in it. This much covers the glow along the lower edge, where the panel joins.
+        // A see-through fill starts at the edge, or it would darken where it overlaps the strip.
+        const band = UserSettings.islandGlow ? 8 : 0
+        const top = asBar ? Math.max(0, edge - (fillColor.a < 1 ? 0 : band)) : 0
         if (h <= top)
             return
         // a side without a shoulder is at an end of the strip, so it takes that end's corners
         const endR = asBar && barInset > 0 ? Math.min(corner, edge / 2, w / 2) : 0
-        const capR = barGap > 0 && top === 0 ? endR : 0
         const atEnd = endR > 0 && (!leftShoulder || !rightShoulder)
         // still inside the strip: a plain block, which cannot be told from the strip
         if (drop === 0 && !atEnd) {
@@ -149,17 +152,13 @@ Canvas {
         const r = Math.min(corner, w / 2, drop / 2)
         // in the strip, the shoulders grow in as the body comes out of it
         const s = asBar ? Math.min(shoulder, drop - r) : shoulder
-        const topLeft = leftShoulder ? 0 : capR
-        const topRight = rightShoulder ? 0 : capR
         const bottomRight = !rightShoulder && endR > 0 ? Math.max(r, endR) : bottomRightSquare ? 0 : r
         const bottomLeft = !leftShoulder && endR > 0 ? Math.max(r, endR) : bottomLeftSquare ? 0 : r
         // a fill uses up the path, so the outline is traced again for the glow clip and the stroke
         const trace = () => {
             ctx.beginPath()
-            ctx.moveTo(topLeft, top)
-            ctx.lineTo(w - topRight, top)
-            if (topRight > 0)
-                ctx.quadraticCurveTo(w, top, w, top + topRight)
+            ctx.moveTo(0, top)
+            ctx.lineTo(w, top)
             if (rightShoulder) {
                 ctx.lineTo(w, edge)
                 ctx.lineTo(w + s, edge)
@@ -173,10 +172,6 @@ Canvas {
                 ctx.lineTo(0, edge + s)
                 ctx.quadraticCurveTo(0, edge, -s, edge)
                 ctx.lineTo(0, edge)
-            }
-            if (topLeft > 0) {
-                ctx.lineTo(0, top + topLeft)
-                ctx.quadraticCurveTo(0, top, topLeft, top)
             }
             ctx.closePath()
         }
