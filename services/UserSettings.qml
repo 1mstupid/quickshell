@@ -94,7 +94,11 @@ Singleton {
     // how far the filled bar floats from the screen; barInset and barGap are 0 in the other styles
     property real barOffsetX: Schema.defaultOf("barOffsetX")
     property real barOffsetY: Schema.defaultOf("barOffsetY")
-    readonly property real barInset: filledBar ? barOffsetX : 0
+    // the bar's inset is held to what leaves it as wide as the wallpaper picker's panel, the widest
+    // panel (WallpaperPicker.bandWidth: 1050, or the screen less 48)
+    readonly property real screenWidth: Quickshell.screens.length > 0 ? Quickshell.screens[0].width : 1920
+    readonly property real maxBarInset: Math.max(0, (screenWidth - Math.min(1050, screenWidth - 48)) / 2)
+    readonly property real barInset: filledBar ? Math.min(barOffsetX, maxBarInset) : 0
     readonly property real barGap: filledBar ? barOffsetY : 0
     // the screen edge the bar sits on: "top" or "bottom"
     property string barPosition: Schema.defaultOf("barPosition")

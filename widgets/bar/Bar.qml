@@ -13,6 +13,7 @@ import "../app_launcher"
 import "../clipboard"
 import "../focus_notch"
 import "../drawer"
+import "../common"
 import "../../services/BarLayout.js" as BarLayout
 
 PanelWindow {
@@ -246,11 +247,29 @@ PanelWindow {
 
             visible: UserSettings.filledBar
             anchors.fill: parent
-            topLeftRadius: UserSettings.atBottom ? inner : outer
-            topRightRadius: topLeftRadius
-            bottomLeftRadius: UserSettings.atBottom ? outer : inner
-            bottomRightRadius: bottomLeftRadius
+            // the corner by an open drawer or power menu is square: the panel carries on from it
+            readonly property real innerLeft: PillState.cornerSide === "left" ? 0 : inner
+            readonly property real innerRight: PillState.cornerSide === "right" ? 0 : inner
+            topLeftRadius: UserSettings.atBottom ? innerLeft : outer
+            topRightRadius: UserSettings.atBottom ? innerRight : outer
+            bottomLeftRadius: UserSettings.atBottom ? outer : innerLeft
+            bottomRightRadius: UserSettings.atBottom ? outer : innerRight
             color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 1)
+
+            // a ring round it, except along the screen's edges: the far side once it floats
+            // off the edge, and the sides once it is inset
+            GlowRing {
+                topLeft: parent.topLeftRadius
+                topRight: parent.topRightRadius
+                bottomLeft: parent.bottomLeftRadius
+                bottomRight: parent.bottomRightRadius
+                edgeLeft: UserSettings.barInset > 0
+                edgeRight: UserSettings.barInset > 0
+                edgeTop: UserSettings.atBottom || UserSettings.barGap > 0
+                edgeBottom: !UserSettings.atBottom || UserSettings.barGap > 0
+                strength: 0.2
+                spread: 6
+            }
         }
 
         // a click on a corner clock opens or closes the control drawer (origin screen only)
