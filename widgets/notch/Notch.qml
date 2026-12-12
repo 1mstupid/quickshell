@@ -69,6 +69,9 @@ Canvas {
     onFillColorChanged: requestPaint()
     onAsPillChanged: requestPaint()
     onAsBarChanged: requestPaint()
+    // the paint reads it, so a panel opening or closing repaints the body
+    readonly property bool stripGap: PillState.stripGap
+    onStripGapChanged: requestPaint()
     onAtBottomChanged: requestPaint()
     // a floating filled bar has rounded ends, which a panel at an end has to share
     readonly property real barInset: UserSettings.barInset
@@ -132,8 +135,9 @@ Canvas {
         const edge = asBar ? Theme.effectiveBarHeight : 0
         // how far the body reaches past that edge
         const drop = Math.max(0, h - edge)
-        // the strip steps aside for an open panel, so the body starts at the screen's edge even when see-through
-        const top = 0
+        // a see-through fill starts at the edge, or it would darken where it overlaps the strip: only
+        // where the strip steps aside for an open panel does it start at the screen's edge
+        const top = asBar && fillColor.a < 1 && !stripGap ? edge : 0
         if (h <= top)
             return
         // a side without a shoulder is at an end of the strip, so it takes that end's corners

@@ -241,8 +241,7 @@ PanelWindow {
         // Where an open panel sits, the strip steps aside: two pieces around a gap as wide as the card,
         // so the strip's glow does not run under the panel or get cut by it, and a see-through panel
         // shows the wallpaper there, not the strip. The lock screen covers it all, so it keeps it.
-        readonly property bool gapped: root.isOrigin && PillState.active && PillState.owner !== "lock"
-            && PillState.cardWidth > 0
+        readonly property bool gapped: root.isOrigin && PillState.stripGap
         // the gap, from this item's left edge: where the card is on the screen, less the strip's inset
         readonly property real gapStart: Math.max(0, Math.min(width,
             PillState.cardX(PillState.owner, PillState.cardWidth, root.width) - x))
