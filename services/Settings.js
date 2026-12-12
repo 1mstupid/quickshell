@@ -96,8 +96,9 @@ const SETTINGS = [
     { key: "morphPeriod", type: "number", def: 0.4, min: 0.3, max: 2.0, step: 0.05, group: "appearance", label: "Panel bounce" },
     // the focus strip as translucent glass, so a compositor blur behind it can show through
     { key: "liquidGlass", type: "bool", def: false, group: "appearance", label: "Liquid glass" },
-    // the accent glow and hairline on the island outlines (the notch style with islands)
-    { key: "islandGlow", type: "bool", def: true, group: "appearance", label: "Island glow" },
+    // the accent glow and hairline on the islands, the filled bar, the widget cards and the
+    // settings window
+    { key: "islandGlow", type: "bool", def: true, group: "appearance", label: "Glow" },
 
     // the bar's media module: the cover in a round frame with the track's progress round it
     { key: "mediaArt", type: "bool", def: false, group: "media", label: "Album art" },

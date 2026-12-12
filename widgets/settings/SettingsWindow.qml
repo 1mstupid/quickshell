@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "../../services"
+import "../common"
 import "../../services/Settings.js" as Schema
 
 // The settings panel: a window of its own, in the middle of the screen, with a sidebar of
@@ -133,6 +134,20 @@ PanelWindow {
         border.color: Qt.alpha(Theme.fg, 0.08)
         opacity: root.t
         scale: 0.97 + 0.03 * root.t
+
+        // the glow along the bottom edge, as the panels have
+        GlowRing {
+            topLeft: panel.radius
+            topRight: panel.radius
+            bottomLeft: panel.radius
+            bottomRight: panel.radius
+            top: false
+            left: false
+            right: false
+            hairline: false
+            strength: 0.25
+            spread: 16
+        }
 
         // here, not on `keys`, so Tab from a text field gets this far too
         Keys.onTabPressed: root.stepPage(1)

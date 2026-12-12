@@ -13,6 +13,7 @@ import "../app_launcher"
 import "../clipboard"
 import "../focus_notch"
 import "../drawer"
+import "../common"
 import "../../services/BarLayout.js" as BarLayout
 
 PanelWindow {
@@ -254,6 +255,21 @@ PanelWindow {
             bottomLeftRadius: UserSettings.atBottom ? outer : innerLeft
             bottomRightRadius: UserSettings.atBottom ? outer : innerRight
             color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 1)
+
+            // a ring round it, except along the screen's edges: the far side once it floats
+            // off the edge, and the sides once it is inset
+            GlowRing {
+                topLeft: parent.topLeftRadius
+                topRight: parent.topRightRadius
+                bottomLeft: parent.bottomLeftRadius
+                bottomRight: parent.bottomRightRadius
+                left: UserSettings.barInset > 0
+                right: UserSettings.barInset > 0
+                top: UserSettings.atBottom || UserSettings.barGap > 0
+                bottom: !UserSettings.atBottom || UserSettings.barGap > 0
+                strength: 0.2
+                spread: 6
+            }
         }
 
         // a click on a corner clock opens or closes the control drawer (origin screen only)
