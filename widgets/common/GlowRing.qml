@@ -53,10 +53,14 @@ Canvas {
     onVisibleChanged: if (visible) requestPaint()
 
     // a rounded rectangle, each corner clamped so a small surface does not fold over itself
-    function trace(ctx, x, y, w, h) {
+    // `more` rounds the corners further (the glow's, not the hairline's): the glow's inner edge is
+    // the outline moved in, which turns a small corner square, so its corners are rounder than the shape's
+    function trace(ctx, x, y, w, h, more) {
         const m = Math.min(w, h) / 2
-        const tl = Math.min(topLeft, m), tr = Math.min(topRight, m)
-        const br = Math.min(bottomRight, m), bl = Math.min(bottomLeft, m)
+        const tl = topLeft > 0 ? Math.min(topLeft + more, m) : 0
+        const tr = topRight > 0 ? Math.min(topRight + more, m) : 0
+        const br = bottomRight > 0 ? Math.min(bottomRight + more, m) : 0
+        const bl = bottomLeft > 0 ? Math.min(bottomLeft + more, m) : 0
         ctx.beginPath()
         ctx.moveTo(x + tl, y)
         ctx.lineTo(x + w - tr, y)
@@ -96,7 +100,7 @@ Canvas {
         const h = height - y - (edgeBottom ? 0 : -out)
 
         ctx.save()
-        trace(ctx, 0, 0, width, height)
+        trace(ctx, 0, 0, width, height, 0)
         ctx.clip()
         // wide, faint strokes first: each pass adds to the ones before, so the glow is
         // strongest at the edge and fades inwards. Half of each stroke is outside the clip.
@@ -105,7 +109,7 @@ Canvas {
         ctx.strokeStyle = ramp(ctx, accentColor, alpha)
         for (let i = steps; i >= 1; i--) {
             ctx.lineWidth = 2 * spread * i / steps
-            trace(ctx, x, y, w, h)
+            trace(ctx, x, y, w, h, spread / 2)
             ctx.stroke()
         }
         ctx.restore()
@@ -113,7 +117,7 @@ Canvas {
         if (hairline) {
             ctx.lineWidth = 1
             ctx.strokeStyle = ramp(ctx, textColor, 0.14)
-            trace(ctx, x + 0.5, y + 0.5, w - 1, h - 1)
+            trace(ctx, x + 0.5, y + 0.5, w - 1, h - 1, 0)
             ctx.stroke()
         }
     }

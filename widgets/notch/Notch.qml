@@ -195,6 +195,7 @@ Canvas {
         ctx.fillStyle = String(fillColor)
         ctx.fill()
         if (glow && w > 0 && asBar && !island) {
+            const steps = 16, spread = 6, strength = 0.2
             // as on the strip: a soft ring just inside the outline, not along the top, where the panel
             // joins the strip or the screen's edge. The shoulders carry it up to the strip's lower edge.
             ctx.save()
@@ -208,10 +209,14 @@ Canvas {
                 // an end on a floating bar has its side too; one on the screen's edge has none
                 ctx.moveTo(w, barInset > 0 ? top + topRight : h - bottomRight)
             }
-            ctx.lineTo(w, h - bottomRight)
-            ctx.quadraticCurveTo(w, h, w - bottomRight, h)
-            ctx.lineTo(bottomLeft, h)
-            ctx.quadraticCurveTo(0, h, 0, h - bottomLeft)
+            // rounder bottom corners than the shape's: the ring's inner edge is the outline moved in,
+            // which turns a small corner square
+            const gr = bottomRight > 0 ? Math.min(bottomRight + spread / 2, w / 2, drop / 2) : 0
+            const gl = bottomLeft > 0 ? Math.min(bottomLeft + spread / 2, w / 2, drop / 2) : 0
+            ctx.lineTo(w, h - gr)
+            ctx.quadraticCurveTo(w, h, w - gr, h)
+            ctx.lineTo(gl, h)
+            ctx.quadraticCurveTo(0, h, 0, h - gl)
             if (leftShoulder) {
                 ctx.lineTo(0, edge + s)
                 ctx.quadraticCurveTo(0, edge, -s, edge)
@@ -219,7 +224,6 @@ Canvas {
                 ctx.lineTo(0, top + topLeft)
             }
             // wide, faint strokes first, each adding to the ones before: strongest at the edge
-            const steps = 16, spread = 6, strength = 0.2
             const a = 1 - Math.pow(1 - strength, 1 / steps)
             ctx.strokeStyle = String(Qt.alpha(accentColor, a))
             for (let i = steps; i >= 1; i--) {
