@@ -263,10 +263,10 @@ PanelWindow {
                 topRight: parent.topRightRadius
                 bottomLeft: parent.bottomLeftRadius
                 bottomRight: parent.bottomRightRadius
-                left: UserSettings.barInset > 0
-                right: UserSettings.barInset > 0
-                top: UserSettings.atBottom || UserSettings.barGap > 0
-                bottom: !UserSettings.atBottom || UserSettings.barGap > 0
+                edgeLeft: UserSettings.barInset > 0
+                edgeRight: UserSettings.barInset > 0
+                edgeTop: UserSettings.atBottom || UserSettings.barGap > 0
+                edgeBottom: !UserSettings.atBottom || UserSettings.barGap > 0
                 strength: 0.2
                 spread: 6
             }

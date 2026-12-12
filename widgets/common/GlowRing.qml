@@ -3,7 +3,7 @@ import "../../services"
 
 // An accent glow just inside the edge of the surface it sits on, and a hairline in the text
 // colour along that edge. It follows the surface's rounded corners (`topLeft` and the others,
-// in px). `edges` says which sides are drawn: a side that lies on the screen's edge has none.
+// in px). The `edge...` flags say which sides are drawn: a side that lies on the screen's edge has none.
 // Put it above the surface and under what is on it. Off with the Glow setting.
 Canvas {
     id: root
@@ -13,10 +13,10 @@ Canvas {
     property real topRight: 0
     property real bottomRight: 0
     property real bottomLeft: 0
-    property bool top: true
-    property bool right: true
-    property bool bottom: true
-    property bool left: true
+    property bool edgeTop: true
+    property bool edgeRight: true
+    property bool edgeBottom: true
+    property bool edgeLeft: true
     // the glow's strongest alpha at the edge, and how far in it reaches
     property real strength: 0.28
     property real spread: 8
@@ -40,10 +40,10 @@ Canvas {
     onTopRightChanged: requestPaint()
     onBottomRightChanged: requestPaint()
     onBottomLeftChanged: requestPaint()
-    onTopChanged: requestPaint()
-    onRightChanged: requestPaint()
-    onBottomChanged: requestPaint()
-    onLeftChanged: requestPaint()
+    onEdgeTopChanged: requestPaint()
+    onEdgeRightChanged: requestPaint()
+    onEdgeBottomChanged: requestPaint()
+    onEdgeLeftChanged: requestPaint()
     onVisibleChanged: if (visible) requestPaint()
 
     // a rounded rectangle, each corner clamped so a small surface does not fold over itself
@@ -71,10 +71,10 @@ Canvas {
             return
         // a side with no glow is moved out past the surface, where the clip hides it
         const out = spread * 2 + 4
-        const x = left ? 0 : -out
-        const y = top ? 0 : -out
-        const w = width - x - (right ? 0 : -out)
-        const h = height - y - (bottom ? 0 : -out)
+        const x = edgeLeft ? 0 : -out
+        const y = edgeTop ? 0 : -out
+        const w = width - x - (edgeRight ? 0 : -out)
+        const h = height - y - (edgeBottom ? 0 : -out)
 
         ctx.save()
         trace(ctx, 0, 0, width, height)

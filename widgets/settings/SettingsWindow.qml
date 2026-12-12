@@ -141,9 +141,9 @@ PanelWindow {
             topRight: panel.radius
             bottomLeft: panel.radius
             bottomRight: panel.radius
-            top: false
-            left: false
-            right: false
+            edgeTop: false
+            edgeLeft: false
+            edgeRight: false
             hairline: false
             strength: 0.25
             spread: 16
