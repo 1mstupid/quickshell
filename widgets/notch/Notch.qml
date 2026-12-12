@@ -195,8 +195,8 @@ Canvas {
         ctx.fillStyle = String(fillColor)
         ctx.fill()
         if (glow && w > 0 && asBar && !island) {
-            // as on the strip: a soft ring just inside the outline, not along the top, where the panel
-            // joins the strip or the screen's edge. The shoulders carry it up to the strip's lower edge.
+            // as on the strip: a soft ring just inside the outline. The shoulders carry it up to the
+            // strip's lower edge; the line along the strip's lower edge itself has none.
             ctx.save()
             trace()
             ctx.clip()
@@ -217,6 +217,21 @@ Canvas {
                 ctx.quadraticCurveTo(0, edge, -s, edge)
             } else if (barInset > 0) {
                 ctx.lineTo(0, top + topLeft)
+            }
+            // Where the strip steps aside for the panel, its top and the sides up to it have the ring too
+            // (a see-through body that starts at the strip's lower edge has no top of its own).
+            if (top === 0) {
+                const sl = leftShoulder || barInset > 0, sr = rightShoulder || barInset > 0
+                ctx.moveTo(sl ? 0 : topLeft, sl ? edge : top)
+                if (sl)
+                    ctx.lineTo(0, top + topLeft)
+                if (topLeft > 0)
+                    ctx.quadraticCurveTo(0, top, topLeft, top)
+                ctx.lineTo(w - topRight, top)
+                if (topRight > 0)
+                    ctx.quadraticCurveTo(w, top, w, top + topRight)
+                if (sr)
+                    ctx.lineTo(w, edge)
             }
             // wide, faint strokes first, each adding to the ones before: strongest at the edge
             const steps = 6, spread = 7, strength = 0.26
