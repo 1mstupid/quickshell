@@ -32,6 +32,10 @@ Canvas {
     // hairline fades in from the edge, where the screen border line takes over
     property bool island: false
 
+    // the bar's own pill, which is part of the strip: it stays below the strip's edge even where
+    // the strip is cut for a panel, or it would show over that panel as it fades out
+    property bool ofStrip: false
+
     // false where there is no filled strip behind the notch, as on the lock screen
     property bool inBar: true
 
@@ -137,7 +141,7 @@ Canvas {
         const drop = Math.max(0, h - edge)
         // a see-through fill starts at the edge, or it would darken where it overlaps the strip: only
         // where the strip steps aside for an open panel does it start at the screen's edge
-        const top = asBar && fillColor.a < 1 && !stripGap ? edge : 0
+        const top = asBar && fillColor.a < 1 && (ofStrip || !stripGap) ? edge : 0
         if (h <= top)
             return
         // a side without a shoulder is at an end of the strip, so it takes that end's corners

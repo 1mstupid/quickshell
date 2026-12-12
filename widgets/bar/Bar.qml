@@ -407,6 +407,7 @@ PanelWindow {
         // it fades while a panel holds the center; the islands do not, as they are in this pill
         Notch {
             x: -bodyX
+            ofStrip: true
             shadow: pill.islands && !UserSettings.pill
             glow: pill.islands && UserSettings.islandGlow
             highlight: pill.islands && UserSettings.islandGlow
