@@ -107,6 +107,7 @@ Singleton {
     readonly property bool cornerModules: !pill
     // 26 is the control panel's, the one the others follow
     property real cornerRadius: Schema.defaultOf("cornerRadius")
+    property real barScale: Schema.defaultOf("barScale")
     // the panel morph: its time in ms, and the period of the elastic curve (see PillState)
     property real morphMs: Schema.defaultOf("morphMs")
     property real morphPeriod: Schema.defaultOf("morphPeriod")
