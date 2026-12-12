@@ -53,13 +53,16 @@ Canvas {
 
     // a soft shadow falls below the body, so the canvas has room for it under the body
     property bool shadow: false
-    // the shadow is a GPU effect on the layer: it follows the morph without a blur on each frame
-    readonly property int shadowRoom: shadow && !atBottom ? Math.round(18 * Theme.barScale) : 0
+    // The shadow is a GPU effect on the layer: it follows the morph without a blur on each frame.
+    // Not on the filled strip: there it would fall on the strip beside the panel, and show through
+    // a see-through body.
+    readonly property bool casts: shadow && !atBottom && !asBar
+    readonly property int shadowRoom: casts ? Math.round(18 * Theme.barScale) : 0
 
     width: bodyWidth + bodyX + (rightShoulder && !asPill ? shoulder : 0)
     height: bodyHeight + shadowRoom
 
-    layer.enabled: shadow && !atBottom
+    layer.enabled: casts
     layer.effect: MultiEffect {
         shadowEnabled: true
         shadowColor: "#000000"
