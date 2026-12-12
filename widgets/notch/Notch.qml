@@ -219,7 +219,7 @@ Canvas {
                 ctx.lineTo(0, top + topLeft)
             }
             // wide, faint strokes first, each adding to the ones before: strongest at the edge
-            const steps = 16, spread = 9, strength = 0.26
+            const steps = 16, spread = 6, strength = 0.2
             const a = 1 - Math.pow(1 - strength, 1 / steps)
             ctx.strokeStyle = String(Qt.alpha(accentColor, a))
             for (let i = steps; i >= 1; i--) {
