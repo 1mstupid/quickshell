@@ -194,7 +194,39 @@ Canvas {
         trace()
         ctx.fillStyle = String(fillColor)
         ctx.fill()
-        if (glow && w > 0) {
+        if (glow && w > 0 && asBar && !island) {
+            // as on the strip: a soft ring just inside the outline, not along the top, where the panel
+            // joins the strip or the screen's edge. The shoulders carry it up to the strip's lower edge.
+            ctx.save()
+            trace()
+            ctx.clip()
+            ctx.beginPath()
+            if (rightShoulder) {
+                ctx.moveTo(w + s, edge)
+                ctx.quadraticCurveTo(w, edge, w, edge + s)
+            } else {
+                // an end on a floating bar has its side too; one on the screen's edge has none
+                ctx.moveTo(w, barInset > 0 ? top + topRight : h - bottomRight)
+            }
+            ctx.lineTo(w, h - bottomRight)
+            ctx.quadraticCurveTo(w, h, w - bottomRight, h)
+            ctx.lineTo(bottomLeft, h)
+            ctx.quadraticCurveTo(0, h, 0, h - bottomLeft)
+            if (leftShoulder) {
+                ctx.lineTo(0, edge + s)
+                ctx.quadraticCurveTo(0, edge, -s, edge)
+            } else if (barInset > 0) {
+                ctx.lineTo(0, top + topLeft)
+            }
+            // wide, faint strokes first, each adding to the ones before: strongest at the edge
+            const steps = 6, spread = 7, strength = 0.26
+            ctx.strokeStyle = String(Qt.alpha(accentColor, 1 - Math.pow(1 - strength, 1 / steps)))
+            for (let i = steps; i >= 1; i--) {
+                ctx.lineWidth = 2 * spread * i / steps
+                ctx.stroke()
+            }
+            ctx.restore()
+        } else if (glow && w > 0) {
             // clipped to the shape, so the glow follows the rounded bottom
             const gh = Math.min(h / 2, 16)
             ctx.save()
