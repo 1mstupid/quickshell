@@ -100,7 +100,7 @@ Canvas {
         ctx.clip()
         // wide, faint strokes first: each pass adds to the ones before, so the glow is
         // strongest at the edge and fades inwards. Half of each stroke is outside the clip.
-        const steps = 6
+        const steps = 16
         const alpha = 1 - Math.pow(1 - strength, 1 / steps)
         ctx.strokeStyle = ramp(ctx, accentColor, alpha)
         for (let i = steps; i >= 1; i--) {
