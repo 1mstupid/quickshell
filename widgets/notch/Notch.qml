@@ -132,8 +132,8 @@ Canvas {
         const edge = asBar ? Theme.effectiveBarHeight : 0
         // how far the body reaches past that edge
         const drop = Math.max(0, h - edge)
-        // a see-through fill starts at the edge, or it would darken where it overlaps the strip
-        const top = asBar && fillColor.a < 1 ? edge : 0
+        // the strip steps aside for an open panel, so the body starts at the screen's edge even when see-through
+        const top = 0
         if (h <= top)
             return
         // a side without a shoulder is at an end of the strip, so it takes that end's corners
