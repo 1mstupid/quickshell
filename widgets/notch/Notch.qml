@@ -191,13 +191,52 @@ Canvas {
             }
             ctx.closePath()
         }
-        trace()
-        ctx.fillStyle = String(fillColor)
-        ctx.fill()
-        if (glow && w > 0 && asBar && !island) {
+        // on the strip the ring is drawn first and the body beneath it: the top of the ring thins out
+        // toward its ends by a mask, which only works while the ring is all that is on the canvas
+        const ring = glow && w > 0 && asBar && !island
+        if (!ring) {
+            trace()
+            ctx.fillStyle = String(fillColor)
+            ctx.fill()
+        }
+        if (ring) {
             const steps = 16, spread = 6, strength = 0.2
-            // as on the strip: a soft ring just inside the outline, not along the top, where the panel
-            // joins the strip or the screen's edge. The shoulders carry it up to the strip's lower edge.
+            // wide, faint strokes first, each adding to the ones before: strongest at the edge
+            const a = 1 - Math.pow(1 - strength, 1 / steps)
+            const strokeRing = () => {
+                for (let i = steps; i >= 1; i--) {
+                    ctx.lineWidth = 2 * spread * i / steps
+                    ctx.stroke()
+                }
+            }
+            ctx.strokeStyle = String(Qt.alpha(accentColor, a))
+            // Where the strip steps aside for the panel, its top has the ring too, thinning out toward
+            // both ends so it does not close the panel off from the strip beside it. A see-through body
+            // that starts at the strip's lower edge has no top of its own.
+            if (top === 0) {
+                ctx.save()
+                trace()
+                ctx.clip()
+                ctx.beginPath()
+                ctx.moveTo(0, top)
+                ctx.lineTo(w, top)
+                strokeRing()
+                ctx.restore()
+                // a mask on the whole ring, not a gradient on each stroke: those are too faint to
+                // fade in smooth steps and came out as blocks
+                const fade = Math.min(0.5, 28 / w)
+                const g = ctx.createLinearGradient(0, 0, w, 0)
+                g.addColorStop(0, "#00000000")
+                g.addColorStop(fade, "#ff000000")
+                g.addColorStop(1 - fade, "#ff000000")
+                g.addColorStop(1, "#00000000")
+                ctx.globalCompositeOperation = "destination-in"
+                ctx.fillStyle = g
+                ctx.fillRect(-s - 2, -2, w + 2 * s + 4, h + 4)
+                ctx.globalCompositeOperation = "source-over"
+            }
+            // as on the strip: a soft ring just inside the outline. The shoulders carry it up to the
+            // strip's lower edge.
             ctx.save()
             trace()
             ctx.clip()
@@ -223,33 +262,14 @@ Canvas {
             } else if (barInset > 0) {
                 ctx.lineTo(0, top + topLeft)
             }
-            // wide, faint strokes first, each adding to the ones before: strongest at the edge
-            const a = 1 - Math.pow(1 - strength, 1 / steps)
-            ctx.strokeStyle = String(Qt.alpha(accentColor, a))
-            for (let i = steps; i >= 1; i--) {
-                ctx.lineWidth = 2 * spread * i / steps
-                ctx.stroke()
-            }
-            // Where the strip steps aside for the panel, its top has the ring too, thinning out toward
-            // both ends so it does not close the panel off from the strip beside it. A see-through body
-            // that starts at the strip's lower edge has no top of its own.
-            if (top === 0 && w > 0) {
-                const fade = Math.min(0.5, 28 / w)
-                const g = ctx.createLinearGradient(0, 0, w, 0)
-                g.addColorStop(0, String(Qt.alpha(accentColor, 0)))
-                g.addColorStop(fade, String(Qt.alpha(accentColor, a)))
-                g.addColorStop(1 - fade, String(Qt.alpha(accentColor, a)))
-                g.addColorStop(1, String(Qt.alpha(accentColor, 0)))
-                ctx.strokeStyle = g
-                ctx.beginPath()
-                ctx.moveTo(0, top)
-                ctx.lineTo(w, top)
-                for (let i = steps; i >= 1; i--) {
-                    ctx.lineWidth = 2 * spread * i / steps
-                    ctx.stroke()
-                }
-            }
+            strokeRing()
             ctx.restore()
+            // the body, under the ring
+            ctx.globalCompositeOperation = "destination-over"
+            trace()
+            ctx.fillStyle = String(fillColor)
+            ctx.fill()
+            ctx.globalCompositeOperation = "source-over"
         } else if (glow && w > 0) {
             // clipped to the shape, so the glow follows the rounded bottom
             const gh = Math.min(h / 2, 16)

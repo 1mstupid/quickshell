@@ -74,19 +74,6 @@ Canvas {
         ctx.closePath()
     }
 
-    // `color` at `alpha`, thinning to nothing across the fading ends
-    function ramp(ctx, color, alpha) {
-        if (fadeLeft <= 0 && fadeRight <= 0)
-            return String(Qt.alpha(color, alpha))
-        const g = ctx.createLinearGradient(0, 0, width, 0)
-        const l = Math.min(0.5, fadeLeft / width), r = Math.max(0.5, 1 - fadeRight / width)
-        g.addColorStop(0, String(Qt.alpha(color, fadeLeft > 0 ? 0 : alpha)))
-        g.addColorStop(l, String(Qt.alpha(color, alpha)))
-        g.addColorStop(r, String(Qt.alpha(color, alpha)))
-        g.addColorStop(1, String(Qt.alpha(color, fadeRight > 0 ? 0 : alpha)))
-        return g
-    }
-
     onPaint: {
         const ctx = getContext("2d")
         ctx.reset()
@@ -106,7 +93,7 @@ Canvas {
         // strongest at the edge and fades inwards. Half of each stroke is outside the clip.
         const steps = 16
         const alpha = 1 - Math.pow(1 - strength, 1 / steps)
-        ctx.strokeStyle = ramp(ctx, accentColor, alpha)
+        ctx.strokeStyle = String(Qt.alpha(accentColor, alpha))
         for (let i = steps; i >= 1; i--) {
             ctx.lineWidth = 2 * spread * i / steps
             trace(ctx, x, y, w, h, spread / 2)
@@ -116,9 +103,23 @@ Canvas {
 
         if (hairline) {
             ctx.lineWidth = 1
-            ctx.strokeStyle = ramp(ctx, textColor, 0.14)
+            ctx.strokeStyle = String(Qt.alpha(textColor, 0.14))
             trace(ctx, x + 0.5, y + 0.5, w - 1, h - 1, 0)
             ctx.stroke()
+        }
+
+        // The ends that fade are a mask over the whole ring, not a gradient on each of its strokes:
+        // those are too faint to fade in smooth steps and came out as blocks.
+        if (fadeLeft > 0 || fadeRight > 0) {
+            const l = Math.min(0.5, fadeLeft / width), r = Math.max(0.5, 1 - fadeRight / width)
+            const g = ctx.createLinearGradient(0, 0, width, 0)
+            g.addColorStop(0, fadeLeft > 0 ? "#00000000" : "#ff000000")
+            g.addColorStop(l, "#ff000000")
+            g.addColorStop(r, "#ff000000")
+            g.addColorStop(1, fadeRight > 0 ? "#00000000" : "#ff000000")
+            ctx.globalCompositeOperation = "destination-in"
+            ctx.fillStyle = g
+            ctx.fillRect(0, 0, width, height)
         }
     }
 }
