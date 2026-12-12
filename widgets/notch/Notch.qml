@@ -220,10 +220,30 @@ Canvas {
             }
             // wide, faint strokes first, each adding to the ones before: strongest at the edge
             const steps = 16, spread = 9, strength = 0.26
-            ctx.strokeStyle = String(Qt.alpha(accentColor, 1 - Math.pow(1 - strength, 1 / steps)))
+            const a = 1 - Math.pow(1 - strength, 1 / steps)
+            ctx.strokeStyle = String(Qt.alpha(accentColor, a))
             for (let i = steps; i >= 1; i--) {
                 ctx.lineWidth = 2 * spread * i / steps
                 ctx.stroke()
+            }
+            // Where the strip steps aside for the panel, its top has the ring too, thinning out toward
+            // both ends so it does not close the panel off from the strip beside it. A see-through body
+            // that starts at the strip's lower edge has no top of its own.
+            if (top === 0 && w > 0) {
+                const fade = Math.min(0.5, 28 / w)
+                const g = ctx.createLinearGradient(0, 0, w, 0)
+                g.addColorStop(0, String(Qt.alpha(accentColor, 0)))
+                g.addColorStop(fade, String(Qt.alpha(accentColor, a)))
+                g.addColorStop(1 - fade, String(Qt.alpha(accentColor, a)))
+                g.addColorStop(1, String(Qt.alpha(accentColor, 0)))
+                ctx.strokeStyle = g
+                ctx.beginPath()
+                ctx.moveTo(0, top)
+                ctx.lineTo(w, top)
+                for (let i = steps; i >= 1; i--) {
+                    ctx.lineWidth = 2 * spread * i / steps
+                    ctx.stroke()
+                }
             }
             ctx.restore()
         } else if (glow && w > 0) {
