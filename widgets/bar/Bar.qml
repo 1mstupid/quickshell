@@ -292,6 +292,9 @@ PanelWindow {
                     edgeRight: seg.rightEnd && UserSettings.barInset > 0
                     edgeTop: UserSettings.atBottom || UserSettings.barGap > 0
                     edgeBottom: !UserSettings.atBottom || UserSettings.barGap > 0
+                    // it thins out toward the gap, so it does not stop dead at the panel
+                    fadeLeft: seg.leftEnd ? 0 : 28
+                    fadeRight: seg.rightEnd ? 0 : 28
                     strength: 0.2
                     spread: 6
                 }

@@ -21,6 +21,10 @@ Canvas {
     property real strength: 0.28
     property real spread: 8
     property bool hairline: true
+    // how far in from a side the glow and hairline fade out, in px, so they end softly where the
+    // surface meets another instead of stopping dead
+    property real fadeLeft: 0
+    property real fadeRight: 0
 
     // bound here, so a colorscheme change repaints it
     readonly property color accentColor: Theme.accent
@@ -36,6 +40,8 @@ Canvas {
     onStrengthChanged: requestPaint()
     onSpreadChanged: requestPaint()
     onHairlineChanged: requestPaint()
+    onFadeLeftChanged: requestPaint()
+    onFadeRightChanged: requestPaint()
     onTopLeftChanged: requestPaint()
     onTopRightChanged: requestPaint()
     onBottomRightChanged: requestPaint()
@@ -64,6 +70,19 @@ Canvas {
         ctx.closePath()
     }
 
+    // `color` at `alpha`, thinning to nothing across the fading ends
+    function ramp(ctx, color, alpha) {
+        if (fadeLeft <= 0 && fadeRight <= 0)
+            return String(Qt.alpha(color, alpha))
+        const g = ctx.createLinearGradient(0, 0, width, 0)
+        const l = Math.min(0.5, fadeLeft / width), r = Math.max(0.5, 1 - fadeRight / width)
+        g.addColorStop(0, String(Qt.alpha(color, fadeLeft > 0 ? 0 : alpha)))
+        g.addColorStop(l, String(Qt.alpha(color, alpha)))
+        g.addColorStop(r, String(Qt.alpha(color, alpha)))
+        g.addColorStop(1, String(Qt.alpha(color, fadeRight > 0 ? 0 : alpha)))
+        return g
+    }
+
     onPaint: {
         const ctx = getContext("2d")
         ctx.reset()
@@ -83,7 +102,7 @@ Canvas {
         // strongest at the edge and fades inwards. Half of each stroke is outside the clip.
         const steps = 6
         const alpha = 1 - Math.pow(1 - strength, 1 / steps)
-        ctx.strokeStyle = String(Qt.alpha(accentColor, alpha))
+        ctx.strokeStyle = ramp(ctx, accentColor, alpha)
         for (let i = steps; i >= 1; i--) {
             ctx.lineWidth = 2 * spread * i / steps
             trace(ctx, x, y, w, h)
@@ -93,7 +112,7 @@ Canvas {
 
         if (hairline) {
             ctx.lineWidth = 1
-            ctx.strokeStyle = String(Qt.alpha(textColor, 0.14))
+            ctx.strokeStyle = ramp(ctx, textColor, 0.14)
             trace(ctx, x + 0.5, y + 0.5, w - 1, h - 1)
             ctx.stroke()
         }
