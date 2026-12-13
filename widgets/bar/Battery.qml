@@ -81,7 +81,7 @@ Row {
         anchors.verticalCenter: parent.verticalCenter
         text: root.pct + "%"
         font.family: Theme.fontFamilyAlt
-        font.pixelSize: 11
+        font.pixelSize: Math.round(11 * Theme.barScale / 0.95)
         font.bold: true
         color: root.low ? Theme.red : (root.charging ? Theme.accent : Theme.fg)
     }

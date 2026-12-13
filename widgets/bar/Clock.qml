@@ -33,7 +33,7 @@ Item {
         id: digits
         text: "0"
         font.family: Theme.fontFamilyRounded
-        font.pixelSize: 15
+        font.pixelSize: Math.round(15 * Theme.barScale / 0.95)
         font.bold: true
     }
     readonly property real lift: timeText.height / 2
@@ -55,7 +55,7 @@ Item {
                 : Qt.formatDateTime(clock.date, root.flipped ? UserSettings.dateFormat : UserSettings.clockFormat)
             // SF Rounded, as the lock screen's clock, so the handoff between them is the same glyphs
             font.family: Theme.fontFamilyRounded
-            font.pixelSize: 15
+            font.pixelSize: Math.round(15 * Theme.barScale / 0.95)
             font.bold: true
             color: Theme.fg
         }

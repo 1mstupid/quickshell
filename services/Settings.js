@@ -83,6 +83,8 @@ const SETTINGS = [
     { key: "barOrder", type: "text", def: "auto", inline: true, group: "bar", label: "Module order" },
 
 
+    // the size of the bar's text, icons and modules; 0.95 is the default look
+    { key: "barScale", type: "number", def: 0.95, min: 0.6, max: 1.4, step: 0.05, group: "bar", label: "Bar scale" },
     { key: "cornerRadius", type: "number", def: 26, min: 0, max: 40, step: 1, unit: "px", group: "bar", label: "Corner radius" },
 
     // fonts: the body font is all the text and the icons, so it should be a Nerd Font; the display
