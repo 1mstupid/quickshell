@@ -24,7 +24,11 @@ Item {
         readonly property color ringColor: Pomodoro.done ? Theme.red
             : Pomodoro.paused ? Theme.disabled : Theme.accent
 
+        // the track follows the theme too, or it keeps the old tint until the arc next moves
+        readonly property color trackColor: Qt.alpha(Theme.fg, 0.15)
+
         onRingColorChanged: requestPaint()
+        onTrackColorChanged: requestPaint()
         onPaint: {
             const ctx = getContext("2d")
             const c = width / 2
@@ -33,7 +37,7 @@ Item {
             ctx.reset()
             ctx.lineWidth = 1.75
 
-            ctx.strokeStyle = String(Qt.alpha(Theme.fg, 0.15))
+            ctx.strokeStyle = String(trackColor)
             ctx.beginPath()
             ctx.arc(c, c, r, 0, 2 * Math.PI)
             ctx.stroke()
