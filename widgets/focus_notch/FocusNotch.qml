@@ -487,6 +487,10 @@ Item {
                 if (root.stage !== "open" && (root.canTake || root.stage === "hover"
                         || PillState.owner === "drawer"))
                     root.show("open")
+                // refused (another panel or the overview has the pill): drop the request,
+                // or the next toggle only undoes it
+                if (root.stage === "")
+                    FocusNotchState.openRequested = false
             } else if (root.stage !== "") {
                 root.close()
             }
