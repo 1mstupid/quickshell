@@ -13,9 +13,10 @@ Item {
     property bool flipped: false
     readonly property bool both: UserSettings.clockShows === "both"
 
+    // neither the time nor the date format shows seconds, so one wake a minute is enough
     SystemClock {
         id: clock
-        precision: SystemClock.Seconds
+        precision: SystemClock.Minutes
     }
 
     // only the right button, so the left one reaches what is under the clock
