@@ -1,12 +1,11 @@
+pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
 
-Item {
+// Whether wf-recorder is running, and for how long. A singleton, so one probe serves every bar.
+Singleton {
     id: root
-
-    width: 0
-    height: 0
 
     readonly property string script: "/etc/profiles/per-user/waltz/bin/record"
     property bool recording: false
