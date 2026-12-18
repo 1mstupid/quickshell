@@ -95,7 +95,7 @@ Item {
                         dev: p[0],
                         type: p[1],
                         state: p[2],
-                        conn: p.slice(3).join(":")
+                        conn: p.slice(3).join(":").replace(/\\:/g, ":")
                     })
             }
         }
@@ -129,7 +129,8 @@ Item {
                 if (p.length < 2)
                     return
                 const type = p[p.length - 1]
-                const name = p.slice(0, p.length - 1).join(":")
+                // nmcli escapes a colon in a name as "\:", as in the scan list below
+                const name = p.slice(0, p.length - 1).join(":").replace(/\\:/g, ":")
                 if (type.indexOf("wireless") !== -1)
                     panel._saved.push(name)
             }
