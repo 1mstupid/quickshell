@@ -812,7 +812,8 @@ Item {
                 precision: SystemClock.Minutes
             }
             // the same MPRIS state the bar's media wave and the Home page read
-            MediaState { id: idleMedia }
+            // only the title, artist and art show, so the position tick stays off
+            MediaState { id: idleMedia; active: false }
 
             Column {
                 anchors.left: parent.left

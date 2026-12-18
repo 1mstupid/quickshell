@@ -13,7 +13,8 @@ Item {
     implicitWidth: row.implicitWidth
     implicitHeight: 14
 
-    MediaState { id: media }
+    // the wave never reads the position, which otherwise ticks four times a second while playing
+    MediaState { id: media; active: false }
 
     // 1 while playing, eased to 0 on a pause: how far the bars follow their swing
     property real energy: media.playing ? 1 : 0
