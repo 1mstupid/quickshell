@@ -45,7 +45,8 @@ Item {
                     return
                 const active = p[p.length - 1] === "yes"
                 const type = p[p.length - 2]
-                const name = p.slice(0, p.length - 2).join(":")
+                // nmcli escapes a colon in a name as "\:", and `nmcli c up id` needs the plain name
+                const name = p.slice(0, p.length - 2).join(":").replace(/\\:/g, ":")
 
                 if (type === "vpn" || type === "wireguard")
                     panel._vpns.push({ name: name, active: active, external: false })
