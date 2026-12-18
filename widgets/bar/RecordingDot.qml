@@ -6,7 +6,7 @@ import "../../services"
 Item {
     id: root
 
-    // the bar's Recorder
+    // the Recorder singleton
     required property var source
 
     implicitWidth: recRow.implicitWidth

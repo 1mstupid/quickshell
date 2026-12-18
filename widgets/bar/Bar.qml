@@ -223,10 +223,6 @@ PanelWindow {
         when: root.isOrigin
     }
 
-    Recorder {
-        id: recorder
-    }
-
     // notch and bar: the filled strip, and the two ends in the top corners. They stay put
     // while the volume readout is up or a center panel is open.
     Item {
@@ -473,7 +469,7 @@ PanelWindow {
                 x: Math.round(root.spots.recording ?? 0)
                 y: Math.round((parent.height - height) / 2)
                 visible: root.has.recording
-                source: recorder
+                source: Recorder
             }
             PomodoroRing {
                 id: pomo
