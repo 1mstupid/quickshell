@@ -29,6 +29,18 @@ Item {
 
     readonly property color surface: Qt.alpha(Theme.fg, 0.06)
 
+    // AppUsage.revision, followed only while the page shows. The notch keeps this page alive
+    // while closed, and the revision ticks every second, which would rebuild the charts
+    // for nothing. It catches up the moment the page is shown.
+    property int rev: 0
+    Component.onCompleted: rev = AppUsage.revision
+    onVisibleChanged: if (visible) rev = AppUsage.revision
+    Connections {
+        target: AppUsage
+        enabled: usage.visible
+        function onRevisionChanged() { usage.rev = AppUsage.revision }
+    }
+
     // ── Span ───────────────────────────────────────────────────────────────
     // "day" for today, "week" for this calendar week, "month" for this calendar month
     property string period: "day"
@@ -41,7 +53,7 @@ Item {
     // the day keys in the span, oldest first. The week runs Sunday to Saturday and
     // the month runs from its first day to its last, so future days are empty.
     readonly property var spanKeys: {
-        AppUsage.revision
+        rev
         const now = new Date()
         const y = now.getFullYear()
         const m = now.getMonth()
@@ -65,7 +77,7 @@ Item {
     readonly property var allApps: {
         const sums = {}
         for (const k of spanKeys)
-            for (const r of AppUsage.totals(k, AppUsage.revision))
+            for (const r of AppUsage.totals(k, rev))
                 sums[r.app] = (sums[r.app] ?? 0) + r.sec
         return Object.keys(sums)
             .map(a => ({ app: a, sec: sums[a] }))
@@ -76,7 +88,7 @@ Item {
     readonly property var sessions: {
         const out = []
         for (const k of spanKeys)
-            out.push(...AppUsage.sessionsOf(k, AppUsage.revision))
+            out.push(...AppUsage.sessionsOf(k, rev))
         return out
     }
 
@@ -119,9 +131,9 @@ Item {
     // the apps behind one column: an hour of today, or a whole day
     function columnApps(i) {
         if (period === "day")
-            return AppUsage.hoursOf(spanKeys[0], AppUsage.revision)[i] ?? {}
+            return AppUsage.hoursOf(spanKeys[0], rev)[i] ?? {}
         const sums = {}
-        for (const r of AppUsage.totals(spanKeys[i], AppUsage.revision))
+        for (const r of AppUsage.totals(spanKeys[i], rev))
             sums[r.app] = r.sec
         return sums
     }
@@ -198,7 +210,7 @@ Item {
     readonly property var stripItems: {
         if (period !== "day")
             return []
-        return AppUsage.sessionsOf(spanKeys[0], AppUsage.revision)
+        return AppUsage.sessionsOf(spanKeys[0], rev)
             .map(s => ({ start: s.start, end: s.end, color: colorFor(AppUsage.categoryOf(s.app)) }))
     }
 
@@ -210,9 +222,9 @@ Item {
     readonly property string longestText: longestSec > 0
         ? Math.max(1, Math.round(longestSec / 60)) + " min" : "—"
     readonly property string notifyText: String(spanKeys.reduce(
-        (s, k) => s + AppUsage.notificationsOf(k, AppUsage.revision), 0))
+        (s, k) => s + AppUsage.notificationsOf(k, rev), 0))
     readonly property string pomodoroText: String(spanKeys.reduce(
-        (s, k) => s + AppUsage.pomodoros(k, AppUsage.revision), 0))
+        (s, k) => s + AppUsage.pomodoros(k, rev), 0))
 
     // ── Header: the span's switch and the total ────────────────────────────
     // the same segmented switch as Work's, at the same place
