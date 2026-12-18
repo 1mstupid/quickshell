@@ -731,8 +731,12 @@ Item {
 
         if (!result) {
             result = Palette.derive(d)
-            if (!result)
+            if (!result) {
+                // nothing opaque to sample: end the card's pulse, which only a finished apply or a
+                // load error otherwise clears. The picker stays open to pick another wallpaper.
+                root.applyingPath = ""
                 return
+            }
         }
 
         const isLight = root.lightMode && targetScheme !== "wallpaper"
