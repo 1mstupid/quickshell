@@ -38,7 +38,7 @@ Item {
         { key: "month", name: "Month" }
     ]
 
-    // the day keys in the span, oldest first. The week runs Sunday to Saturday and
+    // the day keys in the span, oldest first. The week runs Monday to Sunday, like the Home page, and
     // the month runs from its first day to its last, so future days are empty.
     readonly property var spanKeys: {
         AppUsage.revision
@@ -49,8 +49,8 @@ Item {
         if (period === "day")
             return [key(now)]
         if (period === "week") {
-            const sunday = now.getDate() - now.getDay()
-            return [0, 1, 2, 3, 4, 5, 6].map(i => key(new Date(y, m, sunday + i)))
+            const monday = now.getDate() - (now.getDay() + 6) % 7
+            return [0, 1, 2, 3, 4, 5, 6].map(i => key(new Date(y, m, monday + i)))
         }
         const count = new Date(y, m + 1, 0).getDate()
         return Array.from({ length: count }, (_, i) => key(new Date(y, m, i + 1)))

@@ -181,18 +181,18 @@ Item {
         : "Nothing else today"
     // The time tracked: tasks due today with time on them (and the one in focus,
     // live), against the minutes the schedule planned for them, and the total for
-    // today and for this week, Sunday to Saturday like the Usage page. The
+    // today and for this week, Monday to Sunday like the Usage page. The
     // time sits on the day the task is due, so work on an overdue task counts there.
     readonly property var tracked: {
-        const sunday = Todo.addDays(Todo.today, -Todo.toDate(Todo.today).getDay())
-        const saturday = Todo.addDays(sunday, 6)
+        const monday = Todo.addDays(Todo.today, -((Todo.toDate(Todo.today).getDay() + 6) % 7))
+        const sunday = Todo.addDays(monday, 6)
         const out = []
         let today = 0
         let week = 0
         for (const t of Todo.items) {
             const on = TaskFocus.sameTask(t)
             const spent = t.spent + (on ? elapsedMin : 0)
-            if (t.due >= sunday && t.due <= saturday)
+            if (t.due >= monday && t.due <= sunday)
                 week += spent
             if (t.due !== Todo.today)
                 continue
