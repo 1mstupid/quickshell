@@ -56,6 +56,7 @@ Singleton {
             return
         busy = true
         status = msg
+        statusClear.stop()
         _err = []
         actProc.command = cmd
         actProc.running = true
@@ -76,8 +77,17 @@ Singleton {
             root.status = code === 0
                 ? "done"
                 : (root._err.length ? root._err[root._err.length - 1] : "failed")
+            statusClear.restart()
             root.finished()
         }
+    }
+
+    // the result is a note, not state: "done" or an error would otherwise sit at the foot
+    // of every list, in every panel, until the next command
+    Timer {
+        id: statusClear
+        interval: 5000
+        onTriggered: if (!root.busy) root.status = ""
     }
 
     Process {
