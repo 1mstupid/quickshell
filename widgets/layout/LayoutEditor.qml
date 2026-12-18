@@ -498,6 +498,7 @@ PanelWindow {
                         }
                         onReleased: {
                             const t = slot.snap(frame.x, frame.y)
+                            const moved = slot.dx !== 0 || slot.dy !== 0
                             root.guideX = -1
                             root.guideY = -1
                             slot.dx = 0
@@ -506,10 +507,11 @@ PanelWindow {
                             // a drop onto another widget is refused, so it goes back home
                             if (!slot.sticker && root.overlapsOther(id, t.px, t.py, slot.w, slot.h))
                                 return
-                            // a click that moved nothing writes nothing
-                            if (t.anchor !== WidgetLayout.anchor(id)
+                            // a click that moved nothing writes nothing (snap only returns corners,
+                            // so it would otherwise pull a bottom-center widget into one)
+                            if (moved && (t.anchor !== WidgetLayout.anchor(id)
                                     || t.x !== WidgetLayout.cells(id, "x")
-                                    || t.y !== WidgetLayout.cells(id, "y"))
+                                    || t.y !== WidgetLayout.cells(id, "y")))
                                 WidgetLayout.place(id, t.anchor, t.x, t.y)
                         }
                         onCanceled: {
