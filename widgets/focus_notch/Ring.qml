@@ -19,6 +19,11 @@ Item {
     Canvas {
         id: canvas
         anchors.fill: parent
+
+        // the track follows the theme too, or it keeps the old tint until the arc next moves
+        readonly property color trackColor: Qt.alpha(Theme.fg, 0.15)
+        onTrackColorChanged: requestPaint()
+
         onPaint: {
             const ctx = getContext("2d")
             const c = width / 2
@@ -27,7 +32,7 @@ Item {
             ctx.lineWidth = 3
             ctx.lineCap = "round"
 
-            ctx.strokeStyle = String(Qt.alpha(Theme.fg, 0.15))
+            ctx.strokeStyle = String(trackColor)
             ctx.beginPath()
             ctx.arc(c, c, r, 0, 2 * Math.PI)
             ctx.stroke()
