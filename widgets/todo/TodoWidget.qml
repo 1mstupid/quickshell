@@ -123,7 +123,7 @@ PanelWindow {
                          : row.isHeader && row.modelData.kind === "dim" ? Qt.alpha(Theme.fg, 0.4)
                          : Qt.alpha(Theme.fg, 0.6)
                     font.family: Theme.fontFamily
-                    font.pixelSize: 9
+                    font.pixelSize: Theme.fs(9)
                     font.bold: true
                     font.letterSpacing: 1
                 }
@@ -134,7 +134,7 @@ PanelWindow {
                     text: "Nothing due"
                     color: Qt.alpha(Theme.fg, 0.4)
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.fs(11)
                 }
 
                 Text {
@@ -143,7 +143,7 @@ PanelWindow {
                     text: row.isMore ? "+" + row.modelData.more + " more" : ""
                     color: Qt.alpha(Theme.fg, 0.4)
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.fs(11)
                 }
 
                 // a task row; the hover shows the × without moving anything
@@ -187,7 +187,7 @@ PanelWindow {
                         elide: Text.ElideRight
                         color: row.task && row.task.done ? Qt.alpha(Theme.fg, 0.4) : Theme.fg
                         font.family: Theme.fontFamily
-                        font.pixelSize: 12
+                        font.pixelSize: Theme.fs(12)
                         font.strikeout: row.task ? row.task.done : false
                     }
 
@@ -204,21 +204,21 @@ PanelWindow {
                             text: row.task ? row.task.due.slice(5) : ""
                             color: Theme.alert
                             font.family: Theme.fontFamilyAlt
-                            font.pixelSize: 11
+                            font.pixelSize: Theme.fs(11)
                         }
                         Text {
                             visible: row.task !== null && row.task.time !== ""
                             text: row.task ? row.task.time : ""
                             color: Qt.alpha(Theme.fg, 0.5)
                             font.family: Theme.fontFamilyAlt
-                            font.pixelSize: 11
+                            font.pixelSize: Theme.fs(11)
                         }
                         Text {
                             visible: row.task !== null && row.task.priority > 0
                             text: row.task ? "p" + row.task.priority : ""
                             color: Theme.accent
                             font.family: Theme.fontFamily
-                            font.pixelSize: 11
+                            font.pixelSize: Theme.fs(11)
                         }
                     }
 
@@ -232,7 +232,7 @@ PanelWindow {
                         opacity: hover.hovered ? 1 : 0
                         color: Qt.alpha(Theme.fg, 0.5)
                         font.family: Theme.fontFamily
-                        font.pixelSize: 15
+                        font.pixelSize: Theme.fs(15)
                         Behavior on opacity { NumberAnimation { duration: 120 } }
 
                         // no hoverEnabled here: a hovering child would take the hover

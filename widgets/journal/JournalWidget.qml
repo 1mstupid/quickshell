@@ -126,7 +126,7 @@ PanelWindow {
                 text: Journal.path.split("/").pop()
                 color: Qt.alpha(Theme.fg, 0.5)
                 font.family: Theme.fontFamilySans
-                font.pixelSize: 10
+                font.pixelSize: Theme.fs(10)
                 elide: Text.ElideMiddle
                 horizontalAlignment: Text.AlignRight
             }
@@ -162,7 +162,7 @@ PanelWindow {
                 text: "Changed on disk"
                 color: Theme.red
                 font.family: Theme.fontFamilySans
-                font.pixelSize: 10
+                font.pixelSize: Theme.fs(10)
                 elide: Text.ElideRight
             }
         }
@@ -185,7 +185,7 @@ PanelWindow {
                 selectionColor: Theme.accent
                 selectedTextColor: Theme.bg
                 font.family: Theme.fontFamilySans
-                font.pixelSize: 12
+                font.pixelSize: Theme.fs(12)
                 onTextChanged: if (text !== Journal.body) Journal.body = text
                 // Escape goes back to the two buttons, and saves on the way
                 Keys.onEscapePressed: Journal.leave()

@@ -95,7 +95,7 @@ PanelWindow {
                 text: "No habits yet.\nAdd them to ~/.local/state/lumin/habits.json"
                 color: Theme.disabled
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
             }
 
             // the name and total at the left, the streak large at the right
@@ -119,7 +119,7 @@ PanelWindow {
                         elide: Text.ElideRight
                         color: Theme.fg
                         font.family: Theme.fontFamily
-                        font.pixelSize: 12
+                        font.pixelSize: Theme.fs(12)
                         font.bold: true
                     }
                     Text {
@@ -130,7 +130,7 @@ PanelWindow {
                         text: days + (days === 1 ? " day" : " days") + " in total"
                         color: Qt.alpha(Theme.fg, 0.6)
                         font.family: Theme.fontFamily
-                        font.pixelSize: 10
+                        font.pixelSize: Theme.fs(10)
                     }
                 }
 
@@ -144,7 +144,7 @@ PanelWindow {
                         text: root.habit ? Habits.streak(root.habit.id) : ""
                         color: Theme.fg
                         font.family: Theme.fontFamilyDisplay
-                        font.pixelSize: 28
+                        font.pixelSize: Theme.fs(28)
                         font.bold: true
                     }
                     Text {
@@ -152,7 +152,7 @@ PanelWindow {
                         text: "day streak"
                         color: Qt.alpha(Theme.fg, 0.6)
                         font.family: Theme.fontFamily
-                        font.pixelSize: 10
+                        font.pixelSize: Theme.fs(10)
                     }
                 }
             }

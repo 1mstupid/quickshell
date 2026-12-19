@@ -170,7 +170,7 @@ PanelWindow {
                                 elide: Text.ElideRight
                                 color: Theme.fg
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 13
+                                font.pixelSize: Theme.fs(13)
                                 font.weight: Font.Medium
                             }
                             Text {
@@ -180,7 +180,7 @@ PanelWindow {
                                 elide: Text.ElideRight
                                 color: Qt.alpha(Theme.fg, 0.5)
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 11
+                                font.pixelSize: Theme.fs(11)
                             }
                         }
 
@@ -202,7 +202,7 @@ PanelWindow {
                                 text: card.action ? card.action.text : ""
                                 color: Theme.bg
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 12
+                                font.pixelSize: Theme.fs(12)
                                 font.weight: Font.Medium
                             }
                             MouseArea {
@@ -247,7 +247,7 @@ PanelWindow {
             text: "+" + count
             color: Theme.fg
             font.family: Theme.fontFamilyNum
-            font.pixelSize: 11
+            font.pixelSize: Theme.fs(11)
         }
     }
 }

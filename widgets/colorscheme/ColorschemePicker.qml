@@ -450,7 +450,7 @@ Item {
             elide: Text.ElideRight
             color: root.query !== "" ? Theme.fg : Qt.alpha(Theme.fg, 0.4)
             font.family: Theme.fontFamilySans
-            font.pixelSize: 13
+            font.pixelSize: Theme.fs(13)
         }
         // the caret: after the text, or at the start of the placeholder
         Rectangle {
@@ -467,7 +467,7 @@ Item {
             text: (root.shown.length > 0 ? root.currentIndex + 1 : 0) + "/" + root.shown.length
             color: Qt.alpha(Theme.fg, 0.4)
             font.family: Theme.fontFamilyNum
-            font.pixelSize: 11
+            font.pixelSize: Theme.fs(11)
         }
     }
 
@@ -497,7 +497,7 @@ Item {
             text: "Nothing matches"
             color: Qt.alpha(Theme.fg, 0.4)
             font.family: Theme.fontFamilySans
-            font.pixelSize: 12
+            font.pixelSize: Theme.fs(12)
         }
 
         Column {

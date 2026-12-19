@@ -243,7 +243,7 @@ Item {
             text: Locks.label
             color: Theme.accent
             font.family: Theme.fontFamilySans
-            font.pixelSize: 10
+            font.pixelSize: Theme.fs(10)
             font.letterSpacing: 1
         }
     }

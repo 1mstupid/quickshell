@@ -57,7 +57,7 @@ Rectangle {
                     text: option.modelData.label
                     color: option.on ? Theme.bg : Theme.fg
                     font.family: Theme.fontFamilySans
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.fs(12)
                     Behavior on color { ColorAnimation { duration: 120 } }
                 }
                 MouseArea {

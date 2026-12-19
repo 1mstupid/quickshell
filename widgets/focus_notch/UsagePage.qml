@@ -266,7 +266,7 @@ Item {
                         text: periodSeg.modelData.name
                         color: periodSeg.on ? Theme.fg : Qt.alpha(Theme.fg, 0.6)
                         font.family: Theme.fontFamilySans
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.fs(11)
                     }
                     MouseArea {
                         id: periodMouse
@@ -287,7 +287,7 @@ Item {
         text: AppUsage.fmt(usage.totalSec)
         color: Theme.fg
         font.family: Theme.fontFamilyDisplay
-        font.pixelSize: 16
+        font.pixelSize: Theme.fs(16)
         font.bold: true
     }
 
@@ -315,7 +315,7 @@ Item {
                     text: stat.modelData.label
                     color: Qt.alpha(Theme.fg, 0.6)
                     font.family: Theme.fontFamilyAlt
-                    font.pixelSize: 9
+                    font.pixelSize: Theme.fs(9)
                     font.letterSpacing: 1
                 }
                 Text {
@@ -323,7 +323,7 @@ Item {
                     text: stat.modelData.value
                     color: Theme.fg
                     font.family: Theme.fontFamilyAlt
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.fs(11)
                     font.bold: true
                 }
             }
@@ -386,7 +386,7 @@ Item {
                                         text: entry.modelData
                                         color: Qt.alpha(Theme.fg, 0.85)
                                         font.family: Theme.fontFamilyAlt
-                                        font.pixelSize: 10
+                                        font.pixelSize: Theme.fs(10)
                                     }
                                 }
                             }
@@ -449,7 +449,7 @@ Item {
                         text: usage.labelFor(label.index)
                         color: Qt.alpha(Theme.fg, 0.85)
                         font.family: Theme.fontFamilyAlt
-                        font.pixelSize: 9
+                        font.pixelSize: Theme.fs(9)
                     }
                 }
 
@@ -500,7 +500,7 @@ Item {
                     text: "MOST USED"
                     color: Qt.alpha(Theme.fg, 0.6)
                     font.family: Theme.fontFamilyAlt
-                    font.pixelSize: 9
+                    font.pixelSize: Theme.fs(9)
                     font.letterSpacing: 1
                 }
 
@@ -521,7 +521,7 @@ Item {
                             elide: Text.ElideRight
                             color: Theme.fg
                             font.family: Theme.fontFamily
-                            font.pixelSize: 11
+                            font.pixelSize: Theme.fs(11)
                         }
                         Text {
                             id: time
@@ -529,7 +529,7 @@ Item {
                             text: AppUsage.fmt(row.modelData.sec)
                             color: Qt.alpha(Theme.fg, 0.75)
                             font.family: Theme.fontFamilyAlt
-                            font.pixelSize: 11
+                            font.pixelSize: Theme.fs(11)
                         }
                         Rectangle {
                             anchors.bottom: parent.bottom

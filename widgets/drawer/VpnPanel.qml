@@ -70,7 +70,7 @@ Item {
         text: "VPN"
         color: Theme.accent
         font.family: Theme.fontFamily
-        font.pixelSize: 12
+        font.pixelSize: Theme.fs(12)
         font.bold: true
     }
 
@@ -80,7 +80,7 @@ Item {
         text: "no VPN profiles"
         color: Theme.disabled
         font.family: Theme.fontFamily
-        font.pixelSize: 11
+        font.pixelSize: Theme.fs(11)
     }
 
     ListView {
@@ -120,7 +120,7 @@ Item {
                 text: vpnRow.modelData.active ? "on · external" : "external"
                 color: vpnRow.modelData.active ? Theme.green : Theme.disabled
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
             }
 
             Rectangle {
@@ -166,6 +166,6 @@ Item {
         color: Net.status.indexOf("fail") !== -1 || Net.status.indexOf("Error") !== -1
             ? Theme.alert : Theme.disabled
         font.family: Theme.fontFamily
-        font.pixelSize: 11
+        font.pixelSize: Theme.fs(11)
     }
 }

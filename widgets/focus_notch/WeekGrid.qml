@@ -44,7 +44,7 @@ Item {
                         text: headCell.modelData.name
                         color: headCell.modelData.name === weekTab.nowBlock ? Theme.accent : Qt.alpha(Theme.fg, 0.7)
                         font.family: Theme.fontFamily
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.fs(11)
                         font.bold: true
                         elide: Text.ElideRight
                     }
@@ -52,7 +52,7 @@ Item {
                         text: headCell.modelData.time
                         color: Qt.alpha(Theme.fg, 0.4)
                         font.family: Theme.fontFamilyAlt
-                        font.pixelSize: 10
+                        font.pixelSize: Theme.fs(10)
                     }
                 }
             }
@@ -86,7 +86,7 @@ Item {
                     text: weekTab.dayNames[weekRow.modelData.day]
                     color: weekRow.today ? Theme.accent : Qt.alpha(Theme.fg, 0.7)
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.fs(11)
                     font.bold: weekRow.today
                 }
                 Repeater {
@@ -104,7 +104,7 @@ Item {
                         text: modelData === "" ? "–" : modelData
                         color: onNow ? Theme.accent : modelData === "" ? Qt.alpha(Theme.fg, 0.25) : Theme.fg
                         font.family: Theme.fontFamily
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.fs(11)
                         font.bold: onNow
                         elide: Text.ElideRight
                     }
@@ -119,7 +119,7 @@ Item {
         text: "No Week table in schedule.md yet."
         color: Qt.alpha(Theme.fg, 0.5)
         font.family: Theme.fontFamily
-        font.pixelSize: 12
+        font.pixelSize: Theme.fs(12)
     }
 
     // where the schedule comes from, and what could not be read in it
@@ -142,7 +142,7 @@ Item {
                 : "Edit schedule.md to change the clock or the week."
             color: Schedule.errors.length > 0 ? Theme.alert : Qt.alpha(Theme.fg, 0.5)
             font.family: Theme.fontFamily
-            font.pixelSize: 11
+            font.pixelSize: Theme.fs(11)
             elide: Text.ElideRight
         }
         PillButton {

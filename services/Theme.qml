@@ -58,13 +58,13 @@ Singleton {
 
     readonly property int edgeInset: Math.round(8 * autoScale)
     readonly property real barScale: 0.95
-    readonly property int fontSize: Math.round(13 * barScale)
-    readonly property int iconSize: Math.round(15 * barScale)
+    readonly property int fontSize: fs(Math.round(13 * barScale))
+    readonly property int iconSize: fs(Math.round(15 * barScale))
     // the three sizes a glyph icon takes anywhere in the shell: small in rows and headers,
     // medium in the bar, large on buttons and tiles. Big figures and art set their own.
-    readonly property int iconSm: 12
-    readonly property int iconMd: 14
-    readonly property int iconLg: 16
+    readonly property int iconSm: fs(12)
+    readonly property int iconMd: fs(14)
+    readonly property int iconLg: fs(16)
     // a glyph that is off: the bar's modules and the volume readout when muted
     readonly property real iconOff: 0.4
     readonly property int moduleHeight: Math.round(26 * barScale)
@@ -78,6 +78,8 @@ Singleton {
     readonly property real cardRadius: r(20)
     // the radius of a pill or a dot, half its size, which a skin can turn square
     function full(size) { return skin.pill ? size / 2 : 0 }
+    // a text size, snapped to the skin's bitmap font sizes (unchanged without them)
+    function fs(px) { return Skins.snap(px, skin.fontSteps) }
     // the accent glow, which a skin without soft edges turns off
     readonly property bool glow: skin.glow && UserSettings.islandGlow
     // the same for outline widths, so a skin can thicken every border
