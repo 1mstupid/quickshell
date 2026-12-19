@@ -4,8 +4,7 @@ import "../../services"
 import "../../services/data"
 
 // VPN tab: the saved VPN and WireGuard profiles with a switch each, and the
-// external tunnels, which are shown but not controlled here. Polls while open,
-// and shows throughput for the active ones.
+// external tunnels, which are shown but not controlled here. Polls while open.
 Item {
     id: panel
 

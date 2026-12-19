@@ -4,7 +4,7 @@ import Quickshell.Services.Mpris
 
 // Shared now-playing state (MPRIS), no visuals. The bar's Media pill and
 // the notch's Home page each own one, so they follow the same players
-// but keep their own pinned player and dismissed state.
+// but keep their own pinned player.
 Item {
     id: root
 
@@ -65,10 +65,6 @@ Item {
         onTriggered: root.present = root.hasTrack
     }
 
-    // middle-click dismiss; cleared when the track or player changes
-    property bool dismissed: false
-    onPlayerChanged: dismissed = false
-
     // MPRIS reports artists as an array, but some players send a string
     readonly property string artistText: {
         const a = player?.trackArtists
@@ -95,7 +91,6 @@ Item {
         target: root.player
         function onTrackTitleChanged() {
             root.pos = root.player?.position ?? 0
-            root.dismissed = false
         }
         function onPositionChanged() {
             if (root.settled()) root.pos = root.player?.position ?? 0

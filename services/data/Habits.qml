@@ -15,7 +15,6 @@ Singleton {
     id: root
 
     readonly property string path: Quickshell.env("HOME") + "/.local/state/lumin/habits.json"
-    readonly property int weeks: 5
 
     property var data: ({ day: "", habits: [], history: {} })
 
@@ -60,17 +59,6 @@ Singleton {
             if (d !== data.day && data.history[d].indexOf(id) >= 0)
                 n++
         return n
-    }
-
-    // weeks * 7 day strings, oldest first, one column per week starting on Sunday.
-    // Days after today are included so the grid stays rectangular; the panel leaves them empty.
-    function gridDates() {
-        const today = data.day
-        const sunday = addDays(today, -toDate(today).getDay() - 7 * (weeks - 1))
-        const out = []
-        for (let i = 0; i < weeks * 7; i++)
-            out.push(addDays(sunday, i))
-        return out
     }
 
     function load(text) {

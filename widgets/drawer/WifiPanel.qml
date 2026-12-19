@@ -3,7 +3,7 @@ import Quickshell.Io
 import "../../services"
 import "../../services/data"
 
-// Wi-Fi tab: the wireless device with its radio switch and throughput, the
+// Wi-Fi tab: the wireless device with its radio switch, the
 // wired devices, then the scan list. A secured network that isn't saved asks
 // for its password inline. Polls while open, and refreshes after each action.
 Item {

@@ -52,7 +52,6 @@ Item {
             root.t = 0
             // the bar's pill comes back now, so its fade finishes while the lock is still up
             if (root.primary && PillState.owner === "lock") {
-                PillState.progress = 0
                 PillState.owner = ""
             }
         }
@@ -60,18 +59,10 @@ Item {
 
     Component.onDestruction: {
         if (root.primary && PillState.owner === "lock") {
-            PillState.progress = 0
             PillState.owner = ""
         }
         if (root.primary)
             PillState.pillDropped = false
-    }
-
-    Binding {
-        target: PillState
-        property: "progress"
-        value: root.t
-        when: root.primary && PillState.owner === "lock"
     }
 
     // Sideways shake on wrong password
