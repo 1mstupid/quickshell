@@ -48,6 +48,13 @@ Canvas {
     readonly property color textColor: Theme.fg
     onAccentColorChanged: requestPaint()
     onTextColorChanged: requestPaint()
+    // a skin's border, in place of the glow and the hairline
+    readonly property bool outlined: Theme.skin.outline
+    readonly property color outlineColor: Theme.outlineColor
+    readonly property real outlineWidth: Theme.bw(1)
+    onOutlinedChanged: requestPaint()
+    onOutlineColorChanged: requestPaint()
+    onOutlineWidthChanged: requestPaint()
     // a pill has no shoulders, so its body starts at x = 0
     readonly property real bodyX: leftShoulder && !asPill ? shoulder : 0
 
@@ -135,6 +142,15 @@ Canvas {
                 ctx.lineWidth = 1
                 ctx.strokeStyle = String(Qt.alpha(textColor, 0.14))
                 ctx.stroke()
+            }
+            // the border is the inner half of a stroke twice as wide, clipped to the shape
+            if (outlined) {
+                ctx.save()
+                ctx.clip()
+                ctx.lineWidth = 2 * outlineWidth
+                ctx.strokeStyle = String(outlineColor)
+                ctx.stroke()
+                ctx.restore()
             }
             return
         }
@@ -316,6 +332,22 @@ Canvas {
             } else {
                 ctx.strokeStyle = String(Qt.alpha(textColor, 0.14))
             }
+            ctx.stroke()
+            ctx.restore()
+        }
+        if (outlined) {
+            ctx.save()
+            // no border along the top where the body hangs from the screen or the strip: below the
+            // strip, or just under the screen's edge (a floating bar has a real top of its own)
+            const from = asBar ? edge : barInset > 0 ? -1 : outlineWidth
+            ctx.beginPath()
+            ctx.rect(-s - 1, from, w + 2 * s + 2, h)
+            ctx.clip()
+            trace()
+            ctx.clip()
+            ctx.lineWidth = 2 * outlineWidth
+            ctx.strokeStyle = String(outlineColor)
+            trace()
             ctx.stroke()
             ctx.restore()
         }
