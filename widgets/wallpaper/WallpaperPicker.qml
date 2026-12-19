@@ -590,7 +590,7 @@ Item {
                         anchors.fill: parent
                         radius: Theme.r(10)
                         color: "transparent"
-                        border.width: cell.busy ? 3 : cell.current ? 2 : 0
+                        border.width: Theme.bw(cell.busy ? 3 : cell.current ? 2 : 0)
                         border.color: Theme.accent
 
                         SequentialAnimation on opacity {

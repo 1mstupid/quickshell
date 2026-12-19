@@ -21,7 +21,7 @@ Item {
         rotation: 45
         antialiasing: true
         color: dot.lit ? dot.litColor : dot.offColor
-        border.width: 1
+        border.width: Theme.bw(1)
         border.color: dot.lit ? dot.litColor : dot.lineColor
     }
 }

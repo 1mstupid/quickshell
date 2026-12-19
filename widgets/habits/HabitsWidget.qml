@@ -193,7 +193,7 @@ PanelWindow {
                             visible: cell.today
                             radius: width / 2
                             color: "transparent"
-                            border.width: 1.5
+                            border.width: Theme.bw(1.5)
                             border.color: Qt.alpha(Theme.fg, 0.8)
                         }
 

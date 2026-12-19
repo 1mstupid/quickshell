@@ -428,7 +428,7 @@ Item {
                                 anchors.fill: parent
                                 radius: Theme.r(3)
                                 color: "transparent"
-                                border.width: 1
+                                border.width: Theme.bw(1)
                                 border.color: Qt.alpha(Theme.fg, 0.35)
                             }
                         }

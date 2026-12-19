@@ -71,6 +71,9 @@ Singleton {
     readonly property real radiusScale: 1
     function r(px) { return px * radiusScale }
     readonly property real cardRadius: r(20)
+    // the same for outline widths, so a skin can thicken every border
+    readonly property real borderScale: 1
+    function bw(px) { return px * borderScale }
 
 
     FileView {
