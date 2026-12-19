@@ -43,10 +43,11 @@ Singleton {
     readonly property bool active: running || paused
     readonly property real fraction: done ? 1 : active ? remaining / total : 0
 
+    // written atomically: a plain `>` truncates first, so the file watcher below could reload it
+    // empty mid-write and read that as an idle timer
     function persist() {
-        Quickshell.execDetached(["sh", "-c",
-            "printf '%s %s %s %s %s\\n' " + Math.round(endMs) + " " + minutes + " " + remaining
-            + " " + phase + " " + override + " > '" + stateFile + "'"])
+        store.setText(Math.round(endMs) + " " + minutes + " " + remaining
+            + " " + phase + " " + override + "\n")
     }
 
     // steps the session length by hand, in 5-minute steps, while idle
@@ -163,7 +164,9 @@ Singleton {
     }
 
     FileView {
+        id: store
         path: root.stateFile
+        atomicWrites: true
         watchChanges: true
         onFileChanged: reload()
         onLoaded: {
