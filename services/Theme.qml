@@ -28,14 +28,8 @@ Singleton {
     property color disabled: "#484f58"
 
     readonly property color accent: primary
-    readonly property color selbg: primary
-    readonly property color selfg: bg
     readonly property color red: alert
-    readonly property color yellow: primary
-    readonly property color blue: secondary
     readonly property color green: secondary
-    readonly property color cyan: secondary
-    readonly property color magenta: secondary
 
     // SF Pro has two optical sizes: Text is drawn for small sizes (looser
     // spacing, larger x-height), Display for 20 px and up. Nearly all the

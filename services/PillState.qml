@@ -4,7 +4,7 @@ import Quickshell
 import "BarLayout.js" as BarLayout
 
 // Shared state for the bar pill and the morphing panels (wallpaper and colorscheme pickers,
-// app launcher, control drawer, power menu, lockscreen). The bar fades its pill from `progress` while a panel
+// app launcher, control drawer, power menu, lockscreen). The bar hides its pill while a panel
 // owns it, and the owning panel grows out of the origin pill. The panels that belong to the
 // clock grow out of it instead where it is not in the center: a corner (not in the pill style).
 QtObject {
@@ -98,9 +98,6 @@ QtObject {
         takeoverH = 0
         return from
     }
-
-    // morph progress of the owning panel, 0 = pill, 1 = full panel
-    property real progress: 0
 
     // the screen the morphing panels live on (first screen for now)
     readonly property var originScreen: Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
