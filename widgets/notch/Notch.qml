@@ -98,6 +98,17 @@ Canvas {
     onBarInsetChanged: requestPaint()
     onBarGapChanged: requestPaint()
     onShadowChanged: requestPaint()
+    // the paint's shape reads these too; without them a change that leaves the size as it was (a
+    // flag flipping, the skin's shoulder) kept the old outline until something else repainted
+    onLeftShoulderChanged: requestPaint()
+    onRightShoulderChanged: requestPaint()
+    onBottomLeftSquareChanged: requestPaint()
+    onBottomRightSquareChanged: requestPaint()
+    onShoulderChanged: requestPaint()
+    onIslandChanged: requestPaint()
+    onOfStripChanged: requestPaint()
+    readonly property real stripHeight: Theme.effectiveBarHeight
+    onStripHeightChanged: requestPaint()
     // a panel can animate its corner while it morphs
     onCornerChanged: requestPaint()
 
