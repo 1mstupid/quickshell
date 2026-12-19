@@ -31,7 +31,7 @@ Canvas {
     readonly property color textColor: Theme.fg
 
     anchors.fill: parent
-    visible: UserSettings.islandGlow
+    visible: Theme.glow
 
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()

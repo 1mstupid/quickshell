@@ -29,7 +29,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         width: btn.size
         height: btn.size
-        radius: width / 2
+        radius: Theme.full(width)
         color: btn.checked ? (mouse.containsMouse ? Qt.lighter(Theme.accent, 1.1) : Theme.accent)
              : Qt.alpha(Theme.fg, mouse.containsMouse ? 0.2 : 0.1)
         Behavior on color { ColorAnimation { duration: 120 } }

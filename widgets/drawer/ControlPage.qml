@@ -119,7 +119,7 @@ Item {
         signal expand()
 
         height: 48
-        radius: height / 2
+        radius: Theme.full(height)
         color: Qt.alpha(Theme.fg, tileMouse.containsMouse ? 0.10 : 0.06)
         Behavior on color { ColorAnimation { duration: 120 } }
 
@@ -147,7 +147,7 @@ Item {
                 anchors.centerIn: parent
                 width: tile.level >= 0 ? 22 : 32
                 height: width
-                radius: width / 2
+                radius: Theme.full(width)
                 color: tile.active ? Theme.accent : Qt.alpha(Theme.fg, 0.10)
                 Behavior on color { ColorAnimation { duration: 120 } }
 
@@ -613,7 +613,7 @@ Item {
             Rectangle {
                 width: backRow.implicitWidth + 20
                 height: 24
-                radius: height / 2
+                radius: Theme.full(height)
                 color: Qt.alpha(Theme.fg, backMouse.containsMouse ? 0.14 : 0.08)
 
                 Row {

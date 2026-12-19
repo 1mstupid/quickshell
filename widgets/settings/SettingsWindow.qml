@@ -169,7 +169,7 @@ PanelWindow {
 
                     width: parent.width
                     height: 40
-                    radius: height / 2
+                    radius: Theme.full(height)
                     color: on ? Qt.alpha(Theme.fg, 0.10)
                          : pageMouse.containsMouse ? Qt.alpha(Theme.fg, 0.05) : "transparent"
                     Behavior on color { ColorAnimation { duration: 120 } }

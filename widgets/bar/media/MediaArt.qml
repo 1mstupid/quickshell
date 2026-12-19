@@ -38,7 +38,7 @@ Item {
 
         Rectangle {
             anchors.fill: parent
-            radius: width / 2
+            radius: Theme.full(width)
             color: Qt.alpha(Theme.fg, 0.1)
 
             Text {
@@ -57,7 +57,7 @@ Item {
             anchors.fill: parent
             visible: false
             layer.enabled: true
-            Rectangle { anchors.fill: parent; radius: width / 2; color: "white" }
+            Rectangle { anchors.fill: parent; radius: Theme.full(width); color: "white" }
         }
         Image {
             id: cover

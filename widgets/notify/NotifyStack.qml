@@ -87,7 +87,7 @@ PanelWindow {
                     y: UserSettings.atBottom ? slot.height - height - lift : lift
                     width: 14
                     height: 14
-                    radius: height / 2
+                    radius: Theme.full(height)
                     color: root.cardFill
                     clip: true
 
@@ -193,7 +193,7 @@ PanelWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             width: visible ? actionLabel.implicitWidth + 24 : 0
                             height: 30
-                            radius: height / 2
+                            radius: Theme.full(height)
                             color: actionMouse.containsMouse ? Qt.alpha(Theme.accent, 0.9) : Qt.alpha(Theme.accent, 0.75)
 
                             Text {
@@ -238,7 +238,7 @@ PanelWindow {
         anchors.horizontalCenter: parent.horizontalCenter
         width: Math.max(26, countLabel.implicitWidth + 14)
         height: 26
-        radius: height / 2
+        radius: Theme.full(height)
         color: fill
 
         Text {

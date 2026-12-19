@@ -49,7 +49,7 @@ RowLayout {
 
             implicitWidth: focused ? 8 : 4
             implicitHeight: focused ? 16 : 10
-            radius: focused ? 4 : 2
+            radius: Theme.r(focused ? 4 : 2)
 
             color: focused
                 ? Theme.accent

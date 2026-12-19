@@ -72,7 +72,7 @@ PanelWindow {
 
         anchors.verticalCenter: parent.verticalCenter
         height: width
-        radius: width / 2
+        radius: Theme.full(width)
         color: mouse.containsMouse ? hoverColor : restColor
         Behavior on color { ColorAnimation { duration: 120 } }
 

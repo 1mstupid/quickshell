@@ -101,7 +101,7 @@ Item {
                 anchors.bottom: parent.bottom
                 width: 2.3
                 height: 2.5 + index * 2.7 // starts as a dot, grows into tall pills
-                radius: width / 2
+                radius: Theme.full(width)
                 color: Theme.fg
             }
         }
