@@ -126,7 +126,7 @@ Item {
                 text: modelData === "left" ? "Left" : modelData === "center" ? "Center" : "Right"
                 color: Qt.alpha(Theme.fg, 0.6)
                 font.family: Theme.fontFamilySans
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
             }
 
             Rectangle {
@@ -145,7 +145,7 @@ Item {
                     text: "Nothing here"
                     color: Qt.alpha(Theme.fg, 0.35)
                     font.family: Theme.fontFamilySans
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.fs(12)
                 }
             }
         }
@@ -181,7 +181,7 @@ Item {
                 text: ed.labelOf(chip.modelData)
                 color: chip.held ? Theme.bg : Theme.fg
                 font.family: Theme.fontFamilySans
-                font.pixelSize: 12
+                font.pixelSize: Theme.fs(12)
             }
 
             MouseArea {

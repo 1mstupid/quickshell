@@ -34,7 +34,7 @@ Item {
         text: row.def.label
         color: Theme.fg
         font.family: Theme.fontFamilySans
-        font.pixelSize: 13
+        font.pixelSize: Theme.fs(13)
     }
 
     PillToggle {
@@ -90,7 +90,7 @@ Item {
             selectionColor: Theme.accent
             selectedTextColor: Theme.bg
             font.family: Theme.fontFamilySans
-            font.pixelSize: 12
+            font.pixelSize: Theme.fs(12)
 
             function revert() { text = Qt.binding(() => row.isText ? row.value : "") }
             onEditingFinished: {
@@ -113,7 +113,7 @@ Item {
         text: row.value + " " + (row.def.unit ?? "")
         color: Qt.alpha(Theme.fg, 0.6)
         font.family: Theme.fontFamilyNum
-        font.pixelSize: 12
+        font.pixelSize: Theme.fs(12)
     }
 
     Rectangle {

@@ -156,7 +156,7 @@ Item {
                     text: tile.glyph
                     color: tile.active ? Theme.bg : Theme.fg
                     font.family: Theme.fontFamily
-                    font.pixelSize: tile.level >= 0 ? 13 : 16
+                    font.pixelSize: Theme.fs(tile.level >= 0 ? 13 : 16)
                 }
             }
         }
@@ -175,7 +175,7 @@ Item {
                 elide: Text.ElideRight
                 color: Theme.fg
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
                 font.bold: true
             }
             Text {
@@ -185,7 +185,7 @@ Item {
                 elide: Text.ElideRight
                 color: Qt.alpha(Theme.fg, 0.5)
                 font.family: Theme.fontFamily
-                font.pixelSize: 10
+                font.pixelSize: Theme.fs(10)
             }
         }
 
@@ -210,7 +210,7 @@ Item {
             text: "›"
             color: Qt.alpha(Theme.fg, 0.6)
             font.family: Theme.fontFamily
-            font.pixelSize: 18
+            font.pixelSize: Theme.fs(18)
         }
 
         // above the tile's own area, so the arrow does not switch
@@ -256,7 +256,7 @@ Item {
             text: row.title
             color: Theme.fg
             font.family: Theme.fontFamily
-            font.pixelSize: 11
+            font.pixelSize: Theme.fs(11)
             font.bold: true
         }
 
@@ -272,7 +272,7 @@ Item {
             rotation: row.expanded ? 90 : 0
             color: Qt.alpha(Theme.fg, 0.6)
             font.family: Theme.fontFamily
-            font.pixelSize: 16
+            font.pixelSize: Theme.fs(16)
             Behavior on rotation { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
             MouseArea {
@@ -290,7 +290,7 @@ Item {
             text: row.readout
             color: Qt.alpha(Theme.fg, row.dim ? 0.4 : 0.6)
             font.family: Theme.fontFamilyAlt
-            font.pixelSize: 11
+            font.pixelSize: Theme.fs(11)
             font.bold: true
         }
 
@@ -556,7 +556,7 @@ Item {
                     text: "No app is playing audio"
                     color: Qt.alpha(Theme.fg, 0.5)
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.fs(11)
                 }
             }
         }
@@ -589,7 +589,7 @@ Item {
                         text: seg.modelData.label
                         color: seg.current ? Theme.bg : Theme.fg
                         font.family: Theme.fontFamily
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.fs(11)
                         font.bold: seg.current
                     }
 
@@ -625,13 +625,13 @@ Item {
                         text: "‹"
                         color: Theme.fg
                         font.family: Theme.fontFamily
-                        font.pixelSize: 13
+                        font.pixelSize: Theme.fs(13)
                     }
                     Text {
                         text: "Back"
                         color: Theme.fg
                         font.family: Theme.fontFamily
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.fs(11)
                     }
                 }
 

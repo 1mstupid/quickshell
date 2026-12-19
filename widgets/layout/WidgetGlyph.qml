@@ -39,7 +39,7 @@ Item {
             text: btn.glyph
             color: btn.checked ? Theme.bg : Theme.fg
             font.family: Theme.fontFamily
-            font.pixelSize: btn.captioned ? 17 : 14
+            font.pixelSize: Theme.fs(btn.captioned ? 17 : 14)
         }
     }
 
@@ -52,7 +52,7 @@ Item {
         text: btn.caption
         color: Qt.alpha(Theme.fg, btn.checked ? 1 : 0.5)
         font.family: Theme.fontFamilySans
-        font.pixelSize: 10
+        font.pixelSize: Theme.fs(10)
     }
 
     MouseArea {

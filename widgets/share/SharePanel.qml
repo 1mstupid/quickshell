@@ -169,7 +169,7 @@ PanelWindow {
                         text: "LocalSend"
                         color: Theme.fg
                         font.family: Theme.fontFamily
-                        font.pixelSize: 13
+                        font.pixelSize: Theme.fs(13)
                         font.weight: Font.Medium
                     }
 
@@ -185,7 +185,7 @@ PanelWindow {
                             : "drop files here"
                         color: Qt.alpha(Theme.fg, 0.5)
                         font.family: Theme.fontFamily
-                        font.pixelSize: 10
+                        font.pixelSize: Theme.fs(10)
                     }
                 }
 
@@ -215,7 +215,7 @@ PanelWindow {
                         text: "Tray"
                         color: Theme.fg
                         font.family: Theme.fontFamily
-                        font.pixelSize: 13
+                        font.pixelSize: Theme.fs(13)
                         font.weight: Font.Medium
                     }
 
@@ -227,7 +227,7 @@ PanelWindow {
                             : ShareService.favorites.length + (ShareService.favorites.length === 1 ? " file kept" : " files kept")
                         color: Qt.alpha(Theme.fg, 0.5)
                         font.family: Theme.fontFamily
-                        font.pixelSize: 10
+                        font.pixelSize: Theme.fs(10)
                     }
                 }
 

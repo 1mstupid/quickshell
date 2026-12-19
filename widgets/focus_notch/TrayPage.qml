@@ -288,7 +288,7 @@ FocusScope {
             selectionColor: Theme.accent
             selectedTextColor: Theme.bg
             font.family: Theme.fontFamilySans
-            font.pixelSize: 12
+            font.pixelSize: Theme.fs(12)
 
             onTextChanged: {
                 page.query = text
@@ -319,7 +319,7 @@ FocusScope {
             text: "Search the tray"
             color: Qt.alpha(Theme.fg, 0.4)
             font.family: Theme.fontFamilySans
-            font.pixelSize: 12
+            font.pixelSize: Theme.fs(12)
         }
     }
 
@@ -341,7 +341,7 @@ FocusScope {
                 text: "󰅁 up"
                 color: upMouse.containsMouse ? Theme.fg : Qt.alpha(Theme.fg, 0.5)
                 font.family: Theme.fontFamilySans
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
                 MouseArea {
                     id: upMouse
                     anchors.fill: parent
@@ -356,7 +356,7 @@ FocusScope {
                 text: "Tray"
                 color: page.trail.length === 0 ? Theme.fg : Qt.alpha(Theme.fg, 0.5)
                 font.family: Theme.fontFamilySans
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
                 MouseArea {
                     anchors.fill: parent
                     anchors.margins: -4
@@ -374,13 +374,13 @@ FocusScope {
                         text: "›"
                         color: Qt.alpha(Theme.fg, 0.3)
                         font.family: Theme.fontFamilySans
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.fs(11)
                     }
                     Text {
                         text: page.nameOf(modelData)
                         color: index === page.trail.length - 1 ? Theme.fg : Qt.alpha(Theme.fg, 0.5)
                         font.family: Theme.fontFamilySans
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.fs(11)
                         MouseArea {
                             anchors.fill: parent
                             anchors.margins: -4
@@ -399,7 +399,7 @@ FocusScope {
             text: "sort: " + TraySort.MODES[page.sortIndex].label
             color: sortMouse.containsMouse ? Theme.fg : Qt.alpha(Theme.fg, 0.5)
             font.family: Theme.fontFamilySans
-            font.pixelSize: 11
+            font.pixelSize: Theme.fs(11)
             MouseArea {
                 id: sortMouse
                 anchors.fill: parent
@@ -509,7 +509,7 @@ FocusScope {
                                 text: TrayGlyphs.glyphFor(cell.modelData, cell.isDir)
                                 color: cell.isDir ? Theme.accent : Qt.alpha(Theme.fg, 0.55)
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 28
+                                font.pixelSize: Theme.fs(28)
                             }
                             Text {
                                 width: parent.width
@@ -518,7 +518,7 @@ FocusScope {
                                 elide: Text.ElideMiddle
                                 color: Qt.alpha(Theme.fg, 0.8)
                                 font.family: Theme.fontFamilySans
-                                font.pixelSize: 11
+                                font.pixelSize: Theme.fs(11)
                             }
                             Text {
                                 visible: cell.missing
@@ -526,7 +526,7 @@ FocusScope {
                                 text: "missing"
                                 color: Qt.alpha(Theme.fg, 0.5)
                                 font.family: Theme.fontFamilySans
-                                font.pixelSize: 9
+                                font.pixelSize: Theme.fs(9)
                             }
                         }
 
@@ -623,7 +623,7 @@ FocusScope {
                 : "this folder is empty"
             color: Qt.alpha(Theme.fg, 0.4)
             font.family: Theme.fontFamilySans
-            font.pixelSize: 12
+            font.pixelSize: Theme.fs(12)
         }
     }
 
@@ -642,7 +642,7 @@ FocusScope {
             elide: Text.ElideMiddle
             color: Theme.fg
             font.family: Theme.fontFamilySans
-            font.pixelSize: 12
+            font.pixelSize: Theme.fs(12)
         }
         Text {
             id: counter
@@ -651,7 +651,7 @@ FocusScope {
             text: (page.current + 1) + " / " + page.shown.length
             color: Qt.alpha(Theme.fg, 0.5)
             font.family: Theme.fontFamilyNum
-            font.pixelSize: 11
+            font.pixelSize: Theme.fs(11)
         }
     }
 }

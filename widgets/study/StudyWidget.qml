@@ -131,7 +131,7 @@ PanelWindow {
                     text: String(root.day.first + index).padStart(2, "0")
                     color: Qt.alpha(Theme.fg, 0.45)
                     font.family: Theme.fontFamilyNum
-                    font.pixelSize: 10
+                    font.pixelSize: Theme.fs(10)
                 }
             }
 
@@ -221,7 +221,7 @@ PanelWindow {
                             text: entry.modelData
                             color: Qt.alpha(Theme.fg, 0.85)
                             font.family: Theme.fontFamily
-                            font.pixelSize: 11
+                            font.pixelSize: Theme.fs(11)
                             elide: Text.ElideRight
                         }
                     }
@@ -239,7 +239,7 @@ PanelWindow {
                 elide: Text.ElideRight
                 color: Theme.fg
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
             }
             Text {
                 id: runLength
@@ -248,7 +248,7 @@ PanelWindow {
                 text: root.hovered !== null ? AppUsage.fmt(root.hovered.ms / 1000) : ""
                 color: Theme.fg
                 font.family: Theme.fontFamilyNum
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
                 font.bold: true
             }
         }

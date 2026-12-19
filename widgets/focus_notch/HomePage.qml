@@ -80,7 +80,7 @@ Item {
                     text: "󰝚"
                     color: Qt.alpha(Theme.fg, 0.3)
                     font.family: Theme.fontFamily
-                    font.pixelSize: 24
+                    font.pixelSize: Theme.fs(24)
                 }
             }
 
@@ -95,7 +95,7 @@ Item {
                     text: media.present ? (media.player?.trackTitle ?? "") : "Nothing playing"
                     color: media.present ? Theme.fg : Qt.alpha(Theme.fg, 0.5)
                     font.family: Theme.fontFamilySans
-                    font.pixelSize: 15
+                    font.pixelSize: Theme.fs(15)
                     font.weight: media.present ? Font.DemiBold : Font.Normal
                     elide: Text.ElideRight
                 }
@@ -105,7 +105,7 @@ Item {
                     text: media.artistText
                     color: Qt.alpha(Theme.fg, 0.6)
                     font.family: Theme.fontFamilySans
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.fs(12)
                     elide: Text.ElideRight
                 }
             }
@@ -147,7 +147,7 @@ Item {
                 text: media.present ? media.fmt(progress.shownPos) : ""
                 color: Qt.alpha(Theme.fg, 0.6)
                 font.family: Theme.fontFamilyNum
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
             }
             Text {
                 id: remaining
@@ -157,7 +157,7 @@ Item {
                 text: media.timed ? "-" + media.fmt(media.len - progress.shownPos) : ""
                 color: Qt.alpha(Theme.fg, 0.6)
                 font.family: Theme.fontFamilyNum
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
             }
             Rectangle {
                 anchors.left: elapsed.right
@@ -297,7 +297,7 @@ Item {
             text: "‹  Playing sources"
             color: backSources.containsMouse ? Theme.accent : Theme.fg
             font.family: Theme.fontFamilySans
-            font.pixelSize: 13
+            font.pixelSize: Theme.fs(13)
             font.weight: Font.DemiBold
 
             Accessible.role: Accessible.Button
@@ -331,7 +331,7 @@ Item {
                 text: "No player running"
                 color: Qt.alpha(Theme.fg, 0.5)
                 font.family: Theme.fontFamilySans
-                font.pixelSize: 12
+                font.pixelSize: Theme.fs(12)
             }
 
             delegate: Rectangle {
@@ -365,7 +365,7 @@ Item {
                         elide: Text.ElideRight
                         color: Theme.fg
                         font.family: Theme.fontFamilySans
-                        font.pixelSize: 13
+                        font.pixelSize: Theme.fs(13)
                         font.weight: sourceRow.current ? Font.DemiBold : Font.Normal
                     }
                     Text {
@@ -374,7 +374,7 @@ Item {
                         elide: Text.ElideRight
                         color: Qt.alpha(Theme.fg, 0.5)
                         font.family: Theme.fontFamilySans
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.fs(11)
                     }
                 }
                 Text {
@@ -423,7 +423,7 @@ Item {
             text: "‹  Output"
             color: backOutput.containsMouse ? Theme.accent : Theme.fg
             font.family: Theme.fontFamilySans
-            font.pixelSize: 13
+            font.pixelSize: Theme.fs(13)
             font.weight: Font.DemiBold
 
             Accessible.role: Accessible.Button
@@ -471,7 +471,7 @@ Item {
                         elide: Text.ElideRight
                         color: sinkRow.current ? Theme.fg : Qt.alpha(Theme.fg, 0.7)
                         font.family: Theme.fontFamilySans
-                        font.pixelSize: 13
+                        font.pixelSize: Theme.fs(13)
                         font.weight: sinkRow.current ? Font.DemiBold : Font.Normal
                     }
                     Text {
@@ -482,7 +482,7 @@ Item {
                         text: sinkRow.current ? "✓" : ""
                         color: Theme.accent
                         font.family: Theme.fontFamilySans
-                        font.pixelSize: 13
+                        font.pixelSize: Theme.fs(13)
                     }
 
                     MouseArea {
@@ -556,7 +556,7 @@ Item {
                 text: Volume.volume.toString()
                 color: Qt.alpha(Theme.fg, 0.6)
                 font.family: Theme.fontFamilyAlt
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
             }
         }
     }
@@ -590,7 +590,7 @@ Item {
                     text: Qt.formatDate(Todo.toDate(Todo.today), "dddd").toUpperCase()
                     color: Theme.red
                     font.family: Theme.fontFamilySans
-                    font.pixelSize: 10
+                    font.pixelSize: Theme.fs(10)
                     font.weight: Font.DemiBold
                     font.letterSpacing: 1
                 }
@@ -598,7 +598,7 @@ Item {
                     text: Qt.formatDate(Todo.toDate(Todo.today), "d MMM")
                     color: Theme.fg
                     font.family: Theme.fontFamilyDisplay
-                    font.pixelSize: 22
+                    font.pixelSize: Theme.fs(22)
                     font.weight: Font.DemiBold
                 }
             }
@@ -675,14 +675,14 @@ Item {
                             text: ["M", "T", "W", "T", "F", "S", "S"][dayChip.index]
                             color: Qt.alpha(Theme.fg, 0.5)
                             font.family: Theme.fontFamilySans
-                            font.pixelSize: 9
+                            font.pixelSize: Theme.fs(9)
                         }
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: Todo.toDate(dayChip.modelData).getDate()
                             color: dayChip.isToday ? Theme.accent : Theme.fg
                             font.family: Theme.fontFamilyNum
-                            font.pixelSize: 12
+                            font.pixelSize: Theme.fs(12)
                             font.weight: dayChip.isToday ? Font.DemiBold : Font.Normal
                         }
                     }
@@ -739,7 +739,7 @@ Item {
                         text: notch.nextRow !== null ? notch.nextRow.title : "You're clear for today"
                         color: Theme.fg
                         font.family: Theme.fontFamilySans
-                        font.pixelSize: 12
+                        font.pixelSize: Theme.fs(12)
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
                     }
@@ -748,7 +748,7 @@ Item {
                         text: notch.nextRow !== null ? notch.whenText(notch.nextRow) : "Enjoy your free time"
                         color: Qt.alpha(Theme.fg, 0.6)
                         font.family: notch.nextRow !== null ? Theme.fontFamilyNum : Theme.fontFamilySans
-                        font.pixelSize: 10
+                        font.pixelSize: Theme.fs(10)
                         elide: Text.ElideRight
                     }
                 }
@@ -777,7 +777,7 @@ Item {
                 text: "Notifications"
                 color: Qt.alpha(Theme.fg, 0.5)
                 font.family: Theme.fontFamilySans
-                font.pixelSize: 10
+                font.pixelSize: Theme.fs(10)
             }
             Text {
                 visible: Notifications.count > 0
@@ -785,7 +785,7 @@ Item {
                 text: "Clear"
                 color: Qt.alpha(Theme.fg, clearHit.containsMouse ? 0.9 : 0.5)
                 font.family: Theme.fontFamilySans
-                font.pixelSize: 10
+                font.pixelSize: Theme.fs(10)
 
                 Accessible.role: Accessible.Button
                 Accessible.name: "Clear notifications"
@@ -805,7 +805,7 @@ Item {
             text: "Nothing new"
             color: Qt.alpha(Theme.fg, 0.4)
             font.family: Theme.fontFamilySans
-            font.pixelSize: 12
+            font.pixelSize: Theme.fs(12)
         }
         Flickable {
             id: noteList
@@ -862,7 +862,7 @@ Item {
                                 color: Theme.fg
                                 textFormat: Text.PlainText
                                 font.family: Theme.fontFamilySans
-                                font.pixelSize: 12
+                                font.pixelSize: Theme.fs(12)
                                 font.weight: Font.DemiBold
                                 elide: Text.ElideRight
                             }
@@ -875,7 +875,7 @@ Item {
                                 color: Qt.alpha(Theme.fg, 0.6)
                                 textFormat: Text.PlainText
                                 font.family: Theme.fontFamilySans
-                                font.pixelSize: 10
+                                font.pixelSize: Theme.fs(10)
                                 elide: Text.ElideRight
                             }
                         }
@@ -888,7 +888,7 @@ Item {
                             text: noteHover.hovered ? "󰅖" : Notifications.timeOf(note.modelData)
                             color: Qt.alpha(Theme.fg, noteHover.hovered ? 0.7 : 0.4)
                             font.family: noteHover.hovered ? Theme.fontFamily : Theme.fontFamilyNum
-                            font.pixelSize: noteHover.hovered ? 13 : 10
+                            font.pixelSize: Theme.fs(noteHover.hovered ? 13 : 10)
 
                             Accessible.role: Accessible.Button
                             Accessible.name: "Dismiss " + note.modelData.summary

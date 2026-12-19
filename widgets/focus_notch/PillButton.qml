@@ -40,7 +40,7 @@ Rectangle {
             text: btn.label
             color: btn.main ? Theme.bg : Theme.fg
             font.family: Theme.fontFamilySans
-            font.pixelSize: 12
+            font.pixelSize: Theme.fs(12)
             font.weight: Font.DemiBold
         }
     }

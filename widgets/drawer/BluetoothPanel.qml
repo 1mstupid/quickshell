@@ -74,7 +74,7 @@ Item {
             text: "Bluetooth"
             color: Theme.accent
             font.family: Theme.fontFamily
-            font.pixelSize: 12
+            font.pixelSize: Theme.fs(12)
             font.bold: true
         }
 
@@ -121,7 +121,7 @@ Item {
                 text: panel.btScanning ? "scanning…" : "pair new"
                 color: Theme.fg
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
             }
             MouseArea {
                 id: pairMa
@@ -138,7 +138,7 @@ Item {
         text: "no bluetooth adapter"
         color: Theme.disabled
         font.family: Theme.fontFamily
-        font.pixelSize: 11
+        font.pixelSize: Theme.fs(11)
     }
 
     ListView {
@@ -194,7 +194,7 @@ Item {
                     : "connected"
                 color: btRow.connected ? Theme.green : Theme.disabled
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
             }
 
             MouseArea {
@@ -219,6 +219,6 @@ Item {
         color: Net.status.indexOf("fail") !== -1 || Net.status.indexOf("Error") !== -1
             ? Theme.alert : Theme.disabled
         font.family: Theme.fontFamily
-        font.pixelSize: 11
+        font.pixelSize: Theme.fs(11)
     }
 }

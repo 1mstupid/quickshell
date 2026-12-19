@@ -57,7 +57,7 @@ Item {
                             text: notch.stripLabel
                             color: Qt.alpha(Theme.fg, 0.55)
                             font.family: Theme.fontFamilySans
-                            font.pixelSize: 11
+                            font.pixelSize: Theme.fs(11)
                         }
                         Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
@@ -71,7 +71,7 @@ Item {
                         text: notch.clockText
                         color: Theme.fg
                         font.family: Theme.fontFamilyDisplay
-                        font.pixelSize: 22
+                        font.pixelSize: Theme.fs(22)
                         font.bold: true
                     }
                 }
@@ -82,7 +82,7 @@ Item {
                 text: TaskFocus.title
                 color: Theme.fg
                 font.family: Theme.fontFamilySans
-                font.pixelSize: 13
+                font.pixelSize: Theme.fs(13)
                 font.weight: Font.DemiBold
                 wrapMode: Text.WordWrap
                 maximumLineCount: 2
@@ -95,7 +95,7 @@ Item {
                     : "total " + notch.totalText + (TaskFocus.item && TaskFocus.item.time !== "" ? "  ·  due " + TaskFocus.item.time : "")
                 color: Qt.alpha(Theme.fg, 0.5)
                 font.family: notch.plannedMin > 0 ? Theme.fontFamilyNum : Theme.fontFamilySans
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
                 elide: Text.ElideRight
             }
         }
@@ -141,7 +141,7 @@ Item {
                 text: "Nothing in focus"
                 color: Theme.fg
                 font.family: Theme.fontFamilySans
-                font.pixelSize: 13
+                font.pixelSize: Theme.fs(13)
                 font.weight: Font.DemiBold
             }
             Text {
@@ -149,7 +149,7 @@ Item {
                 text: notch.nextRow !== null ? "Next: " + notch.nextRow.title : "Nothing left today"
                 color: Qt.alpha(Theme.fg, 0.6)
                 font.family: Theme.fontFamilySans
-                font.pixelSize: 12
+                font.pixelSize: Theme.fs(12)
                 wrapMode: Text.WordWrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
@@ -180,14 +180,14 @@ Item {
                 text: "Tracked today"
                 color: Qt.alpha(Theme.fg, 0.5)
                 font.family: Theme.fontFamilySans
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
             }
             Text {
                 anchors.right: parent.right
                 text: notch.fmtMin(notch.tracked.today) + " today  ·  " + notch.fmtMin(notch.tracked.week) + " this week"
                 color: Qt.alpha(Theme.fg, 0.5)
                 font.family: Theme.fontFamilyNum
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
             }
         }
 
@@ -210,7 +210,7 @@ Item {
                         text: trackedRow.modelData.title
                         color: trackedRow.modelData.focused ? Theme.fg : Qt.alpha(Theme.fg, 0.8)
                         font.family: Theme.fontFamilySans
-                        font.pixelSize: 12
+                        font.pixelSize: Theme.fs(12)
                         font.weight: trackedRow.modelData.focused ? Font.DemiBold : Font.Normal
                         elide: Text.ElideRight
                     }
@@ -230,7 +230,7 @@ Item {
                         }
                         color: Qt.alpha(Theme.fg, 0.6)
                         font.family: Theme.fontFamilyNum
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.fs(11)
                     }
                 }
             }
@@ -242,7 +242,7 @@ Item {
             text: "No time tracked today"
             color: Qt.alpha(Theme.fg, 0.4)
             font.family: Theme.fontFamilySans
-            font.pixelSize: 12
+            font.pixelSize: Theme.fs(12)
         }
     }
 }

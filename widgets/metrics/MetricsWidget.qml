@@ -153,14 +153,14 @@ PanelWindow {
                 text: gauge.caption
                 color: Qt.alpha(Theme.fg, 0.8)
                 font.family: Theme.fontFamilyNum
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: gauge.detail
                 color: Qt.alpha(Theme.fg, 0.5)
                 font.family: Theme.fontFamilyNum
-                font.pixelSize: 10
+                font.pixelSize: Theme.fs(10)
             }
         }
     }

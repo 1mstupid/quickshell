@@ -40,7 +40,7 @@ Item {
             text: gauge.caption
             color: Qt.alpha(Theme.fg, 0.5)
             font.family: Theme.fontFamilyAlt
-            font.pixelSize: 10
+            font.pixelSize: Theme.fs(10)
             font.letterSpacing: 1
         }
     }
@@ -65,7 +65,7 @@ Item {
                 elide: Text.ElideRight
                 color: Theme.fg
                 font.family: Theme.fontFamily
-                font.pixelSize: 14
+                font.pixelSize: Theme.fs(14)
                 font.bold: true
             }
             Text {
@@ -75,7 +75,7 @@ Item {
                 text: "Connected"
                 color: Theme.green
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
             }
         }
         Text {
@@ -84,7 +84,7 @@ Item {
             elide: Text.ElideRight
             color: Qt.alpha(Theme.fg, 0.5)
             font.family: Theme.fontFamily
-            font.pixelSize: 11
+            font.pixelSize: Theme.fs(11)
         }
     }
 
@@ -106,6 +106,6 @@ Item {
         text: Buds.loaded ? "No Galaxy Buds connected" : "looking…"
         color: Qt.alpha(Theme.fg, 0.5)
         font.family: Theme.fontFamily
-        font.pixelSize: 12
+        font.pixelSize: Theme.fs(12)
     }
 }

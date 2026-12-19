@@ -65,7 +65,7 @@ Rectangle {
                     text: root.title
                     color: Qt.alpha(Theme.fg, 0.6)
                     font.family: Theme.fontFamily
-                    font.pixelSize: 10
+                    font.pixelSize: Theme.fs(10)
                     font.bold: true
                     font.letterSpacing: 1.5
                 }
@@ -84,7 +84,7 @@ Rectangle {
                 text: root.note
                 color: root.strongNote ? Theme.fg : Qt.alpha(Theme.fg, 0.6)
                 font.family: Theme.fontFamily
-                font.pixelSize: root.strongNote ? 14 : 11
+                font.pixelSize: Theme.fs(root.strongNote ? 14 : 11)
                 font.bold: root.strongNote
             }
         }

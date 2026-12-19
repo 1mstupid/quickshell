@@ -92,7 +92,7 @@ PanelWindow {
                 text: "󰋩"
                 color: Qt.alpha(Theme.fg, 0.45)
                 font.family: Theme.fontFamily
-                font.pixelSize: 28
+                font.pixelSize: Theme.fs(28)
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
