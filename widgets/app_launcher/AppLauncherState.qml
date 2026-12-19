@@ -19,7 +19,9 @@ Singleton {
         atomicWrites: true
         onLoaded: {
             try {
-                root.recentIds = JSON.parse(text())
+                const v = JSON.parse(text())
+                // valid JSON that isn't a list (a hand edit, another tool) would break recordLaunch
+                root.recentIds = Array.isArray(v) ? v : []
             } catch (e) {
                 root.recentIds = []
             }
