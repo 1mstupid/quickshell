@@ -337,7 +337,7 @@ PanelWindow {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: "Up " + root.uptimeText
                 color: Qt.alpha(Theme.fg, 0.5)
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
             }
 
             Row {
@@ -371,7 +371,7 @@ PanelWindow {
                     ? "Hold to " + root.actions[root.holdIndex].label.toLowerCase()
                     : root.actions[root.selectedIndex].label
                 color: Theme.fg
-                font.pixelSize: 12
+                font.pixelSize: Theme.fs(12)
                 font.weight: Font.DemiBold
             }
         }
@@ -407,7 +407,7 @@ PanelWindow {
                 text: btn.icon
                 color: btn.selected ? Theme.bg : Theme.fg
                 font.family: Theme.fontFamily
-                font.pixelSize: 17
+                font.pixelSize: Theme.fs(17)
             }
         }
 

@@ -38,14 +38,14 @@ Item {
                 text: "Next"
                 color: Qt.alpha(Theme.fg, 0.5)
                 font.family: Theme.fontFamilySans
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
             }
             Text {
                 anchors.right: parent.right
                 text: notch.leftText
                 color: Qt.alpha(Theme.fg, 0.5)
                 font.family: Theme.fontFamilySans
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
             }
         }
 
@@ -121,7 +121,7 @@ Item {
                     text: dayRowItem.modelData.title
                     color: Theme.fg
                     font.family: Theme.fontFamilySans
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.fs(12)
                     font.weight: dayRowItem.inFocus || dayRowItem.isNow ? Font.DemiBold : Font.Normal
                     elide: Text.ElideRight
                 }
@@ -144,7 +144,7 @@ Item {
                     }
                     color: dayRowItem.modelData.late ? Theme.red : Qt.alpha(Theme.fg, 0.5)
                     font.family: Theme.fontFamilyNum
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.fs(11)
                   }
                   // nf-md-check: ticks it, shown on a hovered row
                 Text {
@@ -188,7 +188,7 @@ Item {
             text: "Nothing left today"
             color: Qt.alpha(Theme.fg, 0.5)
             font.family: Theme.fontFamilySans
-            font.pixelSize: 12
+            font.pixelSize: Theme.fs(12)
         }
 
         // adds a task to today, typed in todo.md's own syntax: Call mom @16:30 =45m p2
@@ -234,7 +234,7 @@ Item {
                 selectionColor: Theme.accent
                 selectedTextColor: Theme.bg
                 font.family: Theme.fontFamilySans
-                font.pixelSize: 12
+                font.pixelSize: Theme.fs(12)
 
                 onAccepted: {
                     if (Todo.addTask(text))
@@ -262,7 +262,7 @@ Item {
                 text: "@16:30  =45m  p2"
                 color: Qt.alpha(Theme.fg, 0.3)
                 font.family: Theme.fontFamilyNum
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
             }
         }
     }

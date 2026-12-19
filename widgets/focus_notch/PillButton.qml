@@ -13,7 +13,7 @@ Rectangle {
 
     implicitWidth: content.implicitWidth + 24
     implicitHeight: 28
-    radius: height / 2
+    radius: Theme.full(height)
     color: main ? (mouse.containsMouse ? Qt.lighter(Theme.accent, 1.1) : Theme.accent)
                 : (mouse.containsMouse ? Qt.alpha(Theme.fg, 0.2) : Qt.alpha(Theme.fg, 0.1))
     Behavior on color { ColorAnimation { duration: 120 } }
@@ -40,7 +40,7 @@ Rectangle {
             text: btn.label
             color: btn.main ? Theme.bg : Theme.fg
             font.family: Theme.fontFamilySans
-            font.pixelSize: 12
+            font.pixelSize: Theme.fs(12)
             font.weight: Font.DemiBold
         }
     }

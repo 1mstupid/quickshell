@@ -75,7 +75,7 @@ PanelWindow {
             text: "No dates yet.\nAdd them under [progress] in ~/.config/lumin/config.toml"
             color: Theme.disabled
             font.family: Theme.fontFamily
-            font.pixelSize: 11
+            font.pixelSize: Theme.fs(11)
         }
 
         Grid {
@@ -116,7 +116,7 @@ PanelWindow {
                             elide: Text.ElideRight
                             color: Theme.fg
                             font.family: Theme.fontFamily
-                            font.pixelSize: 12
+                            font.pixelSize: Theme.fs(12)
                             font.bold: true
                         }
                         Text {
@@ -125,7 +125,7 @@ PanelWindow {
                             text: entry.item.percent + "%"
                             color: Theme.fg
                             font.family: Theme.fontFamilyNum
-                            font.pixelSize: 12
+                            font.pixelSize: Theme.fs(12)
                             font.bold: true
                         }
                     }
@@ -153,7 +153,7 @@ PanelWindow {
                                 y: Math.floor(index / root.dotsPerRow) * dots.pitch
                                 width: root.dotSize
                                 height: root.dotSize
-                                radius: width / 2
+                                radius: Theme.full(width)
                                 color: Qt.alpha(Theme.fg, 0.12)
 
                                 Rectangle {
@@ -172,7 +172,7 @@ PanelWindow {
                         text: entry.item.note
                         color: Qt.alpha(Theme.fg, 0.5)
                         font.family: Theme.fontFamily
-                        font.pixelSize: 10
+                        font.pixelSize: Theme.fs(10)
                     }
                 }
             }

@@ -126,7 +126,7 @@ Item {
                 text: modelData === "left" ? "Left" : modelData === "center" ? "Center" : "Right"
                 color: Qt.alpha(Theme.fg, 0.6)
                 font.family: Theme.fontFamilySans
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
             }
 
             Rectangle {
@@ -145,7 +145,7 @@ Item {
                     text: "Nothing here"
                     color: Qt.alpha(Theme.fg, 0.35)
                     font.family: Theme.fontFamilySans
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.fs(12)
                 }
             }
         }
@@ -167,7 +167,7 @@ Item {
             visible: home !== ""
             width: ed.chipW
             height: ed.chipH
-            radius: height / 2
+            radius: Theme.full(height)
             z: held ? 2 : 1
             x: held ? ed.dragX : ed.lanePad + (slot % ed.perRow) * (ed.chipW + ed.gap)
             y: held ? ed.dragY : (home === "" ? 0 : ed.tops[home]) + ed.lanePad
@@ -181,7 +181,7 @@ Item {
                 text: ed.labelOf(chip.modelData)
                 color: chip.held ? Theme.bg : Theme.fg
                 font.family: Theme.fontFamilySans
-                font.pixelSize: 12
+                font.pixelSize: Theme.fs(12)
             }
 
             MouseArea {

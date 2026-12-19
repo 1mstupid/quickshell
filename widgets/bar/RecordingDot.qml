@@ -26,7 +26,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: root.source.fmt(root.source.elapsed)
             font.family: Theme.fontFamilyAlt
-            font.pixelSize: 11
+            font.pixelSize: Theme.fs(11)
             font.bold: true
             color: Theme.red
         }

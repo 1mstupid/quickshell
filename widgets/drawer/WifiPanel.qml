@@ -199,7 +199,7 @@ Item {
                 text: "Wi-Fi"
                 color: Theme.accent
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: Theme.fs(12)
                 font.bold: true
             }
 
@@ -216,7 +216,7 @@ Item {
                     text: panel.scanning ? "scanning…" : "rescan"
                     color: Theme.fg
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.fs(11)
                 }
                 MouseArea {
                     id: rescanMa
@@ -253,7 +253,7 @@ Item {
                     text: devRow.modelData.state === "connected" ? devRow.modelData.conn : devRow.modelData.state
                     color: devRow.modelData.state === "connected" ? Theme.green : Theme.disabled
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.fs(11)
                 }
 
                 Rectangle {
@@ -327,7 +327,7 @@ Item {
                         + (netRow.modelData.inUse ? "  󰄬" : "")
                     color: netRow.modelData.inUse ? Theme.accent : Theme.fg
                     font.family: Theme.fontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.fs(12)
                     font.bold: netRow.modelData.inUse
                     elide: Text.ElideRight
                 }
@@ -341,7 +341,7 @@ Item {
                         + (netRow.modelData.security !== "" && netRow.modelData.security !== "--" ? "󰌾" : "")
                     color: Theme.disabled
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.fs(11)
                 }
 
                 MouseArea {
@@ -374,7 +374,7 @@ Item {
                         echoMode: TextInput.Password
                         color: Theme.fg
                         font.family: Theme.fontFamily
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.fs(11)
                         focus: netRow.asking
                         onAccepted: panel.connectPw(netRow.modelData.ssid, text)
                         Keys.onEscapePressed: event => {
@@ -405,7 +405,7 @@ Item {
                             text: "join"
                             color: Theme.bg
                             font.family: Theme.fontFamily
-                            font.pixelSize: 11
+                            font.pixelSize: Theme.fs(11)
                             font.bold: true
                         }
                         MouseArea {
@@ -426,7 +426,7 @@ Item {
         text: panel.scanning ? "scanning…" : panel.wifiOn ? "no networks found" : "wifi is off"
         color: Theme.disabled
         font.family: Theme.fontFamily
-        font.pixelSize: 11
+        font.pixelSize: Theme.fs(11)
     }
 
     Text {
@@ -442,6 +442,6 @@ Item {
         color: Net.status.indexOf("fail") !== -1 || Net.status.indexOf("Error") !== -1
             ? Theme.alert : Theme.disabled
         font.family: Theme.fontFamily
-        font.pixelSize: 11
+        font.pixelSize: Theme.fs(11)
     }
 }

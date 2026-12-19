@@ -29,7 +29,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         width: btn.size
         height: btn.size
-        radius: width / 2
+        radius: Theme.full(width)
         color: btn.checked ? (mouse.containsMouse ? Qt.lighter(Theme.accent, 1.1) : Theme.accent)
              : Qt.alpha(Theme.fg, mouse.containsMouse ? 0.2 : 0.1)
         Behavior on color { ColorAnimation { duration: 120 } }
@@ -39,7 +39,7 @@ Item {
             text: btn.glyph
             color: btn.checked ? Theme.bg : Theme.fg
             font.family: Theme.fontFamily
-            font.pixelSize: btn.captioned ? 17 : 14
+            font.pixelSize: Theme.fs(btn.captioned ? 17 : 14)
         }
     }
 
@@ -52,7 +52,7 @@ Item {
         text: btn.caption
         color: Qt.alpha(Theme.fg, btn.checked ? 1 : 0.5)
         font.family: Theme.fontFamilySans
-        font.pixelSize: 10
+        font.pixelSize: Theme.fs(10)
     }
 
     MouseArea {

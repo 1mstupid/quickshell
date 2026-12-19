@@ -110,7 +110,7 @@ PanelWindow {
             readonly property int cellH: 12
             readonly property int gap: 3
             readonly property int rowH: cellH + gap
-            readonly property int corner: 4
+            readonly property real corner: Theme.r(4)
             // whole pixels, so the cells stay sharp; the hours take what is left
             readonly property int cellW: Math.floor((width - 22 - 5 * gap) / 6)
             readonly property int gridX: width - 6 * cellW - 5 * gap
@@ -131,7 +131,7 @@ PanelWindow {
                     text: String(root.day.first + index).padStart(2, "0")
                     color: Qt.alpha(Theme.fg, 0.45)
                     font.family: Theme.fontFamilyNum
-                    font.pixelSize: 10
+                    font.pixelSize: Theme.fs(10)
                 }
             }
 
@@ -221,7 +221,7 @@ PanelWindow {
                             text: entry.modelData
                             color: Qt.alpha(Theme.fg, 0.85)
                             font.family: Theme.fontFamily
-                            font.pixelSize: 11
+                            font.pixelSize: Theme.fs(11)
                             elide: Text.ElideRight
                         }
                     }
@@ -239,7 +239,7 @@ PanelWindow {
                 elide: Text.ElideRight
                 color: Theme.fg
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
             }
             Text {
                 id: runLength
@@ -248,7 +248,7 @@ PanelWindow {
                 text: root.hovered !== null ? AppUsage.fmt(root.hovered.ms / 1000) : ""
                 color: Theme.fg
                 font.family: Theme.fontFamilyNum
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
                 font.bold: true
             }
         }

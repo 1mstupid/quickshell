@@ -169,7 +169,7 @@ PanelWindow {
 
                     width: parent.width
                     height: 40
-                    radius: height / 2
+                    radius: Theme.full(height)
                     color: on ? Qt.alpha(Theme.fg, 0.10)
                          : pageMouse.containsMouse ? Qt.alpha(Theme.fg, 0.05) : "transparent"
                     Behavior on color { ColorAnimation { duration: 120 } }
@@ -206,7 +206,7 @@ PanelWindow {
                         elide: Text.ElideRight
                         color: Theme.fg
                         font.family: Theme.fontFamilySans
-                        font.pixelSize: 13
+                        font.pixelSize: Theme.fs(13)
                     }
                     MouseArea {
                         id: pageMouse
@@ -251,7 +251,7 @@ PanelWindow {
                     text: Schema.GROUPS.find(g => g.id === root.group).title
                     color: Theme.fg
                     font.family: Theme.fontFamilySans
-                    font.pixelSize: 16
+                    font.pixelSize: Theme.fs(16)
                     font.weight: Font.DemiBold
                 }
 
@@ -300,7 +300,7 @@ PanelWindow {
                     text: "Module order"
                     color: Theme.fg
                     font.family: Theme.fontFamilySans
-                    font.pixelSize: 13
+                    font.pixelSize: Theme.fs(13)
                     font.weight: Font.DemiBold
                 }
                 BarOrder {

@@ -44,7 +44,7 @@ Item {
                         elide: Text.ElideRight
                         color: Theme.fg
                         font.family: Theme.fontFamilySans
-                        font.pixelSize: 12
+                        font.pixelSize: Theme.fs(12)
                     }
 
                     // the remove x, in the tile's top-right corner
@@ -57,7 +57,7 @@ Item {
                         text: "󰅖"
                         color: Qt.alpha(Theme.fg, removeMouse.containsMouse ? 0.9 : 0.4)
                         font.family: Theme.fontFamily
-                        font.pixelSize: 9
+                        font.pixelSize: Theme.fs(9)
                     }
                     MouseArea {
                         id: removeMouse
@@ -83,7 +83,7 @@ Item {
             text: "drop files here"
             color: Qt.alpha(Theme.fg, 0.4)
             font.family: Theme.fontFamilySans
-            font.pixelSize: 12
+            font.pixelSize: Theme.fs(12)
         }
     }
 
@@ -104,7 +104,7 @@ Item {
             : ""
         color: Qt.alpha(Theme.fg, 0.5)
         font.family: Theme.fontFamilySans
-        font.pixelSize: 11
+        font.pixelSize: Theme.fs(11)
     }
 
     Row {

@@ -20,7 +20,7 @@ Rectangle {
 
     implicitWidth: options.length * segmentW + 2 * pad
     implicitHeight: 28
-    radius: height / 2
+    radius: Theme.full(height)
     color: Qt.alpha(Theme.fg, 0.08)
 
     Rectangle {
@@ -29,7 +29,7 @@ Rectangle {
         y: choice.pad
         width: choice.segmentW
         height: choice.height - 2 * choice.pad
-        radius: height / 2
+        radius: Theme.full(height)
         color: Theme.accent
         Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
     }
@@ -57,7 +57,7 @@ Rectangle {
                     text: option.modelData.label
                     color: option.on ? Theme.bg : Theme.fg
                     font.family: Theme.fontFamilySans
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.fs(12)
                     Behavior on color { ColorAnimation { duration: 120 } }
                 }
                 MouseArea {

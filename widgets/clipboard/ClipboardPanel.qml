@@ -230,7 +230,7 @@ Item {
                     color: Theme.fg
                     selectionColor: root.accentFill
                     font.family: Theme.fontFamily
-                    font.pixelSize: 13
+                    font.pixelSize: Theme.fs(13)
                     clip: true
 
                     onTextChanged: root.searchQuery = text
@@ -272,7 +272,7 @@ Item {
                     color: Theme.fg
                     opacity: 0.35
                     font.family: Theme.fontFamilyAlt
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.fs(11)
                 }
             }
 
@@ -292,7 +292,7 @@ Item {
                     color: Theme.fg
                     opacity: 0.28
                     font.family: Theme.fontFamily
-                    font.pixelSize: 13
+                    font.pixelSize: Theme.fs(13)
                 }
 
                 MouseArea {
@@ -325,7 +325,7 @@ Item {
                         color: Theme.fg
                         opacity: row.sel ? 1 : 0.8
                         font.family: Theme.fontFamily
-                        font.pixelSize: 13
+                        font.pixelSize: Theme.fs(13)
                     }
 
                     Text {
@@ -338,7 +338,7 @@ Item {
                         color: Theme.fg
                         opacity: 0.7
                         font.family: Theme.fontFamilyAlt
-                        font.pixelSize: 12
+                        font.pixelSize: Theme.fs(12)
                     }
 
                     MouseArea {
@@ -363,7 +363,7 @@ Item {
                 color: Theme.fg
                 opacity: 0.25
                 font.family: Theme.fontFamilyAlt
-                font.pixelSize: 10
+                font.pixelSize: Theme.fs(10)
             }
         }
     }

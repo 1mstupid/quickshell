@@ -712,7 +712,7 @@ Item {
                             text: root.stripLabel
                             color: Qt.alpha(Theme.fg, 0.55)
                             font.family: Theme.fontFamilySans
-                            font.pixelSize: 11
+                            font.pixelSize: Theme.fs(11)
                         }
                         // live dot: lit while the clock runs, grey while it is paused
                         Rectangle {
@@ -729,7 +729,7 @@ Item {
                         text: root.focusOn ? TaskFocus.title : root.nextRow !== null ? root.nextRow.title : "Nothing left today"
                         color: Theme.fg
                         font.family: Theme.fontFamilySans
-                        font.pixelSize: 14
+                        font.pixelSize: Theme.fs(14)
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
                     }
@@ -758,7 +758,7 @@ Item {
                             text: root.timeText
                             color: Qt.alpha(Theme.fg, 0.5)
                             font.family: Theme.fontFamilyNum
-                            font.pixelSize: 11
+                            font.pixelSize: Theme.fs(11)
                         }
                         Text {
                             anchors.right: parent.right
@@ -768,7 +768,7 @@ Item {
                             text: root.focusOn ? root.nextText : root.nextRow !== null ? root.whenText(root.nextRow) : ""
                             color: Qt.alpha(Theme.fg, 0.5)
                             font.family: root.focusOn ? Theme.fontFamilySans : Theme.fontFamilyNum
-                            font.pixelSize: 11
+                            font.pixelSize: Theme.fs(11)
                             elide: Text.ElideRight
                         }
                     }
@@ -827,14 +827,14 @@ Item {
                     color: Theme.fg
                     // SF Rounded bold, as the bar's and the lock's clock, so the two read as one clock
                     font.family: Theme.fontFamilyRounded
-                    font.pixelSize: 34
+                    font.pixelSize: Theme.fs(34)
                     font.bold: true
                 }
                 Text {
                     text: Qt.formatDate(idleClock.date, "dddd, MMMM d")
                     color: Qt.alpha(Theme.fg, 0.55)
                     font.family: Theme.fontFamilySans
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.fs(11)
                 }
             }
 
@@ -857,7 +857,7 @@ Item {
                         horizontalAlignment: Text.AlignRight
                         color: idleMedia.present ? Theme.fg : Qt.alpha(Theme.fg, 0.5)
                         font.family: Theme.fontFamilySans
-                        font.pixelSize: 13
+                        font.pixelSize: Theme.fs(13)
                         font.weight: idleMedia.present ? Font.DemiBold : Font.Normal
                         elide: Text.ElideRight
                     }
@@ -868,7 +868,7 @@ Item {
                         horizontalAlignment: Text.AlignRight
                         color: Qt.alpha(Theme.fg, 0.6)
                         font.family: Theme.fontFamilySans
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.fs(11)
                         elide: Text.ElideRight
                     }
                 }
@@ -995,7 +995,7 @@ Item {
                             // a square slot for the icon, then the name while the tab is on
                             width: on ? 32 + tabName.implicitWidth + 12 : 32
                             height: 24
-                            radius: height / 2
+                            radius: Theme.full(height)
                             clip: true
                             color: on ? Qt.alpha(Theme.fg, 0.12)
                                  : tabMouse.containsMouse ? Qt.alpha(Theme.fg, 0.06) : "transparent"
@@ -1023,7 +1023,7 @@ Item {
                                 opacity: tabButton.on ? 1 : 0
                                 color: Theme.fg
                                 font.family: Theme.fontFamilySans
-                                font.pixelSize: 12
+                                font.pixelSize: Theme.fs(12)
                                 font.weight: Font.DemiBold
                                 Behavior on opacity { NumberAnimation { duration: 150 } }
                             }
@@ -1095,7 +1095,7 @@ Item {
                                 text: media.player?.trackTitle ?? ""
                                 color: Theme.fg
                                 font.family: Theme.fontFamilySans
-                                font.pixelSize: 11
+                                font.pixelSize: Theme.fs(11)
                                 elide: Text.ElideRight
                             }
                             EqBars {
@@ -1149,7 +1149,7 @@ Item {
                                 text: segment.modelData.name
                                 color: segment.on ? Theme.fg : Qt.alpha(Theme.fg, 0.6)
                                 font.family: Theme.fontFamilySans
-                                font.pixelSize: 11
+                                font.pixelSize: Theme.fs(11)
                             }
                             MouseArea {
                                 id: segMouse

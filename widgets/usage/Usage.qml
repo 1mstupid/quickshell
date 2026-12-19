@@ -77,7 +77,7 @@ PanelWindow {
             text: AppUsage.fmt(root.totalSec)
             color: Theme.fg
             font.family: Theme.fontFamilyDisplay
-            font.pixelSize: 28
+            font.pixelSize: Theme.fs(28)
             font.bold: true
         }
 
@@ -178,7 +178,7 @@ PanelWindow {
                         text: legend.seg.name
                         color: Theme.fg
                         font.family: Theme.fontFamily
-                        font.pixelSize: 12
+                        font.pixelSize: Theme.fs(12)
                         elide: Text.ElideRight
                     }
                     Text {
@@ -189,7 +189,7 @@ PanelWindow {
                             + (legend.limit > 0 ? " / " + AppUsage.fmt(legend.limit * 60) : "")
                         color: legend.over ? Theme.alert : Qt.alpha(Theme.fg, 0.6)
                         font.family: Theme.fontFamilyNum
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.fs(11)
                     }
 
                     MouseArea {

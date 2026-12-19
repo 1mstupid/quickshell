@@ -72,7 +72,7 @@ PanelWindow {
 
         anchors.verticalCenter: parent.verticalCenter
         height: width
-        radius: width / 2
+        radius: Theme.full(width)
         color: mouse.containsMouse ? hoverColor : restColor
         Behavior on color { ColorAnimation { duration: 120 } }
 
@@ -139,14 +139,14 @@ PanelWindow {
                         text: root.readout
                         color: Pomodoro.done ? Theme.red : Theme.fg
                         font.family: Theme.fontFamilyDisplay
-                        font.pixelSize: 32
+                        font.pixelSize: Theme.fs(32)
                         font.bold: true
                     }
                     Text {
                         text: root.phaseLabel
                         color: Qt.alpha(Theme.fg, 0.6)
                         font.family: Theme.fontFamily
-                        font.pixelSize: 10
+                        font.pixelSize: Theme.fs(10)
                     }
                 }
 

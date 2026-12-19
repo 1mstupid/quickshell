@@ -34,7 +34,7 @@ Item {
                 text: Ports.ports.length + " listening"
                 color: Theme.fg
                 font.family: Theme.fontFamilySans
-                font.pixelSize: 15
+                font.pixelSize: Theme.fs(15)
                 font.weight: Font.DemiBold
             }
             Text {
@@ -42,7 +42,7 @@ Item {
                                              : "None reachable from the network"
                 color: Ports.exposedCount > 0 ? Theme.red : Theme.green
                 font.family: Theme.fontFamilySans
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
             }
         }
         Text {
@@ -50,7 +50,7 @@ Item {
             text: Ports.note !== "" ? Ports.note : Ports.loaded ? "" : "looking…"
             color: Ports.note !== "" ? Theme.green : Qt.alpha(Theme.fg, 0.4)
             font.family: Theme.fontFamilySans
-            font.pixelSize: 11
+            font.pixelSize: Theme.fs(11)
         }
     }
 
@@ -115,7 +115,7 @@ Item {
                 text: ":" + portRow.modelData.port
                 color: Theme.fg
                 font.family: Theme.fontFamilyNum
-                font.pixelSize: 13
+                font.pixelSize: Theme.fs(13)
                 font.bold: true
             }
             Text {
@@ -126,7 +126,7 @@ Item {
                 text: portRow.modelData.process !== "" ? portRow.modelData.process : "unknown owner"
                 color: portRow.modelData.process !== "" ? Theme.fg : Qt.alpha(Theme.fg, 0.4)
                 font.family: Theme.fontFamilySans
-                font.pixelSize: 12
+                font.pixelSize: Theme.fs(12)
                 elide: Text.ElideRight
             }
             // live connections to it: what turns "open" into "in use"
@@ -147,7 +147,7 @@ Item {
                     text: portRow.modelData.conns
                     color: Theme.fg
                     font.family: Theme.fontFamilyNum
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.fs(11)
                 }
             }
             Text {
@@ -162,7 +162,7 @@ Item {
                       + (portRow.modelData.exposed ? "  ·  " + portRow.modelData.host : "")
                 color: portRow.armed ? Theme.red : Qt.alpha(Theme.fg, 0.5)
                 font.family: Theme.fontFamilyNum
-                font.pixelSize: 10
+                font.pixelSize: Theme.fs(10)
             }
             // open and close, only under the pointer (or armed): fixed buttons on every
             // row would be noise. Without a pid there is nothing to close.
@@ -205,6 +205,6 @@ Item {
         text: "Nothing is listening, or ss is not installed"
         color: Qt.alpha(Theme.fg, 0.5)
         font.family: Theme.fontFamilySans
-        font.pixelSize: 12
+        font.pixelSize: Theme.fs(12)
     }
 }

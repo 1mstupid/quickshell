@@ -87,7 +87,7 @@ PanelWindow {
                     y: UserSettings.atBottom ? slot.height - height - lift : lift
                     width: 14
                     height: 14
-                    radius: height / 2
+                    radius: Theme.full(height)
                     color: root.cardFill
                     clip: true
 
@@ -170,7 +170,7 @@ PanelWindow {
                                 elide: Text.ElideRight
                                 color: Theme.fg
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 13
+                                font.pixelSize: Theme.fs(13)
                                 font.weight: Font.Medium
                             }
                             Text {
@@ -180,7 +180,7 @@ PanelWindow {
                                 elide: Text.ElideRight
                                 color: Qt.alpha(Theme.fg, 0.5)
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 11
+                                font.pixelSize: Theme.fs(11)
                             }
                         }
 
@@ -193,7 +193,7 @@ PanelWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             width: visible ? actionLabel.implicitWidth + 24 : 0
                             height: 30
-                            radius: height / 2
+                            radius: Theme.full(height)
                             color: actionMouse.containsMouse ? Qt.alpha(Theme.accent, 0.9) : Qt.alpha(Theme.accent, 0.75)
 
                             Text {
@@ -202,7 +202,7 @@ PanelWindow {
                                 text: card.action ? card.action.text : ""
                                 color: Theme.bg
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 12
+                                font.pixelSize: Theme.fs(12)
                                 font.weight: Font.Medium
                             }
                             MouseArea {
@@ -238,7 +238,7 @@ PanelWindow {
         anchors.horizontalCenter: parent.horizontalCenter
         width: Math.max(26, countLabel.implicitWidth + 14)
         height: 26
-        radius: height / 2
+        radius: Theme.full(height)
         color: fill
 
         Text {
@@ -247,7 +247,7 @@ PanelWindow {
             text: "+" + count
             color: Theme.fg
             font.family: Theme.fontFamilyNum
-            font.pixelSize: 11
+            font.pixelSize: Theme.fs(11)
         }
     }
 }

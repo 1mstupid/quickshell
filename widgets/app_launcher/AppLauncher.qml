@@ -496,7 +496,7 @@ Item {
                     color: Theme.fg
                     selectionColor: root.accentFill
                     font.family: Theme.fontFamily
-                    font.pixelSize: 13
+                    font.pixelSize: Theme.fs(13)
                     clip: true
 
                     onTextChanged: root.searchQuery = text
@@ -552,7 +552,7 @@ Item {
                 color: Theme.fg
                 opacity: 0.45
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Theme.fs(11)
             }
 
             ListView {
@@ -571,7 +571,7 @@ Item {
                     color: Theme.fg
                     opacity: 0.28
                     font.family: Theme.fontFamily
-                    font.pixelSize: 13
+                    font.pixelSize: Theme.fs(13)
                 }
 
                 MouseArea {
@@ -635,7 +635,7 @@ Item {
                                 visible: appIcon.status !== Image.Ready && thumb.item?.ready !== true
                                 text: appRow.modelData.glyph !== "" ? appRow.modelData.glyph : appRow.modelData.title.charAt(0).toUpperCase()
                                 font.family: Theme.fontFamily
-                                font.pixelSize: appRow.modelData.glyph !== "" ? 17 : 14
+                                font.pixelSize: Theme.fs(appRow.modelData.glyph !== "" ? 17 : 14)
                                 font.weight: appRow.modelData.glyph !== "" ? Font.Normal : Font.Bold
                                 color: appRow.sel ? Theme.primary : Theme.fg
                             }
@@ -652,7 +652,7 @@ Item {
                                 textFormat: Text.PlainText
                                 elide: Text.ElideRight
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 13
+                                font.pixelSize: Theme.fs(13)
                                 font.weight: appRow.sel ? Font.Medium : Font.Normal
                                 color: Theme.fg
                                 opacity: appRow.sel ? 1 : 0.8
@@ -665,7 +665,7 @@ Item {
                                 textFormat: Text.PlainText
                                 elide: Text.ElideRight
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 10
+                                font.pixelSize: Theme.fs(10)
                                 color: Theme.fg
                                 opacity: 0.35
                             }
@@ -682,7 +682,7 @@ Item {
                         color: Theme.fg
                         opacity: 0.7
                         font.family: Theme.fontFamilyAlt
-                        font.pixelSize: 12
+                        font.pixelSize: Theme.fs(12)
                     }
 
                     DragHandler {
@@ -725,7 +725,7 @@ Item {
                 color: Theme.fg
                 opacity: 0.25
                 font.family: Theme.fontFamilyAlt
-                font.pixelSize: 10
+                font.pixelSize: Theme.fs(10)
             }
         }
     }
