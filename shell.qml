@@ -81,13 +81,13 @@ ShellRoot {
     Variants {
         model: Quickshell.screens
 
-        Bar {}
+        ScreenBorder {}
     }
 
     Variants {
         model: Quickshell.screens
 
-        ScreenBorder {}
+        Bar {}
     }
 
     property var notifications: Notifications.notifications

@@ -104,6 +104,9 @@ const SETTINGS = [
     // the accent glow and hairline on the islands, the filled bar, the widget cards and the
     // settings window
     { key: "islandGlow", type: "bool", def: true, group: "appearance", label: "Glow" },
+    // solid border around surfaces (panels, islands, cards and windows), and its thickness in px
+    { key: "border", type: "bool", def: false, group: "appearance", label: "Border" },
+    { key: "borderWidth", type: "number", def: 1, min: 0.5, max: 4, step: 0.5, unit: "px", group: "appearance", label: "Border thickness" },
 
     // the bar's media module: the cover in a round frame with the track's progress round it
     { key: "mediaArt", type: "bool", def: false, group: "media", label: "Album art" },

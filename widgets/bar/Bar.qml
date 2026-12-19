@@ -405,6 +405,8 @@ PanelWindow {
         // notch outline; the shoulders reach past the pill onto the screen edge (not in pill mode)
         // it fades while a panel holds the center; the islands do not, as they are in this pill
         Notch {
+            // in the filled bar the strip behind already fills and borders this area
+            visible: !UserSettings.filledBar
             x: -bodyX
             ofStrip: true
             shadow: pill.islands && !UserSettings.pill
@@ -635,6 +637,24 @@ PanelWindow {
             Accessible.name: "Control panel"
         }
     }
+
+    // screen-edge spans covered by notch islands and open panels, so ScreenBorder leaves their tops open
+    readonly property var notchSpans: {
+        if (UserSettings.barStyle !== "notch" || Overview.open)
+            return []
+        const spans = []
+        if (leftEnd.width > 0 && leftEnd.opacity > 0)
+            spans.push([leftEnd.parent === pill ? pill.x + leftEnd.x : corners.x + leftEnd.x, leftEnd.width])
+        if (pill.width > 0)
+            spans.push([pill.x, pill.width])
+        if (rightEnd.width > 0 && rightEnd.opacity > 0)
+            spans.push([rightEnd.parent === pill ? pill.x + rightEnd.x : corners.x + rightEnd.x, rightEnd.width])
+        if (root.isOrigin && PillState.active && PillState.owner !== "lock" && PillState.cardWidth > 0)
+            spans.push([PillState.cardX(PillState.owner, PillState.cardWidth, root.width), PillState.cardWidth])
+        return spans
+    }
+    onNotchSpansChanged: if (root.modelData) PillState.setBarCuts(root.modelData.name, notchSpans)
+    Component.onCompleted: if (root.modelData) PillState.setBarCuts(root.modelData.name, notchSpans)
 
     // the pickers live in the origin bar's window, so they drop from the pill with no seam
     Loader {

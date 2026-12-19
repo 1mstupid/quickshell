@@ -49,12 +49,17 @@ Canvas {
     onAccentColorChanged: requestPaint()
     onTextColorChanged: requestPaint()
     // a skin's border, in place of the glow and the hairline
-    readonly property bool outlined: Theme.skin.outline
+    readonly property bool outlined: Theme.outlined
     readonly property color outlineColor: Theme.outlineColor
-    readonly property real outlineWidth: Theme.bw(1)
+    readonly property real outlineWidth: Theme.outlineWidth
     onOutlinedChanged: requestPaint()
     onOutlineColorChanged: requestPaint()
     onOutlineWidthChanged: requestPaint()
+    // gated on Theme.glow so every caller obeys both the Glow setting and the skin
+    readonly property bool glowOn: glow && Theme.glow
+    readonly property bool highlightOn: highlight && Theme.glow
+    onGlowOnChanged: requestPaint()
+    onHighlightOnChanged: requestPaint()
     // a pill has no shoulders, so its body starts at x = 0
     readonly property real bodyX: leftShoulder && !asPill ? shoulder : 0
 
@@ -92,8 +97,6 @@ Canvas {
     readonly property real barGap: UserSettings.barGap
     onBarInsetChanged: requestPaint()
     onBarGapChanged: requestPaint()
-    onGlowChanged: requestPaint()
-    onHighlightChanged: requestPaint()
     onShadowChanged: requestPaint()
     // a panel can animate its corner while it morphs
     onCornerChanged: requestPaint()
@@ -124,7 +127,7 @@ Canvas {
             ctx.fillStyle = String(fillColor)
             ctx.fill()
             // the same glow and hairline as the notch's islands, clipped to the rounded shape
-            if (glow && w > 0) {
+            if (glowOn && w > 0) {
                 const gh = Math.min(h / 2, 16)
                 const rx = w / 2
                 ctx.save()
@@ -138,7 +141,7 @@ Canvas {
                 ctx.fillRect(-rx, -rx, 2 * rx, rx)
                 ctx.restore()
             }
-            if (highlight) {
+            if (highlightOn) {
                 ctx.lineWidth = 1
                 ctx.strokeStyle = String(Qt.alpha(textColor, 0.14))
                 ctx.stroke()
@@ -209,7 +212,7 @@ Canvas {
         }
         // on the strip the ring is drawn first and the body beneath it: the top of the ring thins out
         // toward its ends by a mask, which only works while the ring is all that is on the canvas
-        const ring = glow && w > 0 && asBar && !island
+        const ring = glowOn && w > 0 && asBar && !island
         if (!ring) {
             trace()
             ctx.fillStyle = String(fillColor)
@@ -295,7 +298,7 @@ Canvas {
             ctx.fillStyle = String(fillColor)
             ctx.fill()
             ctx.globalCompositeOperation = "source-over"
-        } else if (glow && w > 0) {
+        } else if (glowOn && w > 0) {
             // clipped to the shape, so the glow follows the rounded bottom
             const gh = Math.min(h / 2, 16)
             ctx.save()
@@ -323,7 +326,7 @@ Canvas {
             }
             ctx.restore()
         }
-        if (highlight) {
+        if (highlightOn) {
             ctx.save()
             // the filled strip has no outline, so the hairline starts below it
             if (asBar) {
@@ -346,18 +349,43 @@ Canvas {
         }
         if (outlined) {
             ctx.save()
-            // no border along the top where the body hangs from the screen or the strip: below the
-            // strip, or just under the screen's edge (a floating bar has a real top of its own)
-            const from = asBar ? edge : barInset > 0 ? -1 : outlineWidth
-            ctx.beginPath()
-            ctx.rect(-s - 1, from, w + 2 * s + 2, h)
-            ctx.clip()
+            // clip inside the shape so the doubled stroke sits flush on the inner edge
             trace()
             ctx.clip()
             ctx.lineWidth = 2 * outlineWidth
             ctx.strokeStyle = String(outlineColor)
-            trace()
-            ctx.stroke()
+            if (asBar) {
+                // body and shoulders below the strip edge (the strip itself carries the rest)
+                ctx.save()
+                ctx.beginPath()
+                ctx.rect(-s - 1, edge, w + 2 * s + 2, h)
+                ctx.clip()
+                trace()
+                ctx.stroke()
+                ctx.restore()
+                // a floating strip also has a top border across the panel (and outer ends if inset)
+                const hasLeftEnd = barInset > 0 && !leftShoulder
+                const hasRightEnd = barInset > 0 && !rightShoulder
+                if (top === 0 && (barGap > 0 || hasLeftEnd || hasRightEnd)) {
+                    ctx.beginPath()
+                    if (barGap > 0)
+                        ctx.rect(-1, -1, w + 2, outlineWidth + 1)
+                    if (hasLeftEnd)
+                        ctx.rect(-1, -1, topLeft + outlineWidth + 1, edge + 2)
+                    if (hasRightEnd)
+                        ctx.rect(w - topRight - outlineWidth, -1, topRight + outlineWidth + 1, edge + 2)
+                    ctx.clip()
+                    trace()
+                    ctx.stroke()
+                }
+            } else {
+                // no border along the top where the body hangs flush from the screen edge
+                ctx.beginPath()
+                ctx.rect(-s - 1, outlineWidth, w + 2 * s + 2, h)
+                ctx.clip()
+                trace()
+                ctx.stroke()
+            }
             ctx.restore()
         }
     }

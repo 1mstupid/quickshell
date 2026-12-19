@@ -124,4 +124,14 @@ QtObject {
     // written by the origin bar
     property real cornerWidth: 0
     property real clockEdge: 0
+    // per-screen [x, width] spans along the bar edge covered by notch islands/panels,
+    // so ScreenBorder can leave their top (or bottom) border open
+    property var barCuts: ({})
+    function setBarCuts(screenName, spans) {
+        if (!screenName)
+            return
+        const next = Object.assign({}, barCuts)
+        next[screenName] = spans
+        barCuts = next
+    }
 }

@@ -122,16 +122,16 @@ Item {
     }
 
     Notch {
-        glow: !Theme.outline
+        glow: !Theme.skin.outline
         highlight: true
-        shadow: !Theme.outline
+        shadow: !Theme.skin.outline
         bodyWidth: card.width
         bodyHeight: card.height
         x: card.x - bodyX
         y: card.y
 
-        leftShoulder: Theme.outline || root.place !== "left"
-        rightShoulder: Theme.outline || root.place !== "right"
+        leftShoulder: root.place !== "left"
+        rightShoulder: root.place !== "right"
         bottomLeftSquare: Theme.skin.outline || root.place === "left"
         bottomRightSquare: Theme.skin.outline || root.place === "right"
     }

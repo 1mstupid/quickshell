@@ -129,8 +129,8 @@ PanelWindow {
         height: root.panelH
         radius: Theme.r(UserSettings.cornerRadius)
         color: Theme.bg
-        border.width: Theme.bw(1)
-        border.color: Qt.alpha(Theme.fg, 0.08)
+        border.width: Theme.outlined ? Theme.outlineWidth : Theme.bw(1)
+        border.color: Theme.outlined ? Theme.outlineColor : Qt.alpha(Theme.fg, 0.08)
         opacity: root.t
         scale: 0.97 + 0.03 * root.t
 

@@ -77,8 +77,8 @@ PanelWindow {
         radius: Theme.cardRadius
         // translucent under the Liquid glass setting, so a compositor blur shows through the card
         color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 0.92)
-        border.width: Theme.bw(1)
-        border.color: Theme.border
+        border.width: Theme.outlined ? Theme.outlineWidth : Theme.bw(1)
+        border.color: Theme.outlined ? Theme.outlineColor : Theme.border
         // a sticker has no card, so none flashes up while its picture loads
         visible: !root.filled && !(root.sticker && root.loading)
 
@@ -169,6 +169,16 @@ PanelWindow {
             radius: Theme.cardRadius
             color: "white"
         }
+    }
+
+    // surface outline drawn over filled non-sticker media
+    Rectangle {
+        anchors.fill: parent
+        radius: Theme.cardRadius
+        color: "transparent"
+        border.width: Theme.outlineWidth
+        border.color: Theme.outlineColor
+        visible: Theme.outlined && root.filled && !root.sticker
     }
 
     // lit while a file is held over the frame

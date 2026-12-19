@@ -117,6 +117,8 @@ PanelWindow {
         radius: Theme.cardRadius
         // translucent under the Liquid glass setting, so a compositor blur shows through the card
         color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 0.92)
+        border.width: Theme.outlined ? Theme.outlineWidth : 0
+        border.color: Theme.outlineColor
 
         Text {
             anchors.horizontalCenter: parent.horizontalCenter

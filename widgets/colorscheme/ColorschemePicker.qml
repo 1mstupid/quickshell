@@ -412,8 +412,8 @@ Item {
         height: fromH + (root.bandHeight - fromH) * Math.max(0, root.t)
         x: (root.width - width) / 2
         y: PillState.cardY(height, root.height)
-        // under glass the outline behind it is the fill, so this must not paint over the blur
-        color: UserSettings.liquidGlass ? "transparent" : Theme.bg
+        // the notch behind draws the fill and border
+        color: "transparent"
         radius: Theme.r(26)
     }
 

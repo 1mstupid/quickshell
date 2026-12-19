@@ -89,6 +89,8 @@ PanelWindow {
                     height: 14
                     radius: Theme.full(height)
                     color: root.cardFill
+                    border.width: Theme.outlined ? Theme.outlineWidth : 0
+                    border.color: Theme.outlineColor
                     clip: true
 
                     Component.onCompleted: opening.start()
@@ -240,6 +242,8 @@ PanelWindow {
         height: 26
         radius: Theme.full(height)
         color: fill
+        border.width: Theme.outlined ? Theme.outlineWidth : 0
+        border.color: Theme.outlineColor
 
         Text {
             id: countLabel

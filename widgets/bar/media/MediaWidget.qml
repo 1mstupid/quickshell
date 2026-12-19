@@ -144,7 +144,7 @@ PanelWindow {
         radius: Theme.cardRadius
         color: overlaid ? Theme.altbg : Theme.bg
         // the cover would hide only half of an outline in the other shapes
-        border.width: Theme.bw(overlaid ? 1 : 0)
+        border.width: Theme.outlined ? 0 : Theme.bw(overlaid ? 1 : 0)
         border.color: Qt.alpha(Theme.border, 0.6)
 
         Item {
@@ -234,6 +234,17 @@ PanelWindow {
                 radius: card.radius
                 color: "white"
             }
+        }
+
+        // drawn above the cover so it stays intact across every shape
+        Rectangle {
+            anchors.fill: parent
+            z: 3
+            radius: card.radius
+            color: "transparent"
+            border.width: Theme.outlineWidth
+            border.color: Theme.outlineColor
+            visible: Theme.outlined
         }
 
         // ── Anchored, Symmetrically Mirrored Wave Visualizer ─────────────────

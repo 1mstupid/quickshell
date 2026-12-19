@@ -30,9 +30,9 @@ Canvas {
     readonly property color accentColor: Theme.accent
     readonly property color textColor: Theme.fg
     readonly property bool glowOn: Theme.glow
-    readonly property bool outlined: Theme.skin.outline
+    readonly property bool outlined: Theme.outlined
     readonly property color outlineColor: Theme.outlineColor
-    readonly property real outlineWidth: Theme.bw(1)
+    readonly property real outlineWidth: Theme.outlineWidth
 
     anchors.fill: parent
     visible: glowOn || outlined
