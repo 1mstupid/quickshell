@@ -184,7 +184,7 @@ PanelWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 28
                         height: 28
-                        radius: 14
+                        radius: Theme.r(14)
                         color: page.on ? Theme.accent : Qt.alpha(Theme.fg, 0.10)
                         Behavior on color { ColorAnimation { duration: 120 } }
 
@@ -258,7 +258,7 @@ PanelWindow {
                 Rectangle {
                     width: parent.width
                     height: list.implicitHeight
-                    radius: 16
+                    radius: Theme.r(16)
                     color: Qt.alpha(Theme.fg, 0.05)
 
                     Column {

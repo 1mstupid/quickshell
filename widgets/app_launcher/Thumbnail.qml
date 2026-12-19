@@ -53,7 +53,7 @@ Item {
 
         Rectangle {
             anchors.fill: parent
-            radius: 6
+            radius: Theme.r(6)
             color: "white"
         }
     }

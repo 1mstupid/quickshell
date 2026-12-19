@@ -156,7 +156,7 @@ PanelWindow {
                         anchors.fill: parent
                         anchors.leftMargin: -6
                         anchors.rightMargin: -6
-                        radius: 6
+                        radius: Theme.r(6)
                         visible: root.hovered === legend.index
                         color: Qt.alpha(Theme.fg, 0.08)
                     }
@@ -166,7 +166,7 @@ PanelWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 8
                         height: 8
-                        radius: 4
+                        radius: Theme.r(4)
                         color: root.colorOf(legend.index)
                     }
                     Text {

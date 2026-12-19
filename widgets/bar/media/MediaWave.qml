@@ -45,7 +45,7 @@ Item {
                 y: (parent.height - height) / 2
                 width: 2
                 height: rest + (swing - rest) * root.energy
-                radius: 1
+                radius: Theme.r(1)
                 color: root.tone
 
                 // each bar gets its own tempo so the wave does not move in step; the loop

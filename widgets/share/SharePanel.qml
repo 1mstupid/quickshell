@@ -156,7 +156,7 @@ PanelWindow {
             Rectangle {
                 width: 110
                 height: 64
-                radius: 14
+                radius: Theme.r(14)
                 color: sendMa.containsMouse && ShareService.queuedFiles.length > 0
                     ? Qt.alpha(Theme.fg, 0.12) : Qt.alpha(Theme.fg, 0.08)
 
@@ -203,7 +203,7 @@ PanelWindow {
                 id: trayArea
                 width: 110
                 height: 64
-                radius: 14
+                radius: Theme.r(14)
                 color: trayDrop.containsDrag ? Qt.alpha(Theme.fg, 0.12) : Qt.alpha(Theme.fg, 0.08)
 
                 Column {

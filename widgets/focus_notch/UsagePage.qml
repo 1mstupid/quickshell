@@ -234,7 +234,7 @@ Item {
         y: 0
         width: periodRow.width + 4
         height: 24
-        radius: 7
+        radius: Theme.r(7)
         color: Qt.alpha(Theme.fg, 0.08)
 
         Row {
@@ -253,7 +253,7 @@ Item {
 
                     width: periodName.implicitWidth + 20
                     height: 20
-                    radius: 5
+                    radius: Theme.r(5)
                     color: on ? Qt.alpha(Theme.fg, 0.14)
                          : periodMouse.containsMouse ? Qt.alpha(Theme.fg, 0.06) : "transparent"
                     Behavior on color { ColorAnimation { duration: 120 } }
@@ -343,7 +343,7 @@ Item {
 
             Rectangle {
                 anchors.fill: parent
-                radius: 10
+                radius: Theme.r(10)
                 color: usage.surface
             }
 
@@ -379,7 +379,7 @@ Item {
                                         y: 3
                                         width: 8
                                         height: 8
-                                        radius: 4
+                                        radius: Theme.r(4)
                                         color: usage.colorFor(entry.modelData)
                                     }
                                     Text {
@@ -426,7 +426,7 @@ Item {
                             // the empty stage: an outline the height of the peak column
                             Rectangle {
                                 anchors.fill: parent
-                                radius: 3
+                                radius: Theme.r(3)
                                 color: "transparent"
                                 border.width: 1
                                 border.color: Qt.alpha(Theme.fg, 0.35)
@@ -459,7 +459,7 @@ Item {
                     y: usage.stripTop
                     width: usage.chartW
                     height: 6
-                    radius: 3
+                    radius: Theme.r(3)
                     color: Qt.alpha(Theme.fg, 0.06)
 
                     Repeater {
@@ -471,7 +471,7 @@ Item {
                             x: (block.modelData.start - usage.dayStartMs()) / 86400000 * usage.chartW
                             width: Math.max(2, (block.modelData.end - block.modelData.start) / 86400000 * usage.chartW)
                             height: 6
-                            radius: 3
+                            radius: Theme.r(3)
                             color: block.modelData.color
                         }
                     }
@@ -486,7 +486,7 @@ Item {
 
             Rectangle {
                 anchors.fill: parent
-                radius: 10
+                radius: Theme.r(10)
                 color: usage.surface
             }
 
@@ -534,7 +534,7 @@ Item {
                         Rectangle {
                             anchors.bottom: parent.bottom
                             height: 2
-                            radius: 1
+                            radius: Theme.r(1)
                             color: Theme.accent
                             width: parent.width * row.modelData.sec / usage.topSec
                         }

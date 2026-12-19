@@ -168,7 +168,7 @@ PanelWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 14
                         height: 14
-                        radius: 7
+                        radius: Theme.r(7)
                         color: row.task && row.task.done ? Theme.accent : "transparent"
                         border.width: 1.5
                         border.color: row.task && row.task.done ? Theme.accent : Qt.alpha(Theme.fg, 0.4)

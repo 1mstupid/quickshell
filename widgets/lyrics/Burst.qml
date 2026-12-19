@@ -7,7 +7,7 @@ Item {
     id: burst
 
     property int count: 6
-    property real radius: 24
+    property real radius: Theme.r(24)
     property real size: 6
     property var colors: [Theme.primary]
 

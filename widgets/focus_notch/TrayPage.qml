@@ -469,7 +469,7 @@ FocusScope {
 
                     Rectangle {
                         anchors.fill: parent
-                        radius: 10
+                        radius: Theme.r(10)
                         color: Qt.alpha(Theme.fg, 0.06)
                         opacity: cell.missing ? 0.45 : 1
 
@@ -478,7 +478,7 @@ FocusScope {
                             anchors.fill: parent
                             visible: false
                             layer.enabled: true
-                            Rectangle { anchors.fill: parent; radius: 10; color: "white" }
+                            Rectangle { anchors.fill: parent; radius: Theme.r(10); color: "white" }
                         }
 
                         Image {

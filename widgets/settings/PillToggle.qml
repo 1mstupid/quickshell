@@ -22,7 +22,7 @@ Rectangle {
     Rectangle {
         width: 14
         height: 14
-        radius: 7
+        radius: Theme.r(7)
         y: 3
         x: sw.checked ? sw.width - width - 3 : 3
         color: sw.checked ? Theme.bg : Theme.fg

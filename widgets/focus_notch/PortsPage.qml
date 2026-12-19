@@ -83,7 +83,7 @@ Item {
                 anchors.fill: parent
                 anchors.topMargin: 1
                 anchors.bottomMargin: 1
-                radius: 8
+                radius: Theme.r(8)
                 color: portRow.armed ? Qt.alpha(Theme.red, 0.16)
                      : portHover.hovered ? Qt.alpha(Theme.fg, 0.06) : "transparent"
                 Behavior on color { ColorAnimation { duration: 120 } }
@@ -104,7 +104,7 @@ Item {
                 x: 10
                 width: 8
                 height: 8
-                radius: 4
+                radius: Theme.r(4)
                 color: portRow.modelData.exposed ? Theme.red : Qt.alpha(Theme.fg, 0.25)
             }
             Text {
@@ -138,7 +138,7 @@ Item {
                 anchors.rightMargin: 8
                 width: connCount.implicitWidth + 12
                 height: 20
-                radius: 10
+                radius: Theme.r(10)
                 color: Qt.alpha(Theme.fg, 0.1)
 
                 Text {

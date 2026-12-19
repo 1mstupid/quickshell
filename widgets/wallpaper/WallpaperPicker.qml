@@ -553,7 +553,7 @@ Item {
 
                 Rectangle {
                     anchors.fill: parent
-                    radius: 10
+                    radius: Theme.r(10)
                     color: Qt.alpha(Theme.fg, 0.06)
 
                     // hidden rounded shape, used only to mask the thumbnail
@@ -565,7 +565,7 @@ Item {
 
                         Rectangle {
                             anchors.fill: parent
-                            radius: 10
+                            radius: Theme.r(10)
                             color: "white"
                         }
                     }
@@ -588,7 +588,7 @@ Item {
 
                     Rectangle {
                         anchors.fill: parent
-                        radius: 10
+                        radius: Theme.r(10)
                         color: "transparent"
                         border.width: cell.busy ? 3 : cell.current ? 2 : 0
                         border.color: Theme.accent

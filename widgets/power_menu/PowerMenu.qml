@@ -396,7 +396,7 @@ PanelWindow {
 
         Rectangle {
             anchors.fill: parent
-            radius: 20
+            radius: Theme.r(20)
             color: btn.selected ? Theme.primary
                  : ma.containsMouse ? Qt.alpha(Theme.fg, 0.16)
                  : Qt.alpha(Theme.fg, 0.1)

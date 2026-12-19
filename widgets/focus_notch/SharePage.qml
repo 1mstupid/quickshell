@@ -31,7 +31,7 @@ Item {
 
                     width: 150
                     height: 40
-                    radius: 10
+                    radius: Theme.r(10)
                     color: Qt.alpha(Theme.fg, 0.06)
 
                     Text {

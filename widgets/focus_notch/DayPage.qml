@@ -83,7 +83,7 @@ Item {
                     anchors.fill: parent
                     anchors.topMargin: 1
                     anchors.bottomMargin: 1
-                    radius: 8
+                    radius: Theme.r(8)
                     color: dayRowItem.inFocus ? Qt.alpha(Theme.accent, 0.14)
                          : dayRowItem.isNow ? Qt.alpha(Theme.accent, 0.07)
                          : rowHover.hovered ? Qt.alpha(Theme.fg, 0.06) : "transparent"
@@ -107,7 +107,7 @@ Item {
                     anchors.leftMargin: 8
                     width: 16
                     height: 16
-                    radius: 8
+                    radius: Theme.r(8)
                     color: dayRowItem.inFocus ? dayRowItem.tint : "transparent"
                     border.width: dayRowItem.isSlot ? 1.5 : 2
                     border.color: dayRowItem.tint
@@ -198,7 +198,7 @@ Item {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             height: 30
-            radius: 8
+            radius: Theme.r(8)
             color: input.activeFocus ? Qt.alpha(Theme.fg, 0.08) : "transparent"
             Behavior on color { ColorAnimation { duration: 120 } }
 
