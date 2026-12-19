@@ -15,7 +15,7 @@ Canvas {
 
     property real bodyWidth: 0
     property real bodyHeight: 0
-    property real shoulder: 10
+    property real shoulder: Theme.r(10)
     property real corner: Theme.r(UserSettings.cornerRadius)
     property bool leftShoulder: true
     property bool rightShoulder: true

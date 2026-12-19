@@ -177,7 +177,7 @@ PanelWindow {
 
                         width: root.dotSize
                         height: root.dotSize
-                        radius: width / 2
+                        radius: Theme.full(width)
                         // the neighbouring months' days keep their place but are not
                         // drawn; hiding them would close the gap
                         opacity: modelData.inMonth ? 1 : 0
@@ -191,7 +191,7 @@ PanelWindow {
                             anchors.fill: parent
                             anchors.margins: cell.done ? -3 : 0
                             visible: cell.today
-                            radius: width / 2
+                            radius: Theme.full(width)
                             color: "transparent"
                             border.width: Theme.bw(1.5)
                             border.color: Qt.alpha(Theme.fg, 0.8)

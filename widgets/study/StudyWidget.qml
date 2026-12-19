@@ -110,7 +110,7 @@ PanelWindow {
             readonly property int cellH: 12
             readonly property int gap: 3
             readonly property int rowH: cellH + gap
-            readonly property int corner: 4
+            readonly property real corner: Theme.r(4)
             // whole pixels, so the cells stay sharp; the hours take what is left
             readonly property int cellW: Math.floor((width - 22 - 5 * gap) / 6)
             readonly property int gridX: width - 6 * cellW - 5 * gap

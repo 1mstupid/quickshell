@@ -167,7 +167,7 @@ Item {
             visible: home !== ""
             width: ed.chipW
             height: ed.chipH
-            radius: height / 2
+            radius: Theme.full(height)
             z: held ? 2 : 1
             x: held ? ed.dragX : ed.lanePad + (slot % ed.perRow) * (ed.chipW + ed.gap)
             y: held ? ed.dragY : (home === "" ? 0 : ed.tops[home]) + ed.lanePad

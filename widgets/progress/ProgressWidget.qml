@@ -153,7 +153,7 @@ PanelWindow {
                                 y: Math.floor(index / root.dotsPerRow) * dots.pitch
                                 width: root.dotSize
                                 height: root.dotSize
-                                radius: width / 2
+                                radius: Theme.full(width)
                                 color: Qt.alpha(Theme.fg, 0.12)
 
                                 Rectangle {

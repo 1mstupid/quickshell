@@ -341,12 +341,12 @@ PanelWindow {
 
                 Rectangle {
                     anchors.fill: parent
-                    radius: height / 2
+                    radius: Theme.full(height)
                     color: Qt.alpha(Theme.fg, 0.2)
                 }
                 Rectangle {
                     height: parent.height
-                    radius: height / 2
+                    radius: Theme.full(height)
                     color: Theme.fg
                     width: parent.width * (media.timed ? Math.min(1, root.livePos / media.len) : 0)
                 }

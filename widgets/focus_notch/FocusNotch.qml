@@ -995,7 +995,7 @@ Item {
                             // a square slot for the icon, then the name while the tab is on
                             width: on ? 32 + tabName.implicitWidth + 12 : 32
                             height: 24
-                            radius: height / 2
+                            radius: Theme.full(height)
                             clip: true
                             color: on ? Qt.alpha(Theme.fg, 0.12)
                                  : tabMouse.containsMouse ? Qt.alpha(Theme.fg, 0.06) : "transparent"

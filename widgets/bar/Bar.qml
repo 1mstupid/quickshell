@@ -408,8 +408,8 @@ PanelWindow {
             x: -bodyX
             ofStrip: true
             shadow: pill.islands && !UserSettings.pill
-            glow: pill.islands && UserSettings.islandGlow
-            highlight: pill.islands && UserSettings.islandGlow
+            glow: pill.islands && Theme.glow
+            highlight: pill.islands && Theme.glow
             island: pill.islands
             bodyWidth: pill.width
             bodyHeight: pill.height
@@ -615,8 +615,8 @@ PanelWindow {
             bodyWidth: end.width
             bodyHeight: end.height
             shadow: pill.islands && !UserSettings.pill
-            glow: pill.islands && UserSettings.islandGlow
-            highlight: pill.islands && UserSettings.islandGlow
+            glow: pill.islands && Theme.glow
+            highlight: pill.islands && Theme.glow
             island: pill.islands
             // an island has the inverse corner on both sides where it meets the top
             leftShoulder: end.atRight || pill.islands

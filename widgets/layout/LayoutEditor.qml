@@ -531,7 +531,7 @@ PanelWindow {
                         anchors.margins: 8
                         width: tools.implicitWidth + 8
                         height: tools.implicitHeight + 8
-                        radius: height / 2
+                        radius: Theme.full(height)
                         color: Qt.alpha(Theme.bg, 0.92)
 
                         Row {

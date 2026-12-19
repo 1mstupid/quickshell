@@ -76,6 +76,10 @@ Singleton {
     readonly property real radiusScale: skin.radiusScale
     function r(px) { return px * radiusScale }
     readonly property real cardRadius: r(20)
+    // the radius of a pill or a dot, half its size, which a skin can turn square
+    function full(size) { return skin.pill ? size / 2 : 0 }
+    // the accent glow, which a skin without soft edges turns off
+    readonly property bool glow: skin.glow && UserSettings.islandGlow
     // the same for outline widths, so a skin can thicken every border
     readonly property real borderScale: skin.borderScale
     function bw(px) { return px * borderScale }

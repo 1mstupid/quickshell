@@ -12,7 +12,7 @@ Rectangle {
 
     implicitWidth: 36
     implicitHeight: 20
-    radius: height / 2
+    radius: Theme.full(height)
     color: checked ? Theme.accent : Qt.alpha(Theme.fg, 0.15)
     Behavior on color { ColorAnimation { duration: 120 } }
 

@@ -636,7 +636,7 @@ Item {
                             readonly property real d: 10 + 4 * cell.grow
                             width: d
                             height: d
-                            radius: d / 2
+                            radius: Theme.full(d)
                             color: modelData
                             x: (cell.width - cell.inset - 90 + index * 16) * (1 - cell.grow)
                                 + (cell.inset + index * 22) * cell.grow

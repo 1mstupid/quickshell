@@ -13,7 +13,7 @@ Rectangle {
 
     implicitWidth: 32
     implicitHeight: 32
-    radius: width / 2
+    radius: Theme.full(width)
     color: danger ? (mouse.containsMouse ? Qt.lighter(Theme.red, 1.1) : Theme.red)
          : main ? (mouse.containsMouse ? Qt.lighter(Theme.accent, 1.1) : Theme.accent)
                 : (mouse.containsMouse ? Qt.alpha(Theme.fg, 0.2) : Qt.alpha(Theme.fg, 0.1))
