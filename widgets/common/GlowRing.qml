@@ -2,7 +2,7 @@ import QtQuick
 import "../../services"
 
 // An accent glow just inside the edge of the surface it sits on, and a hairline in the text
-// colour along that edge. It follows the surface's rounded corners (`topLeft` and the others,
+// colour along that edge. A skin with outlines has a solid border there instead (Theme.outlineColor). It follows the surface's rounded corners (`topLeft` and the others,
 // in px). The `edge...` flags say which sides are drawn: a side that lies on the screen's edge has none.
 // Put it above the surface and under what is on it. Off with the Glow setting.
 Canvas {
@@ -29,14 +29,22 @@ Canvas {
     // bound here, so a colorscheme change repaints it
     readonly property color accentColor: Theme.accent
     readonly property color textColor: Theme.fg
+    readonly property bool glowOn: Theme.glow
+    readonly property bool outlined: Theme.skin.outline
+    readonly property color outlineColor: Theme.outlineColor
+    readonly property real outlineWidth: Theme.bw(1)
 
     anchors.fill: parent
-    visible: Theme.glow
+    visible: glowOn || outlined
 
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()
     onAccentColorChanged: requestPaint()
     onTextColorChanged: requestPaint()
+    onGlowOnChanged: requestPaint()
+    onOutlinedChanged: requestPaint()
+    onOutlineColorChanged: requestPaint()
+    onOutlineWidthChanged: requestPaint()
     onStrengthChanged: requestPaint()
     onSpreadChanged: requestPaint()
     onHairlineChanged: requestPaint()
@@ -85,6 +93,20 @@ Canvas {
         const y = edgeTop ? 0 : -out
         const w = width - x - (edgeRight ? 0 : -out)
         const h = height - y - (edgeBottom ? 0 : -out)
+
+        // a skin's border: the inner half of a stroke twice as wide, so the corners and a side
+        // that lies on the screen's edge (moved out past the surface) are cut by the clip
+        if (outlined) {
+            ctx.save()
+            trace(ctx, 0, 0, width, height, 0)
+            ctx.clip()
+            ctx.lineWidth = 2 * outlineWidth
+            ctx.strokeStyle = String(outlineColor)
+            trace(ctx, x, y, w, h, 0)
+            ctx.stroke()
+            ctx.restore()
+            return
+        }
 
         ctx.save()
         trace(ctx, 0, 0, width, height, 0)

@@ -80,6 +80,8 @@ Singleton {
     function full(size) { return skin.pill ? size / 2 : 0 }
     // a text size, snapped to the skin's bitmap font sizes (unchanged without them)
     function fs(px) { return Skins.snap(px, skin.fontSteps) }
+    // the border colour of a skin with outlined surfaces: the text colour, softened
+    readonly property color outlineColor: Qt.alpha(fg, 0.55)
     // the accent glow, which a skin without soft edges turns off
     readonly property bool glow: skin.glow && UserSettings.islandGlow
     // the same for outline widths, so a skin can thicken every border

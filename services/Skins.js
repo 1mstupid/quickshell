@@ -4,7 +4,8 @@
 // (see Colorschemes.js). A skin sets how much every corner is rounded and every outline
 // thickened (Theme.r and Theme.bw multiply by these), and may name its own fonts. A skin with an
 // empty `font` keeps the bodyFont and displayFont settings. `pill` says whether pills and dots
-// stay fully round (Theme.full), and `glow` whether the soft glow is allowed. `fontSteps` are
+// stay fully round (Theme.full), and `glow` whether the soft glow is allowed. `outline` gives surfaces a solid border
+// (Theme.outlineColor) in place of the glow. `fontSteps` are
 // the pixel sizes a bitmap font is drawn at: text snaps to the nearest multiple of one of them
 // (Theme.fs), and an empty list leaves every size as it is. "default" is the look the shell
 // had before skins, so it is the one to fall back to. No QML types, so the list can be checked
@@ -12,13 +13,13 @@
 const SKINS = [
     {
         id: "default", name: "Default",
-        radiusScale: 1, borderScale: 1, pill: true, glow: true, fontSteps: [], font: "", displayFont: ""
+        radiusScale: 1, borderScale: 1, pill: true, glow: true, outline: false, fontSteps: [], font: "", displayFont: ""
     },
     {
         // square boxes and thick outlines in a bitmap font. Gohufont is drawn at 11 and 14 px
         // and is only sharp at those sizes (or multiples of them)
         id: "16bit", name: "16-bit",
-        radiusScale: 0, borderScale: 2, pill: false, glow: false, fontSteps: [11, 14],
+        radiusScale: 0, borderScale: 2, pill: false, glow: false, outline: true, fontSteps: [11, 14],
         font: "GohuFont 11 Nerd Font", displayFont: "GohuFont 14 Nerd Font"
     }
 ]
