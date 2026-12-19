@@ -266,12 +266,21 @@ Canvas {
             }
             // rounder bottom corners than the shape's: the ring's inner edge is the outline moved in,
             // which turns a small corner square
-            const gr = bottomRight > 0 ? Math.min(bottomRight + spread / 2, w / 2, drop / 2) : 0
-            const gl = bottomLeft > 0 ? Math.min(bottomLeft + spread / 2, w / 2, drop / 2) : 0
+            const gr = bottomRightSquare ? 0 : Math.min(bottomRight + spread / 2, w / 2, drop / 2)
+            const gl = bottomLeftSquare ? 0 : Math.min(bottomLeft + spread / 2, w / 2, drop / 2)
+
             ctx.lineTo(w, h - gr)
-            ctx.quadraticCurveTo(w, h, w - gr, h)
+            if (gr > 0)
+                ctx.quadraticCurveTo(w, h, w - gr, h)
+            else
+                ctx.lineTo(w, h)
+
             ctx.lineTo(gl, h)
-            ctx.quadraticCurveTo(0, h, 0, h - gl)
+            if (gl > 0)
+                ctx.quadraticCurveTo(0, h, 0, h - gl)
+            else
+                ctx.lineTo(0, h)
+            
             if (leftShoulder) {
                 ctx.lineTo(0, edge + s)
                 ctx.quadraticCurveTo(0, edge, -s, edge)

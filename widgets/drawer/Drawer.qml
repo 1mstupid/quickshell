@@ -122,18 +122,18 @@ Item {
     }
 
     Notch {
-        glow: true
+        glow: !Theme.outline
         highlight: true
-        shadow: true
+        shadow: !Theme.outline
         bodyWidth: card.width
         bodyHeight: card.height
         x: card.x - bodyX
         y: card.y
-        // in a corner the card is flush with that side of the screen
-        leftShoulder: root.place !== "left"
-        rightShoulder: root.place !== "right"
-        bottomLeftSquare: root.place === "left"
-        bottomRightSquare: root.place === "right"
+
+        leftShoulder: Theme.outline || root.place !== "left"
+        rightShoulder: Theme.outline || root.place !== "right"
+        bottomLeftSquare: Theme.skin.outline || root.place === "left"
+        bottomRightSquare: Theme.skin.outline || root.place === "right"
     }
 
     // the side islands give way to the card's width
