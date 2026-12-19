@@ -638,7 +638,11 @@ Singleton {
             } catch (e) {
                 d = null
             }
-            root.days = (d && typeof d === "object") ? d : {}
+            const ok = d && typeof d === "object" && !Array.isArray(d)
+            // the next flush replaces the file with the empty history, so keep what was there
+            if (!ok)
+                Quickshell.execDetached(["cp", "-f", store.path, store.path + ".bad"])
+            root.days = ok ? d : {}
             root.ready = true
             root.addPendingStudy()
             root.revision++
