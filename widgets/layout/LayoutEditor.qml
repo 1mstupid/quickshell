@@ -438,7 +438,7 @@ PanelWindow {
                     height: slot.h
                     radius: Theme.cardRadius
                     color: "transparent"
-                    border.width: 1
+                    border.width: Theme.bw(1)
                     border.color: slot.blocked ? Theme.alert : Qt.alpha(Theme.fg, 0.35)
                 }
 
@@ -452,7 +452,7 @@ PanelWindow {
                     height: slot.h
                     radius: Theme.cardRadius
                     color: Qt.alpha(Theme.accent, slot.dragging ? 0.14 : 0.05)
-                    border.width: 1
+                    border.width: Theme.bw(1)
                     border.color: Theme.accent
 
                     MouseArea {

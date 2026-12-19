@@ -77,7 +77,7 @@ PanelWindow {
         radius: Theme.cardRadius
         // translucent under the Liquid glass setting, so a compositor blur shows through the card
         color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 0.92)
-        border.width: 1
+        border.width: Theme.bw(1)
         border.color: Theme.border
         // a sticker has no card, so none flashes up while its picture loads
         visible: !root.filled && !(root.sticker && root.loading)
@@ -176,7 +176,7 @@ PanelWindow {
         anchors.fill: parent
         radius: Theme.cardRadius
         color: "transparent"
-        border.width: 2
+        border.width: Theme.bw(2)
         border.color: Theme.accent
         visible: drop.containsDrag
     }

@@ -110,7 +110,7 @@ PanelWindow {
     Rectangle {
         visible: root.cut
         color: "transparent"
-        border.width: 1
+        border.width: Theme.bw(1)
         border.color: Theme.accent
         x: root.screenshot.selX
         y: root.screenshot.selY
@@ -214,7 +214,7 @@ PanelWindow {
         height: hint.implicitHeight + Theme.edgeInset * 2
         radius: Theme.cardRadius
         color: Theme.altbg
-        border.width: 1
+        border.width: Theme.bw(1)
         border.color: Theme.border
 
         Text {

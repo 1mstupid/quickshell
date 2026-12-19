@@ -74,7 +74,7 @@ Item {
         height: 28
         radius: Theme.r(8)
         color: Qt.alpha(Theme.fg, 0.08)
-        border.width: field.activeFocus ? 1 : 0
+        border.width: Theme.bw(field.activeFocus ? 1 : 0)
         border.color: Theme.accent
 
         TextInput {

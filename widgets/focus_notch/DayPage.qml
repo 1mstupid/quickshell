@@ -109,7 +109,7 @@ Item {
                     height: 16
                     radius: Theme.r(8)
                     color: dayRowItem.inFocus ? dayRowItem.tint : "transparent"
-                    border.width: dayRowItem.isSlot ? 1.5 : 2
+                    border.width: Theme.bw(dayRowItem.isSlot ? 1.5 : 2)
                     border.color: dayRowItem.tint
                 }
                 Text {

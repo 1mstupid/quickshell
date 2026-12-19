@@ -144,7 +144,7 @@ PanelWindow {
         radius: Theme.cardRadius
         color: overlaid ? Theme.altbg : Theme.bg
         // the cover would hide only half of an outline in the other shapes
-        border.width: overlaid ? 1 : 0
+        border.width: Theme.bw(overlaid ? 1 : 0)
         border.color: Qt.alpha(Theme.border, 0.6)
 
         Item {

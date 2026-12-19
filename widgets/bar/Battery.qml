@@ -33,7 +33,7 @@ Row {
             height: 11
             radius: Theme.r(3.5)
             color: "transparent"
-            border.width: 1.3
+            border.width: Theme.bw(1.3)
             border.color: root.low ? Theme.red : Qt.alpha(Theme.fg, 0.75)
 
             // Inner rounded fill block with clear gap from border
