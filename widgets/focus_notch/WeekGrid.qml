@@ -77,7 +77,7 @@ Item {
                     anchors.fill: parent
                     anchors.topMargin: 1
                     anchors.bottomMargin: 1
-                    radius: 7
+                    radius: Theme.r(7)
                     color: weekRow.today ? Qt.alpha(Theme.accent, 0.1) : "transparent"
                 }
                 Text {

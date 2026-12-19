@@ -121,7 +121,7 @@ PanelWindow {
                     required property int index
                     width: 6
                     height: 6
-                    radius: 3
+                    radius: Theme.r(3)
                     color: index < root.setFilled ? Theme.accent : Qt.alpha(Theme.fg, 0.15)
                     Behavior on color { ColorAnimation { duration: 150 } }
                 }

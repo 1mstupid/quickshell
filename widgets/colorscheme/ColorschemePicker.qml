@@ -414,7 +414,7 @@ Item {
         y: PillState.cardY(height, root.height)
         // under glass the outline behind it is the fill, so this must not paint over the blur
         color: UserSettings.liquidGlass ? "transparent" : Theme.bg
-        radius: 26
+        radius: Theme.r(26)
     }
 
     // only the band takes clicks: the bar's window masks its input to this while the picker is open
@@ -533,7 +533,7 @@ Item {
                     width: strip.width
                     height: current ? root.selH : root.rowH
                     Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                    radius: 12
+                    radius: Theme.r(12)
                     color: Qt.alpha(Theme.fg, 0.06 * grow)
 
                     SequentialAnimation on opacity {
@@ -599,7 +599,7 @@ Item {
                         y: (root.rowH - height) / 2
                         width: 28
                         height: 28
-                        radius: 8
+                        radius: Theme.r(8)
                         color: Qt.alpha(Theme.fg, 0.06)
                         opacity: 1 - cell.grow
 
@@ -607,7 +607,7 @@ Item {
                             anchors.centerIn: parent
                             width: 12
                             height: 12
-                            radius: 6
+                            radius: Theme.r(6)
                             color: cell.isWallpaper || !cell.variant ? Theme.accent : cell.variant.palette[4]
                         }
                     }

@@ -31,7 +31,7 @@ Row {
             anchors.verticalCenter: parent.verticalCenter
             width: 19
             height: 11
-            radius: 3.5
+            radius: Theme.r(3.5)
             color: "transparent"
             border.width: 1.3
             border.color: root.low ? Theme.red : Qt.alpha(Theme.fg, 0.75)
@@ -43,7 +43,7 @@ Row {
                 anchors.bottom: parent.bottom
                 anchors.margins: 2.2
                 width: Math.max(2.5, (parent.width - 4.4) * (root.pct / 100))
-                radius: 1.8
+                radius: Theme.r(1.8)
                 color: root.fillColor
 
                 Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }

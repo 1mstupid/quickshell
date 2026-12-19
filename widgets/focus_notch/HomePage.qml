@@ -52,7 +52,7 @@ Item {
                 id: art
                 width: 64
                 height: 64
-                radius: 10
+                radius: Theme.r(10)
                 color: Qt.alpha(Theme.fg, 0.08)
 
                 // rounding by mask, since clip only cuts square corners
@@ -166,7 +166,7 @@ Item {
                 anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
                 height: 4
-                radius: 2
+                radius: Theme.r(2)
                 color: Qt.alpha(Theme.fg, 0.15)
 
                 Rectangle {
@@ -342,7 +342,7 @@ Item {
 
                 width: ListView.view.width
                 height: 44
-                radius: 8
+                radius: Theme.r(8)
                 color: current ? Qt.alpha(Theme.fg, 0.1)
                      : sourceMouse.containsMouse ? Qt.alpha(Theme.fg, 0.05) : "transparent"
                 Accessible.role: Accessible.Button
@@ -456,7 +456,7 @@ Item {
 
                     width: sinkList.width
                     height: 32
-                    radius: 8
+                    radius: Theme.r(8)
                     color: sinkMouse.containsMouse ? Qt.alpha(Theme.fg, 0.05) : "transparent"
                     Accessible.role: Accessible.Button
                     Accessible.name: modelData.description || modelData.name
@@ -522,7 +522,7 @@ Item {
                 anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
                 height: 4
-                radius: 2
+                radius: Theme.r(2)
                 color: Qt.alpha(Theme.fg, 0.12)
 
                 Rectangle {
@@ -607,7 +607,7 @@ Item {
                 anchors.top: parent.top
                 width: 26
                 height: 26
-                radius: 8
+                radius: Theme.r(8)
                 color: plusMouse.containsMouse ? Qt.alpha(Theme.fg, 0.2) : Qt.alpha(Theme.fg, 0.1)
                 Behavior on color { ColorAnimation { duration: 120 } }
                 Accessible.role: Accessible.Button
@@ -665,7 +665,7 @@ Item {
                     Rectangle {
                         anchors.fill: parent
                         anchors.margins: 1
-                        radius: 8
+                        radius: Theme.r(8)
                         color: dayChip.isToday ? Qt.alpha(Theme.accent, 0.18) : "transparent"
                     }
                     Column {
@@ -693,7 +693,7 @@ Item {
                         anchors.bottomMargin: 1
                         width: 3
                         height: 3
-                        radius: 2
+                        radius: Theme.r(2)
                         color: dayChip.isToday ? Theme.accent : Qt.alpha(Theme.fg, 0.5)
                     }
                 }
@@ -704,7 +704,7 @@ Item {
         Rectangle {
             width: parent.width
             height: 50
-            radius: 10
+            radius: Theme.r(10)
             color: Qt.alpha(Theme.fg, 0.06)
 
             Row {
@@ -717,7 +717,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 30
                     height: 30
-                    radius: 8
+                    radius: Theme.r(8)
                     color: Qt.alpha(Theme.accent, 0.18)
 
                     Text {
@@ -833,7 +833,7 @@ Item {
 
                         width: noteStack.width
                         height: 36
-                        radius: 10
+                        radius: Theme.r(10)
                         color: Qt.alpha(Theme.fg, 0.06)
 
                         HoverHandler { id: noteHover }
@@ -844,7 +844,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             width: 3
                             height: 20
-                            radius: 2
+                            radius: Theme.r(2)
                             color: note.modelData.urgency === NotificationUrgency.Critical
                                 ? Theme.red : Theme.accent
                         }

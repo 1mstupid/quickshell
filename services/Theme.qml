@@ -67,7 +67,10 @@ Singleton {
     // between the modules at the bar's right, and between the tray's icons
     readonly property int moduleGap: Math.round(10 * barScale)
     readonly property int effectiveBarHeight: 30
-    readonly property int cardRadius: 20
+    // every corner radius goes through r(), so a skin can square or soften them all at once
+    readonly property real radiusScale: 1
+    function r(px) { return px * radiusScale }
+    readonly property real cardRadius: r(20)
 
 
     FileView {

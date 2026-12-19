@@ -25,7 +25,7 @@ Item {
                 y: (parent.height - height) / 2
                 width: 3
                 height: 4
-                radius: 1.5
+                radius: Theme.r(1.5)
                 color: eq.tint
 
                 // each bar gets its own tempo so they do not move in step

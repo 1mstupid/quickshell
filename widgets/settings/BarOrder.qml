@@ -134,7 +134,7 @@ Item {
                 width: parent.width
                 height: ed.boxH(laneBox.modelData)
                 Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                radius: 10
+                radius: Theme.r(10)
                 color: Qt.alpha(Theme.fg, laneBox.target ? 0.1 : 0.05)
                 Behavior on color { ColorAnimation { duration: 120 } }
 

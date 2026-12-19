@@ -246,7 +246,7 @@ Item {
         signal expand()
 
         height: 62
-        radius: 16
+        radius: Theme.r(16)
         color: Qt.alpha(Theme.fg, 0.06)
 
         Text {
@@ -300,7 +300,7 @@ Item {
             y: 28
             width: parent.width - 16
             height: 26
-            radius: 13
+            radius: Theme.r(13)
             color: Qt.alpha(Theme.fg, 0.10)
             clip: true
 
@@ -580,7 +580,7 @@ Item {
 
                     width: (col.width - 2 * 4) / 3
                     height: 28
-                    radius: 14
+                    radius: Theme.r(14)
                     color: current ? Theme.accent : Qt.alpha(Theme.fg, segMouse.containsMouse ? 0.10 : 0.06)
                     Behavior on color { ColorAnimation { duration: 120 } }
 

@@ -208,7 +208,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 74
                 height: 22
-                radius: 7
+                radius: Theme.r(7)
                 color: Qt.alpha(Theme.fg, rescanMa.containsMouse ? 0.18 : 0.1)
 
                 Text {
@@ -263,7 +263,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 34
                     height: 18
-                    radius: 9
+                    radius: Theme.r(9)
                     color: panel.wifiOn ? Theme.accent : Qt.alpha(Theme.fg, 0.15)
                     Behavior on color { ColorAnimation { duration: 150 } }
 
@@ -272,7 +272,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 14
                         height: 14
-                        radius: 7
+                        radius: Theme.r(7)
                         color: panel.wifiOn ? Theme.bg : Qt.alpha(Theme.fg, 0.7)
                         Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                     }
@@ -312,7 +312,7 @@ Item {
             Rectangle {
                 width: parent.width
                 height: 32
-                radius: 8
+                radius: Theme.r(8)
                 color: netRow.modelData.inUse ? Qt.alpha(Theme.accent, 0.25)
                      : netMa.containsMouse ? Qt.alpha(Theme.fg, 0.1)
                      : "transparent"
@@ -361,7 +361,7 @@ Item {
                 Rectangle {
                     anchors.fill: parent
                     anchors.margins: 3
-                    radius: 8
+                    radius: Theme.r(8)
                     color: Qt.alpha(Theme.fg, 0.08)
 
                     TextInput {
@@ -397,7 +397,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 52
                         height: 22
-                        radius: 7
+                        radius: Theme.r(7)
                         color: Theme.accent
 
                         Text {

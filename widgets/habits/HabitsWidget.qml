@@ -228,7 +228,7 @@ PanelWindow {
 
                         width: selected ? 16 : 6
                         height: 6
-                        radius: 3
+                        radius: Theme.r(3)
                         color: done ? Theme.accent : Qt.alpha(Theme.fg, selected ? 0.4 : 0.15)
                         Behavior on width {
                             NumberAnimation { duration: 200; easing.type: Easing.OutCubic }

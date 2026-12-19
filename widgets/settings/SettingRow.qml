@@ -72,7 +72,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: Math.round(parent.width * 0.5)
         height: 28
-        radius: 8
+        radius: Theme.r(8)
         color: Qt.alpha(Theme.fg, 0.08)
         border.width: field.activeFocus ? 1 : 0
         border.color: Theme.accent
@@ -123,7 +123,7 @@ Item {
         y: 40
         width: parent.width - 28
         height: 10
-        radius: 5
+        radius: Theme.r(5)
         color: Qt.alpha(Theme.fg, 0.10)
         clip: true
 

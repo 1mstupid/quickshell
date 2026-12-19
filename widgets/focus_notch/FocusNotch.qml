@@ -720,7 +720,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             width: 6
                             height: 6
-                            radius: 3
+                            radius: Theme.r(3)
                             color: TaskFocus.running ? Theme.green : Theme.disabled
                         }
                     }
@@ -738,7 +738,7 @@ Item {
                         visible: root.plannedMin > 0
                         width: parent.width
                         height: 3
-                        radius: 1.5
+                        radius: Theme.r(1.5)
                         color: Qt.alpha(Theme.fg, 0.15)
 
                         Rectangle {
@@ -878,7 +878,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 36
                     height: 36
-                    radius: 8
+                    radius: Theme.r(8)
                     color: Qt.alpha(Theme.fg, 0.08)
 
                     // rounding by mask, since clip only cuts square corners
@@ -941,7 +941,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         width: focused ? 16 : 6
                         height: 6
-                        radius: 3
+                        radius: Theme.r(3)
                         color: focused ? Theme.accent
                             : modelData.occupied ? Qt.alpha(Theme.accent, 0.6)
                             : Qt.alpha(Theme.fg, 0.22)
@@ -1055,7 +1055,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         height: 24
                         width: chipRow.implicitWidth + 18
-                        radius: 12
+                        radius: Theme.r(12)
                         color: Qt.alpha(Theme.fg, 0.08)
 
                         Row {
@@ -1069,13 +1069,13 @@ Item {
                                 width: 14
                                 height: 14
 
-                                Rectangle { anchors.fill: parent; radius: 7; color: Qt.alpha(Theme.accent, 0.5) }
+                                Rectangle { anchors.fill: parent; radius: Theme.r(7); color: Qt.alpha(Theme.accent, 0.5) }
                                 Item {
                                     id: chipMask
                                     anchors.fill: parent
                                     visible: false
                                     layer.enabled: true
-                                    Rectangle { anchors.fill: parent; radius: 7; color: "white" }
+                                    Rectangle { anchors.fill: parent; radius: Theme.r(7); color: "white" }
                                 }
                                 Image {
                                     anchors.fill: parent
@@ -1114,7 +1114,7 @@ Item {
                 y: 40
                 width: segments.implicitWidth + 4
                 height: 24
-                radius: 7
+                radius: Theme.r(7)
                 color: Qt.alpha(Theme.fg, 0.08)
                 opacity: root.onWork ? 1 : 0
                 visible: opacity > 0
@@ -1136,7 +1136,7 @@ Item {
 
                             width: segName.implicitWidth + 20
                             height: 20
-                            radius: 5
+                            radius: Theme.r(5)
                             color: on ? Qt.alpha(Theme.fg, 0.14)
                                  : segMouse.containsMouse ? Qt.alpha(Theme.fg, 0.06) : "transparent"
                             Behavior on color { ColorAnimation { duration: 120 } }

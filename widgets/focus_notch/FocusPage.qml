@@ -26,7 +26,7 @@ Item {
         x: 12
         width: 232
         height: parent.height - 12
-        radius: 12
+        radius: Theme.r(12)
         color: Qt.alpha(Theme.fg, 0.06)
 
         Column {
@@ -63,7 +63,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             width: 6
                             height: 6
-                            radius: 3
+                            radius: Theme.r(3)
                             color: TaskFocus.running ? Theme.green : Theme.disabled
                         }
                     }

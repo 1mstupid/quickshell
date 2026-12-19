@@ -308,7 +308,7 @@ Item {
 
                     width: listView.width
                     height: root.itemH
-                    radius: 10
+                    radius: Theme.r(10)
                     color: sel ? root.accentFill : "transparent"
                     Behavior on color { ColorAnimation { duration: 100 } }
 

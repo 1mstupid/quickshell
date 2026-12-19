@@ -228,7 +228,7 @@ Item {
                 Rectangle {
                     width: 6
                     height: 6
-                    radius: 3
+                    radius: Theme.r(3)
                     color: Theme.fg
                 }
             }

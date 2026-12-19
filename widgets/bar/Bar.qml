@@ -545,7 +545,7 @@ PanelWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.round(72 * Theme.barScale)
                 height: 4
-                radius: 2
+                radius: Theme.r(2)
                 color: Qt.alpha(Theme.fg, 0.12)
 
                 Rectangle {

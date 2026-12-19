@@ -129,7 +129,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 34
                 height: 18
-                radius: 9
+                radius: Theme.r(9)
                 color: vpnRow.modelData.active ? Theme.green : Qt.alpha(Theme.fg, 0.15)
                 Behavior on color { ColorAnimation { duration: 150 } }
 
@@ -138,7 +138,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 14
                     height: 14
-                    radius: 7
+                    radius: Theme.r(7)
                     color: vpnRow.modelData.active ? Theme.bg : Qt.alpha(Theme.fg, 0.7)
                     Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                 }
