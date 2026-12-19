@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "Skins.js" as Skins
 
 Singleton {
     id: root
@@ -36,14 +37,17 @@ Singleton {
     // shell's text is 9 to 15 px, so Text is the default and Display is kept for
     // the big figures. Both are the Nerd Font builds, so icon glyphs work in either.
     // They are the `bodyFont` and `displayFont` settings (the defaults are the SF Pro ones above).
-    readonly property string fontFamily: UserSettings.bodyFont
-    readonly property string fontFamilyAlt: UserSettings.bodyFont
+    // a skin that names a font wins over the two settings
+    readonly property string bodyFont: skin.font !== "" ? skin.font : UserSettings.bodyFont
+    readonly property string displayFont: skin.displayFont !== "" ? skin.displayFont : UserSettings.displayFont
+    readonly property string fontFamily: bodyFont
+    readonly property string fontFamilyAlt: bodyFont
     // proportional face for titles and labels; glyph icons stay on fontFamily
-    readonly property string fontFamilySans: UserSettings.bodyFont
+    readonly property string fontFamilySans: bodyFont
     // numbers and times
-    readonly property string fontFamilyNum: UserSettings.bodyFont
+    readonly property string fontFamilyNum: bodyFont
     // text at 20 px and up: the timer readouts and the big totals
-    readonly property string fontFamilyDisplay: UserSettings.displayFont
+    readonly property string fontFamilyDisplay: displayFont
     // the lock screen's clock: SF Rounded, bold
     readonly property string fontFamilyRounded: "SFRounded Nerd Font"
     readonly property real autoScale: {
@@ -68,11 +72,12 @@ Singleton {
     readonly property int moduleGap: Math.round(10 * barScale)
     readonly property int effectiveBarHeight: 30
     // every corner radius goes through r(), so a skin can square or soften them all at once
-    readonly property real radiusScale: 1
+    readonly property var skin: Skins.find(UserSettings.skin)
+    readonly property real radiusScale: skin.radiusScale
     function r(px) { return px * radiusScale }
     readonly property real cardRadius: r(20)
     // the same for outline widths, so a skin can thicken every border
-    readonly property real borderScale: 1
+    readonly property real borderScale: skin.borderScale
     function bw(px) { return px * borderScale }
 
 

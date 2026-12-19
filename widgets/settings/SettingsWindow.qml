@@ -127,7 +127,7 @@ PanelWindow {
         anchors.centerIn: parent
         width: root.panelW
         height: root.panelH
-        radius: UserSettings.cornerRadius
+        radius: Theme.r(UserSettings.cornerRadius)
         color: Theme.bg
         border.width: Theme.bw(1)
         border.color: Qt.alpha(Theme.fg, 0.08)

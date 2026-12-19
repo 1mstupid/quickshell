@@ -257,7 +257,7 @@ PanelWindow {
                 readonly property bool rightEnd: !seg.first || !corners.gapped
                 // a corner rounds once both its sides are clear of the screen
                 readonly property real inner: UserSettings.barInset > 0
-                    ? Math.min(UserSettings.cornerRadius, height / 2) : 0
+                    ? Math.min(Theme.r(UserSettings.cornerRadius), height / 2) : 0
                 readonly property real outer: UserSettings.barGap > 0 ? inner : 0
                 // the corner by an open drawer or power menu is square: the panel carries on from it
                 // (this only shows when the strip stays whole, under a see-through panel)

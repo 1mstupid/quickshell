@@ -85,6 +85,11 @@ const SETTINGS = [
 
     { key: "cornerRadius", type: "number", def: 26, min: 0, max: 40, step: 1, unit: "px", group: "bar", label: "Corner radius" },
 
+    // the shape and type of the shell, apart from its colours (Skins.js lists them)
+    { key: "skin", type: "choice", def: "default", group: "appearance", label: "Skin",
+      options: [{ value: "default", label: "Default" },
+                { value: "16bit", label: "16-bit" }] },
+
     // fonts: the body font is all the text and the icons, so it should be a Nerd Font; the display
     // font is the big figures
     { key: "bodyFont", type: "text", def: "SFProText Nerd Font", group: "appearance", label: "Body font" },
