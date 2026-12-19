@@ -79,6 +79,7 @@ Singleton {
     property string barOrder: Schema.defaultOf("barOrder")
     property bool sounds: Schema.defaultOf("sounds")
     // the faces of the text: the body font and the one for the big figures
+    property string skin: Schema.defaultOf("skin")
     property string bodyFont: Schema.defaultOf("bodyFont")
     property string displayFont: Schema.defaultOf("displayFont")
     // 24 hours on the clocks, or 12 with AM and PM

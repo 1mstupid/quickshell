@@ -16,7 +16,7 @@ Canvas {
     property real bodyWidth: 0
     property real bodyHeight: 0
     property real shoulder: 10
-    property real corner: UserSettings.cornerRadius
+    property real corner: Theme.r(UserSettings.cornerRadius)
     property bool leftShoulder: true
     property bool rightShoulder: true
     // a square bottom corner, for a notch flush with that side of the screen
