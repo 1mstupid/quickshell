@@ -37,10 +37,28 @@ QtObject {
         return place === "left" ? clockEdge : place === "right" ? screenW - clockEdge - w
             : (screenW - w) / 2
     }
-    // Only FocusNotch owns the bar centre pill now; standalone overlays never hide bar content or cut the filled strip.
+    // True while any standalone flush PanelFrame is open on the bar's edge.
+    readonly property bool barEdgePanel: {
+        const e = UserSettings.atBottom ? "bottom" : "top"
+        for (const k in panelCuts)
+            if (panelCuts[k]?.edge === e)
+                return true
+        return false
+    }
+    // Width of the widest active flush PanelFrame on the bar's edge (0 when none).
+    readonly property real barEdgePanelW: {
+        const e = UserSettings.atBottom ? "bottom" : "top"
+        let w = 0
+        for (const k in panelCuts)
+            if (panelCuts[k]?.edge === e)
+                w = Math.max(w, panelCuts[k].length)
+        return w
+    }
+    // FocusNotch OR any flush bar-edge PanelFrame owns the bar centre pill so it hides cleanly
+    // and pushes side islands outward as the panel expands.
     readonly property bool cornerOwned: false
     readonly property string cornerSide: ""
-    readonly property bool centreOwned: owner === "focus" && !UserSettings.filledBar
+    readonly property bool centreOwned: (owner === "focus" || barEdgePanel) && !UserSettings.filledBar
     // whether the open panel takes over the card of the panel `name`: only from the same
     // place, or else `name` closes back to its own
     function handsOver(name) { return false }
@@ -121,13 +139,31 @@ QtObject {
     property real cornerWidth: 0
     property real clockEdge: 0
     // per-screen [x, width] spans along the bar edge covered by notch islands/panels,
-    // so ScreenBorder can leave their top (or bottom) border open
+    // so ScreenBorder can leave their tops open. `cutsRevision` bumps on every update so
+    // ScreenBorder's Canvas always repaints when a notch resizes.
     property var barCuts: ({})
+    // Active flush edge-panel cuts on any edge: { top: [[x,w]], bottom: [[x,w]], left: [[y,h]], right: [[y,h]] }
+    property var panelCuts: ({})
+    property int cutsRevision: 0
+
     function setBarCuts(screenName, spans) {
         if (!screenName)
             return
         const next = Object.assign({}, barCuts)
         next[screenName] = spans
         barCuts = next
+        cutsRevision++
+    }
+
+    function setPanelCut(key, edge, start, length) {
+        if (!key)
+            return
+        const next = Object.assign({}, panelCuts)
+        if (!edge || length <= 0)
+            delete next[key]
+        else
+            next[key] = { edge: edge, start: start, length: length }
+        panelCuts = next
+        cutsRevision++
     }
 }

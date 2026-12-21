@@ -87,6 +87,15 @@ Singleton {
     readonly property color outlineColor: Qt.alpha(fg, 0.55)
     // the accent glow, which a skin without soft edges turns off
     readonly property bool glow: skin.glow && UserSettings.islandGlow
+    // GPU panel/toast drop shadows: off on skins without soft blur (e.g. 16-bit) or when toggled off.
+    readonly property bool shadow: !!skin.shadow && UserSettings.panelShadow
+    readonly property real shadowStrength: UserSettings.shadowStrength / 100
+    // Lighter in light mode and when translucent so shadows never muddy frosted glass surfaces.
+    readonly property real shadowOpacity: Math.min(0.85, (light ? 0.22 : 0.45) * (transparent ? 0.72 : 1.0) * shadowStrength)
+    readonly property real shadowBlur: Math.min(1.0, 0.48 + 0.17 * shadowStrength)
+    readonly property int shadowOffset: Math.round(6 * barScale)
+    // Room reserved around Canvas layers so MultiEffect blur and offset never clip.
+    readonly property int shadowRoom: shadow ? Math.round(28 * barScale) : 0
     // the same for outline widths, so a skin can thicken every border
     readonly property real borderScale: skin.borderScale
     readonly property real outlineWidth: bw(UserSettings.borderWidth)

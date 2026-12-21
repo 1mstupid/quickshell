@@ -17,6 +17,10 @@ Singleton {
 
     property bool busy: false
     property int elapsedSec: 0
+    // Live screen-recording state for `@watch [Ns]` (video-only, capped to 30s).
+    property bool watching: false
+    property int watchTotalSec: 0
+    property int watchLeftSec: 0
     property string prompt: ""
     property var result: null
     property string error: ""
@@ -90,9 +94,14 @@ Singleton {
     property bool _waitFiles: false
     property bool _waitScreen: false
     property bool _waitStage: false
+    property bool _waitWatch: false
     property string _clipText: ""
     property string _filesText: ""
     property string _screenPath: ""
+    property string _watchPath: ""
+    property string _watchPidFile: ""
+    property int _watchDuration: 0
+    property string _watchErr: ""
     property var _stagedInline: []
     property var _stagedMedia: []
     property var _tempPaths: []
@@ -100,8 +109,31 @@ Singleton {
     property bool _hadOutput: false
     readonly property string _home: Quickshell.env("HOME")
 
+    // Builds the compact in-memory snapshot of todo.md + schedule.md + active focus timer.
+    function captureStudyContext() {
+        const activeFocus = TaskFocus.active
+            ? (TaskFocus.title + " (" + Math.floor(TaskFocus.elapsedMs / 60000) + "m" + (TaskFocus.paused ? ", paused" : "") + ")")
+            : ""
+        return LumaParse.formatStudyContext({
+            currentBlock: Schedule.currentTitle,
+            activeFocus: activeFocus,
+            todoText: Todo.fileText,
+            scheduleText: Schedule.source
+        })
+    }
+
+    // Estimated tokens for the current todo.md + schedule.md snapshot (zero disk I/O).
+    readonly property int studyContextTokens: LumaParse.estimateTokens(
+        LumaParse.formatStudyContext({
+            currentBlock: Schedule.currentTitle,
+            activeFocus: TaskFocus.active ? TaskFocus.title : "",
+            todoText: Todo.fileText,
+            scheduleText: Schedule.source
+        })
+    )
+
     // Computes live token breakdown for LumaPanel's Context Strip and Drawer.
-    function contextStats(draft, willClip, willFiles, willWindows, willScreen) {
+    function contextStats(draft, willClip, willFiles, willWindows, willScreen, willStudy) {
         return LumaParse.computeContextStats({
             budgetK: UserSettings.lumaContextBudget,
             memoryEnabled: UserSettings.lumaMemory,
@@ -112,6 +144,8 @@ Singleton {
             willFiles: !!willFiles,
             willWindows: !!willWindows,
             willScreen: !!willScreen,
+            willStudy: !!willStudy,
+            studyTokens: studyContextTokens,
             attachments: attachments
         })
     }
@@ -398,6 +432,7 @@ Singleton {
         lensMode = ""
         lensCustomPrompt = ""
         lensAutoCopied = false
+        const watchReq = LumaParse.parseWatchRequest(clean)
         prompt = clean !== "" ? clean : ("Analyze " + queued.map(a => a.label).join(", "))
         result = null
         error = ""
@@ -406,23 +441,39 @@ Singleton {
         applied = false
         busy = true
         elapsedSec = 0
-        elapsedTimer.restart()
 
-        _pendingPrompt = prompt
-        _pendingWindows = LumaParse.needsWindows(prompt) ? captureWindows() : []
+        _pendingPrompt = watchReq ? watchReq.instruction : prompt
+        _pendingWindows = LumaParse.needsWindows(_pendingPrompt) ? captureWindows() : []
         _pendingAttachments = queued
         _clipText = ""
         _filesText = ""
         _screenPath = ""
+        _watchPath = ""
+        _watchPidFile = ""
+        _watchDuration = watchReq ? watchReq.seconds : 0
+        _watchErr = ""
         _stagedInline = []
         _stagedMedia = []
         _agyLaunched = false
 
-        _waitClip = LumaParse.needsClipboard(prompt)
+        _waitClip = LumaParse.needsClipboard(_pendingPrompt)
         const roots = UserSettings.lumaFileTree
             ? LumaParse.parseFileRoots(UserSettings.lumaFileRoots, _home) : []
-        _waitFiles = UserSettings.lumaFileTree && roots.length > 0 && LumaParse.needsFiles(prompt)
-        _waitScreen = UserSettings.lumaScreenVision && LumaParse.needsScreen(prompt)
+        _waitFiles = UserSettings.lumaFileTree && roots.length > 0 && LumaParse.needsFiles(_pendingPrompt)
+        // Skip redundant static @screen capture when @watch is already recording video.
+        _waitWatch = watchReq !== null
+        _waitScreen = !_waitWatch && UserSettings.lumaScreenVision && LumaParse.needsScreen(_pendingPrompt)
+
+        if (_waitWatch) {
+            watching = true
+            watchTotalSec = watchReq.seconds
+            watchLeftSec = watchReq.seconds
+            // Hide LumaPanel before recording so it doesn't cover the bug being reproduced.
+            panelOpen = false
+            watchDelay.restart()
+        } else {
+            elapsedTimer.restart()
+        }
 
         // Separate in-memory clipboard chips from filesystem attachments that need staging
         const fileAtts = []
@@ -495,8 +546,60 @@ Singleton {
             stageProc.command = ["python3", "-I", "-c", py, payload]
             stageProc.running = true
         }
-        if (!_waitClip && !_waitFiles && !_waitScreen && !_waitStage)
+        if (!_waitClip && !_waitFiles && !_waitScreen && !_waitStage && !_waitWatch)
             _launchAgy()
+    }
+
+    // Launches video-only `wf-recorder` on the focused monitor after LumaPanel finishes hiding.
+    function _startWatchCapture() {
+        if (!busy || !_waitWatch)
+            return
+        const mon = Hyprland.focusedMonitor?.name || Quickshell.screens[0]?.name || ""
+        const stamp = Date.now()
+        const outPath = "/tmp/luma-watch-" + stamp + ".mp4"
+        const pidFile = "/tmp/luma-watch-" + stamp + ".pid"
+        _watchPath = outPath
+        _watchPidFile = pidFile
+        _watchErr = ""
+        _trackTemp(outPath)
+        _trackTemp(pidFile)
+
+        // Video-only 720p @ 10fps keeps a 15-30s clip compact while catching UI/animation glitches.
+        // Uses our own PID file + SIGINT so MP4 finalizes cleanly without touching manual recordings.
+        const script = [
+            'out="$1"; dur="$2"; pidfile="$3"; mon="$4"',
+            'if [ -n "$mon" ]; then',
+            '  wf-recorder -o "$mon" -x yuv420p -F "fps=10,scale=1280:-2" -f "$out" >/dev/null &',
+            'else',
+            '  wf-recorder -x yuv420p -F "fps=10,scale=1280:-2" -f "$out" >/dev/null &',
+            'fi',
+            'pid=$!',
+            'printf "%s\\n" "$pid" > "$pidfile"',
+            '(sleep "$dur"; kill -INT "$pid" 2>/dev/null) &',
+            'killer=$!',
+            'wait "$pid"',
+            'rc=$?',
+            'kill "$killer" 2>/dev/null',
+            'rm -f "$pidfile"',
+            '[ -s "$out" ] && exit 0 || exit "${rc:-1}"'
+        ].join("\n")
+
+        watchProc.command = ["sh", "-c", script, "sh", outPath, String(_watchDuration), pidFile, mon]
+        watchProc.running = true
+        watchCountdown.restart()
+        Sounds.play("toggle")
+    }
+
+    // Stops an active `@watch` recording early via SIGINT and sends the captured clip to Luma.
+    function stopWatchEarly() {
+        if (!watching || !_waitWatch || !watchProc.running || _watchPidFile === "")
+            return
+        Sounds.play("slide")
+        Quickshell.execDetached([
+            "sh", "-c",
+            'p="$(cat "$1" 2>/dev/null)"; [ -n "$p" ] && kill -INT "$p" 2>/dev/null',
+            "sh", _watchPidFile
+        ])
     }
 
     // Starts a visual Study Lens request on a cropped `/tmp/luma-shot-*.png` image.
@@ -550,22 +653,26 @@ Singleton {
         askImage(path, mode, "")
     }
 
-    // Launches `agy -p` once all staged context probes (clipboard, file tree, screen, attachments) finish.
+    // Launches `agy -p` once all staged context probes (clipboard, file tree, screen, watch, attachments) finish.
     function _launchAgy() {
-        if (!busy || _agyLaunched || _waitClip || _waitFiles || _waitScreen || _waitStage)
+        if (!busy || _agyLaunched || _waitClip || _waitFiles || _waitScreen || _waitStage || _waitWatch)
             return
         _agyLaunched = true
         const now = new Date()
         const today = Qt.formatDate(now, "yyyy-MM-dd")
         const nowTime = Qt.formatTime(now, "HH:mm")
+        const studyText = UserSettings.lumaStudyContext ? captureStudyContext() : ""
         const fullPrompt = LumaParse.buildPrompt(_pendingPrompt, {
             today: today,
             nowTime: nowTime,
             pins: activePinTexts(),
             turns: selectedTurns(),
+            studyContext: studyText,
             windows: _pendingWindows,
             files: _filesText,
             screenImage: _screenPath,
+            watchVideo: _watchPath,
+            watchSeconds: _watchDuration,
             inlineAttachments: _stagedInline,
             mediaFiles: _stagedMedia,
             clipboard: _clipText,
@@ -582,14 +689,31 @@ Singleton {
         guard.restart()
     }
 
-    // Cancels any running context probe or agy request without losing session history.
+    // Cancels any running watch capture, context probe, or agy request without losing session history.
     function cancel() {
         guard.stop()
         elapsedTimer.stop()
+        watchDelay.stop()
+        watchCountdown.stop()
+        if (_watchPidFile !== "") {
+            Quickshell.execDetached([
+                "sh", "-c",
+                'p="$(cat "$1" 2>/dev/null)"; [ -n "$p" ] && kill -INT "$p" 2>/dev/null; rm -f "$1" "$2"',
+                "sh", _watchPidFile, _watchPath
+            ])
+        }
         _waitClip = false
         _waitFiles = false
         _waitScreen = false
         _waitStage = false
+        _waitWatch = false
+        watching = false
+        watchTotalSec = 0
+        watchLeftSec = 0
+        _watchPath = ""
+        _watchPidFile = ""
+        _watchDuration = 0
+        _watchErr = ""
         if (clipProc.running)
             clipProc.running = false
         if (filesProc.running)
@@ -598,6 +722,8 @@ Singleton {
             screenProc.running = false
         if (stageProc.running)
             stageProc.running = false
+        if (watchProc.running)
+            watchProc.running = false
         if (agyProc.running)
             agyProc.running = false
         busy = false
@@ -653,6 +779,8 @@ Singleton {
             paths.push(lensImagePath)
         if (_screenPath && paths.indexOf(_screenPath) < 0)
             paths.push(_screenPath)
+        if (_watchPath && paths.indexOf(_watchPath) < 0)
+            paths.push(_watchPath)
         if (paths.length > 0)
             Quickshell.execDetached(["rm", "-f"].concat(paths))
         _tempPaths = []
@@ -864,6 +992,8 @@ Singleton {
         const img = isLensRun ? lensImagePath : (_screenPath || (firstImgAtt ? firstImgAtt.path : ""))
         const mode = isLensRun ? lensMode : (img !== "" ? "ask" : "")
         const attLabels = _pendingAttachments.map(a => a.label)
+        if (_watchPath !== "")
+            attLabels.push("watch (" + _watchDuration + "s)")
 
         if (errMsg) {
             error = errMsg
@@ -957,6 +1087,24 @@ Singleton {
         onTriggered: root.screenshotRequested()
     }
 
+    // Waits for LumaPanel's exit animation to finish before `wf-recorder` starts `@watch`.
+    Timer {
+        id: watchDelay
+        interval: Math.round(UserSettings.morphMs) + 80
+        onTriggered: root._startWatchCapture()
+    }
+
+    // Counts down remaining seconds while `@watch` is recording the screen.
+    Timer {
+        id: watchCountdown
+        interval: 1000
+        repeat: true
+        onTriggered: {
+            if (root.watchLeftSec > 0)
+                root.watchLeftSec -= 1
+        }
+    }
+
     // Counts elapsed seconds while thinking.
     Timer {
         id: elapsedTimer
@@ -968,11 +1116,12 @@ Singleton {
     // Kills a hung agy call so future prompts are never permanently blocked.
     Timer {
         id: guard
-        interval: Math.max(10000, Math.round(UserSettings.lumaTimeout * 1000))
+        // Give video analysis at least 60s before timing out so multi-second clips finish reliably.
+        interval: Math.max(root._watchPath !== "" ? 60000 : 10000, Math.round(UserSettings.lumaTimeout * 1000))
         onTriggered: {
             if (agyProc.running) {
                 agyProc.running = false
-                root._finish(null, "timed out after " + Math.round(UserSettings.lumaTimeout) + "s")
+                root._finish(null, "timed out after " + Math.round(interval / 1000) + "s")
             }
         }
     }
@@ -1014,6 +1163,33 @@ Singleton {
             if (root._waitFiles && code !== 0) {
                 root._waitFiles = false
                 root._launchAgy()
+            }
+        }
+    }
+
+    // Video-only display recorder for `@watch [Ns]`. Finalizes cleanly via SIGINT and
+    // transitions seamlessly into Thinking once the MP4 clip is written.
+    Process {
+        id: watchProc
+        stderr: StdioCollector {
+            onStreamFinished: root._watchErr = text
+        }
+        onExited: (code, status) => {
+            watchCountdown.stop()
+            if (!root._waitWatch)
+                return
+            root._waitWatch = false
+            root.watching = false
+            root.watchLeftSec = 0
+            root._watchPidFile = ""
+            if (code === 0 && root._watchPath !== "") {
+                root.elapsedSec = 0
+                elapsedTimer.restart()
+                root._launchAgy()
+            } else {
+                const errLine = root._watchErr.trim().split("\n").filter(Boolean).pop()
+                root._watchPath = ""
+                root._finish(null, "Watch failed: " + (errLine || ("wf-recorder exited (" + code + ")")))
             }
         }
     }
@@ -1220,13 +1396,14 @@ Singleton {
         modelProbe.running = true
     }
 
-    // qs ipc call luma toggle | open | close | ask "<prompt>" | cancel | undo | compact
+    // qs ipc call luma toggle | open | close | ask "<prompt>" | stopWatch | cancel | undo | compact
     IpcHandler {
         target: "luma"
         function toggle(): void { root.togglePanel() }
         function open(): void { root.openPanel() }
         function close(): void { root.closePanel() }
         function ask(prompt: string): void { root.ask(prompt) }
+        function stopWatch(): void { root.stopWatchEarly() }
         function cancel(): void { root.cancel() }
         function undo(): void { root.undoLast() }
         function compact(): void { root.compactContext() }

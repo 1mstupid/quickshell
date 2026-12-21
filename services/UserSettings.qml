@@ -92,6 +92,9 @@ Singleton {
     readonly property string clockFormat: clock24 ? "HH:mm" : "h:mm AP"
     property string clockShows: Schema.defaultOf("clockShows")
     property bool mediaArt: Schema.defaultOf("mediaArt")
+    // workspace indicator variant ("pill", "circle", "numbers", "kanji") and fixed count (1..10)
+    property string workspaceStyle: Schema.defaultOf("workspaceStyle")
+    property real workspaceCount: Schema.defaultOf("workspaceCount")
     property string dateFormat: Schema.defaultOf("dateFormat")
     // the shape of the bar and its panels: "notch", "pill" or "bar"
     property string barStyle: Schema.defaultOf("barStyle")
@@ -139,6 +142,7 @@ Singleton {
     property bool lumaFileTree: Schema.defaultOf("lumaFileTree")
     property real lumaFileDepth: Schema.defaultOf("lumaFileDepth")
     property string lumaFileRoots: Schema.defaultOf("lumaFileRoots")
+    property bool lumaStudyContext: Schema.defaultOf("lumaStudyContext")
     property bool lumaScreenVision: Schema.defaultOf("lumaScreenVision")
     property real lumaTimeout: Schema.defaultOf("lumaTimeout")
     // the panel morph: its time in ms, and the period of the elastic curve (see PillState)
@@ -148,6 +152,8 @@ Singleton {
     property bool transparency: Schema.defaultOf("transparency")
     property bool liquidGlass: Schema.defaultOf("liquidGlass")
     property bool islandGlow: Schema.defaultOf("islandGlow")
+    property bool panelShadow: Schema.defaultOf("panelShadow")
+    property real shadowStrength: Schema.defaultOf("shadowStrength")
     property bool border: Schema.defaultOf("border")
     property real borderWidth: Schema.defaultOf("borderWidth")
 

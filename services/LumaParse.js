@@ -65,6 +65,30 @@ function formatFileTree(stdout, home, maxLines) {
     return out.join("\n")
 }
 
+// Formats live Todo and Schedule markdown into a compact bounded context block.
+function formatStudyContext(opts) {
+    const o = opts || {}
+    const parts = []
+    if (typeof o.currentBlock === "string" && o.currentBlock.trim() !== "")
+        parts.push("Current scheduled block: " + o.currentBlock.trim())
+    if (typeof o.activeFocus === "string" && o.activeFocus.trim() !== "")
+        parts.push("Active focus timer: " + o.activeFocus.trim())
+
+    const todoText = typeof o.todoText === "string" ? o.todoText.trim() : ""
+    if (todoText !== "") {
+        // Keep the tail of todo.md when very long so recent/upcoming dates are never truncated away
+        const clipped = todoText.length > 3200 ? ("...\n" + todoText.slice(todoText.length - 3200)) : todoText
+        parts.push("todo.md (~/.local/xdg/config/todo.md):\n" + clipped)
+    }
+
+    const schedText = typeof o.scheduleText === "string" ? o.scheduleText.trim() : ""
+    if (schedText !== "") {
+        const clipped = schedText.length > 2600 ? (schedText.slice(0, 2600) + "\n...") : schedText
+        parts.push("schedule.md (~/.local/xdg/config/schedule.md):\n" + clipped)
+    }
+    return parts.join("\n\n")
+}
+
 // Matches prompts asking Luma to look at what is currently visible on screen.
 const SCREEN_RE = /\b(my\s+screen|on\s+(?:the\s+|my\s+)?screen|look\s+at\s+(?:this|my\s+screen|what'?s\s+on)|what'?s\s+on\s+(?:my\s+)?screen|see\s+my\s+screen|read\s+(?:my\s+)?screen|check\s+(?:my\s+)?screen|visible\s+on\s+screen|na\s+(?:minha\s+)?tela|olh[ae]\s+(?:a\s+|minha\s+)?tela)\b|(?:^|\s)@screen(?:shot)?\b/i
 
@@ -73,6 +97,26 @@ function needsScreen(prompt) {
     if (typeof prompt !== "string")
         return false
     return SCREEN_RE.test(prompt)
+}
+
+// Parses `@watch` or `@watch <N>[s]` from a prompt (default 8s, clamped 2..30s).
+// Returns `{ seconds, instruction }` when present, or null otherwise.
+function parseWatchRequest(prompt) {
+    if (typeof prompt !== "string")
+        return null
+    const re = /(?:^|\s)@watch(?:(?:\s*[:=]\s*|\s+)(\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconds?)?)?(?=\s|$|[.,!?;:])/i
+    const m = prompt.match(re)
+    if (!m)
+        return null
+    const rawSec = m[1] !== undefined ? Number(m[1]) : 8
+    const seconds = Math.max(2, Math.min(30, Math.round(isFinite(rawSec) && rawSec > 0 ? rawSec : 8)))
+    const instruction = prompt.replace(re, " ").replace(/\s+/g, " ").trim()
+    return {
+        seconds: seconds,
+        instruction: instruction !== ""
+            ? instruction
+            : "Watch this screen recording carefully and describe what happens, noting any UI bugs, glitches, or unexpected behavior."
+    }
 }
 
 // Returns true when the prompt requests current clipboard text via `@clip`.
@@ -131,9 +175,9 @@ function basenameOf(path) {
     return i >= 0 ? clean.slice(i + 1) : clean
 }
 
-// True for binary/visual files that `agy` should inspect via `read_file` rather than inlining as text.
+// True for binary/visual files (images, PDFs, videos) that `agy` should inspect via `read_file`.
 function isMediaOrPdf(path) {
-    return typeof path === "string" && /\.(png|jpe?g|webp|gif|bmp|pdf)$/i.test(path)
+    return typeof path === "string" && /\.(png|jpe?g|webp|gif|bmp|pdf|mp4|webm|mov|mkv)$/i.test(path)
 }
 
 // True for image files that can show a live thumbnail preview in the attachments tray.
@@ -281,6 +325,7 @@ function computeContextStats(opts) {
     if (o.willFiles) draftTok += 1100
     if (o.willWindows) draftTok += 220
     if (o.willScreen) draftTok += 750
+    if (o.willStudy) draftTok += Math.max(0, Number(o.studyTokens) || 0)
     const atts = Array.isArray(o.attachments) ? o.attachments : []
     for (const a of atts)
         draftTok += Math.max(0, Number(a?.tokens) || 0)
@@ -515,7 +560,11 @@ function buildPrompt(userPrompt, ctx) {
         ? "For study/homework questions, guide with a concise hint and next step instead of spoiling the full solution unless asked."
         : "Keep `answer` crisp (2-6 short lines unless detail is requested)."
     const screenImg = typeof c.screenImage === "string" ? c.screenImage.trim() : ""
+    const watchVideo = typeof c.watchVideo === "string" ? c.watchVideo.trim() : ""
+    const watchSeconds = Number(c.watchSeconds) > 0 ? Math.round(Number(c.watchSeconds)) : 0
     const mediaFiles = []
+    if (watchVideo !== "")
+        mediaFiles.push(watchVideo)
     if (screenImg !== "")
         mediaFiles.push(screenImg)
     if (Array.isArray(c.mediaFiles)) {
@@ -557,6 +606,11 @@ function buildPrompt(userPrompt, ctx) {
             lines.push(t.text)
     }
 
+    if (typeof c.studyContext === "string" && c.studyContext.trim() !== "") {
+        lines.push("User's current tasks & study schedule (avoid duplicating existing todos when adding new ones):")
+        lines.push(c.studyContext.slice(0, 6200))
+    }
+
     if (Array.isArray(c.windows) && c.windows.length > 0) {
         lines.push("Open Hyprland windows:")
         for (const w of c.windows) {
@@ -586,6 +640,11 @@ function buildPrompt(userPrompt, ctx) {
     if (typeof c.clipboard === "string" && c.clipboard.trim() !== "") {
         lines.push("Clipboard content (@clip):")
         lines.push(c.clipboard.slice(0, 4000))
+    }
+
+    if (watchVideo !== "") {
+        lines.push("Attached screen recording (" + (watchSeconds > 0 ? (watchSeconds + "s, ") : "")
+            + "video-only capture of the user's display via @watch): inspect the clip carefully and mention approximate timestamps when describing UI behavior, animation issues, clipping, or bugs.")
     }
 
     lines.push("User request:")

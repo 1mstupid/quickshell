@@ -13,7 +13,6 @@ import "./widgets/clock"
 import "./widgets/drawer"
 import "./widgets/focus_notch"
 import "./widgets/frame"
-import "./widgets/border"
 import "./widgets/notify"
 import "./widgets/habits"
 import "./widgets/journal"
@@ -95,12 +94,6 @@ ShellRoot {
     LumaPanel {}
 
     Lock {}
-
-    Variants {
-        model: Quickshell.screens
-
-        ScreenBorder {}
-    }
 
     Variants {
         model: Quickshell.screens

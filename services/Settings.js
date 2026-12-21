@@ -15,6 +15,7 @@
 // the pages of the panel, in order; a group with no setting has no page
 const GROUPS = [
     { id: "bar", title: "Bar & Island", glyph: "󰍜" },
+    { id: "workspaces", title: "Workspaces", glyph: "󰍹" },
     { id: "panels", title: "Panels", glyph: "󰀻" },
     { id: "strip", title: "Strip", glyph: "󰔟" },
     { id: "appearance", title: "Appearance", glyph: "󰏘" },
@@ -136,12 +137,23 @@ const SETTINGS = [
     { key: "liquidGlass", type: "bool", def: false, requires: "transparency", group: "appearance", label: "Liquid glass" },
     // Optional accent edge glow on surfaces (off by default for the clean Soft hairline look).
     { key: "islandGlow", type: "bool", def: false, group: "appearance", label: "Glow" },
+    // GPU-rendered drop shadows on elevated panels and notification toasts.
+    { key: "panelShadow", type: "bool", def: true, group: "appearance", label: "Shadows" },
+    { key: "shadowStrength", type: "number", def: 100, min: 20, max: 160, step: 10, unit: "%", requires: "panelShadow", group: "appearance", label: "Shadow strength" },
     // solid border around surfaces (panels, islands, cards and windows), and its thickness in px
     { key: "border", type: "bool", def: false, group: "appearance", label: "Border" },
     { key: "borderWidth", type: "number", def: 1, min: 0.5, max: 4, step: 0.5, unit: "px", group: "appearance", label: "Border thickness" },
 
     // the bar's media module: the cover in a round frame with the track's progress round it
     { key: "mediaArt", type: "bool", def: false, group: "media", label: "Album art" },
+
+    // workspaces indicator style and count
+    { key: "workspaceStyle", type: "choice", def: "pill", group: "workspaces", label: "Variant",
+      options: [{ value: "pill", label: "Pill" },
+                { value: "circle", label: "Circle" },
+                { value: "numbers", label: "Numbers" },
+                { value: "kanji", label: "Kanji" }] },
+    { key: "workspaceCount", type: "number", def: 5, min: 1, max: 10, step: 1, group: "workspaces", label: "Workspaces shown" },
 
     // 12 or 24 hours on the clocks (the bar and the lock screen)
     { key: "clock24", type: "bool", def: false, group: "clock", label: "24-hour clock" },
@@ -199,6 +211,7 @@ const SETTINGS = [
     { key: "lumaFileTree", type: "bool", def: true, group: "luma", label: "File tree awareness" },
     { key: "lumaFileDepth", type: "number", def: 3, min: 1, max: 5, step: 1, group: "luma", label: "File tree depth" },
     { key: "lumaFileRoots", type: "text", def: "Documents,Downloads,Videos,Pictures,Desktop,Projects", group: "luma", label: "File tree folders" },
+    { key: "lumaStudyContext", type: "bool", def: true, group: "luma", label: "Todo & schedule context" },
     { key: "lumaScreenVision", type: "bool", def: true, group: "luma", label: "Screen vision (@screen)" },
     { key: "lumaTimeout", type: "number", def: 45, min: 10, max: 120, step: 5, unit: "s", group: "luma", label: "Request timeout" }
 ]

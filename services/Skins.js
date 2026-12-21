@@ -17,14 +17,14 @@ const SKINS = [
         // obsidian bar/panel base with elevated inner cards, and SF Rounded defaults.
         // Leaves `font` empty so the Body/Display font settings remain editable.
         id: "default", name: "Default",
-        radiusScale: 1.15, borderScale: 1, pill: true, glow: true, outline: false, soft: true,
+        radiusScale: 1.15, borderScale: 1, pill: true, glow: true, outline: false, soft: true, shadow: true,
         fontSteps: [], font: "", displayFont: ""
     },
     {
         // square boxes and thick outlines in a bitmap font. Gohufont is drawn at 11 and 14 px
         // and is only sharp at those sizes (or multiples of them)
         id: "16bit", name: "16-bit",
-        radiusScale: 0, borderScale: 2, pill: false, glow: false, outline: true, soft: false,
+        radiusScale: 0, borderScale: 2, pill: false, glow: false, outline: true, soft: false, shadow: false,
         fontSteps: [11, 14],
         font: "GohuFont 11 Nerd Font", displayFont: "GohuFont 14 Nerd Font"
     }
