@@ -37,14 +37,31 @@ QtObject {
         return place === "left" ? clockEdge : place === "right" ? screenW - clockEdge - w
             : (screenW - w) / 2
     }
-    // which of the places the open panel holds: its content gives way to the panel
-    readonly property bool cornerOwned: atCorner(owner)
-    // the end it holds, "left" or "right", or "" for none
-    readonly property string cornerSide: cornerOwned ? placeOf(owner) : ""
-    readonly property bool centreOwned: active && !cornerOwned
+    // True while any standalone flush PanelFrame is open on the bar's edge.
+    readonly property bool barEdgePanel: {
+        const e = UserSettings.atBottom ? "bottom" : "top"
+        for (const k in panelCuts)
+            if (panelCuts[k]?.edge === e)
+                return true
+        return false
+    }
+    // Width of the widest active flush PanelFrame on the bar's edge (0 when none).
+    readonly property real barEdgePanelW: {
+        const e = UserSettings.atBottom ? "bottom" : "top"
+        let w = 0
+        for (const k in panelCuts)
+            if (panelCuts[k]?.edge === e)
+                w = Math.max(w, panelCuts[k].length)
+        return w
+    }
+    // FocusNotch OR any flush bar-edge PanelFrame owns the bar centre pill so it hides cleanly
+    // and pushes side islands outward as the panel expands.
+    readonly property bool cornerOwned: false
+    readonly property string cornerSide: ""
+    readonly property bool centreOwned: (owner === "focus" || barEdgePanel) && !UserSettings.filledBar
     // whether the open panel takes over the card of the panel `name`: only from the same
     // place, or else `name` closes back to its own
-    function handsOver(name) { return active && atCorner(owner) === atCorner(name) }
+    function handsOver(name) { return false }
     // true from the start of a panel's close until the pill is released: the panel is shrinking
     // back into the pill, so the bar's content returns with it instead of after the morph
     property bool returning: false
@@ -110,11 +127,8 @@ QtObject {
     // how wide the open panel's card is right now, written by the panel that holds the pill; the
     // side islands are pushed aside by what it has grown past the pill
     property real cardWidth: 0
-    // whether the filled strip is cut under the open panel: the bar leaves a gap as wide as the card,
-    // and a see-through panel then starts at the screen's edge. Only once the card is wider than the
-    // notch it grows from (it grows from and shrinks back to it, which the strip already is), and not
-    // for the lock screen, which covers it.
-    readonly property bool stripGap: active && owner !== "lock" && cardWidth > originW(owner) + 1
+    // Filled bar stays solid and uncut now that overlays float cleanly clear of it.
+    readonly property bool stripGap: false
     property real pillHeight: 30
     // where the bar clock's centre is across the screen, written by the origin bar: the lock
     // screen's clock leaves from there and lands there
@@ -125,13 +139,31 @@ QtObject {
     property real cornerWidth: 0
     property real clockEdge: 0
     // per-screen [x, width] spans along the bar edge covered by notch islands/panels,
-    // so ScreenBorder can leave their top (or bottom) border open
+    // so ScreenBorder can leave their tops open. `cutsRevision` bumps on every update so
+    // ScreenBorder's Canvas always repaints when a notch resizes.
     property var barCuts: ({})
+    // Active flush edge-panel cuts on any edge: { top: [[x,w]], bottom: [[x,w]], left: [[y,h]], right: [[y,h]] }
+    property var panelCuts: ({})
+    property int cutsRevision: 0
+
     function setBarCuts(screenName, spans) {
         if (!screenName)
             return
         const next = Object.assign({}, barCuts)
         next[screenName] = spans
         barCuts = next
+        cutsRevision++
+    }
+
+    function setPanelCut(key, edge, start, length) {
+        if (!key)
+            return
+        const next = Object.assign({}, panelCuts)
+        if (!edge || length <= 0)
+            delete next[key]
+        else
+            next[key] = { edge: edge, start: start, length: length }
+        panelCuts = next
+        cutsRevision++
     }
 }

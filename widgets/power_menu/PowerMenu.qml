@@ -3,20 +3,20 @@ import Quickshell.Wayland
 import Quickshell.Io
 import QtQuick
 import "../../services"
-import "../notch"
+import "../common"
 import "../focus_notch"
 
-// Power menu. A row of round glyph buttons that morphs out of the clock, wherever the bar
-// has it, like the other panels, with the uptime above and the selected action's name below.
-// Reboot and power off take a hold (Enter, or a press on the button), so a stray key cannot
-// switch the machine off. Toggled by `qs ipc call powermenu toggle`.
+// Power menu: standalone Overlay window positioned by `UserSettings.powerMenuPos`
+// (default: vertical left sidebar). Switches automatically between a vertical column
+// on left/right edges and a horizontal row on top/bottom/center.
+// Reboot, Suspend, and Power off require a hold (Enter or mouse press) to trigger.
+// Toggled by `qs ipc call powermenu toggle`.
 PanelWindow {
     id: root
 
     screen: PillState.originScreen
     visible: false
 
-    // full screen, so a click anywhere outside the notch can close the menu
     anchors {
         top: true
         bottom: true
@@ -29,26 +29,13 @@ PanelWindow {
     WlrLayershell.keyboardFocus: root.visible && PillState.owner === "powermenu" ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     WlrLayershell.namespace: "qs-powermenu-noanim"
 
-    // 4 × 40 buttons, 3 gaps of 10, side margins; the uptime above and the name below
-    readonly property int panelW: 236
-    readonly property int panelH: 104
+    // Left/right sidebar uses a slim vertical layout; top/bottom/center stays horizontal.
+    readonly property bool vertical: UserSettings.powerMenuPos === "left" || UserSettings.powerMenuPos === "right"
+    readonly property int panelW: vertical ? 96 : 236
+    readonly property int panelH: vertical ? 276 : 104
 
-    // "left", "center" or "right": the clock's place on the bar
-    readonly property string place: PillState.placeOf("powermenu")
-
-    // where the card grows from: the clock, or the card of the panel that gave way to this one
-    property real startW: PillState.originW("powermenu")
-    property real startH: PillState.pillHeight
-    // 1 while shown; fades to 0 when another panel takes the pill
-    property real fadeOut: 1
-    // taking over another card, so the outline fades in with the morph
-    property bool taken: false
-
-    // 0 = the bar pill, 1 = the full menu
+    // 0 = closed, 1 = open
     property real t: 0
-    // a card closed back to the pill is hidden there: the elastic close reaches the pill early, and
-    // a card left over it hid the bar's content until the morph finished
-    onTChanged: if (morph.running && morph.to === 0 && t <= 0) visible = false
 
     // ── Actions ──────────────────────────────────────────────────────────────
     readonly property var actions: [
@@ -60,21 +47,20 @@ PanelWindow {
     property int selectedIndex: 0
     readonly property int buttonCount: actions.length
 
-    // a hold on Reboot or Power off: the button held, and how far the hold has got (0 to 1)
+    // Hold state for destructive actions: active button index and 0..1 fill progress.
     property int holdIndex: -1
     property real holdProgress: 0
     readonly property int holdMs: 1000
 
     function activate(i) {
         switch (i) {
-            case 0: runAndClose(procSuspend); break;
-            case 1: runAndClose(procLock); break;
-            case 2: runAndClose(procReboot); break;
-            case 3: runAndClose(procShutdown); break;
+            case 0: runAndClose(procSuspend); break
+            case 1: runAndClose(procLock); break
+            case 2: runAndClose(procReboot); break
+            case 3: runAndClose(procShutdown); break
         }
     }
 
-    // a hold action starts counting; the others run at once
     function startHold(i) {
         if (!actions[i].hold) {
             activate(i)
@@ -84,7 +70,6 @@ PanelWindow {
         holdAnim.restart()
     }
 
-    // letting go early cancels the hold
     function cancelHold() {
         holdAnim.stop()
         holdIndex = -1
@@ -111,23 +96,10 @@ PanelWindow {
     }
 
     // ── Open / close ─────────────────────────────────────────────────────────
-    // another panel took the pill: hand this card over and step aside at once
-    function giveWay() {
-        PillState.takeoverW = card.width
-        PillState.takeoverH = card.height
-        morph.stop()
-        fadeOutAnim.restart()
-    }
-
     function openMenu() {
         if (!PillState.claim("powermenu"))
             return
-        const from = PillState.takeOver("powermenu")
-        startW = from.w
-        startH = from.h
-        taken = from.taken
-        fadeOutAnim.stop()
-        fadeOut = 1
+        Sounds.play("open")
         visible = true
         uptimeProc.running = true
         morph.stop()
@@ -139,11 +111,6 @@ PanelWindow {
     function closeMenu() {
         if (root.visible)
             Sounds.play("close")
-        if (PillState.owner === "powermenu")
-            PillState.returning = true
-        startW = PillState.originW("powermenu")
-        startH = PillState.pillHeight
-        taken = false
         selectedIndex = 0
         cancelHold()
         morph.stop()
@@ -152,28 +119,12 @@ PanelWindow {
         morph.start()
     }
 
-    // the card that gave way fades out while the one taking over fades in, so the two cross
-    NumberAnimation {
-        id: fadeOutAnim
-        target: root
-        property: "fadeOut"
-        to: 0
-        duration: PillState.morphMs
-        easing.type: Easing.InOutCubic
-        onFinished: {
-            if (root.fadeOut <= 0) {
-                root.visible = false
-                root.t = 0
-            }
-        }
-    }
-
     NumberAnimation {
         id: morph
         target: root
         property: "t"
         duration: PillState.morphMs
-        easing.type: PillState.openEase
+        easing.type: frame.flush ? PillState.openEase : Easing.OutCubic
         easing.period: PillState.easePeriod
         onFinished: {
             if (root.t < 0.5) {
@@ -194,15 +145,15 @@ PanelWindow {
         }
     }
 
-    // another panel took the pill, so the menu gives way
     Connections {
         target: PillState
         function onOwnerChanged() {
-            if (PillState.owner !== "powermenu" && root.visible) {
-                // a panel took the pill: hand our card over; the flag then runs the usual close
-                if (PillState.handsOver("powermenu")) root.giveWay()
+            if (PillState.owner !== "powermenu" && root.visible)
                 PowerMenuState.hide()
-            }
+        }
+        function onLockingChanged() {
+            if (PillState.locking && root.visible)
+                PowerMenuState.hide()
         }
     }
 
@@ -222,82 +173,34 @@ PanelWindow {
                 const s = Math.floor(parseFloat(text) || 0)
                 const h = Math.floor(s / 3600)
                 const m = Math.floor((s % 3600) / 60)
-                root.uptimeText = (h > 0 ? h + " h " : "") + m + " min"
+                root.uptimeText = (h > 0 ? h + "h " : "") + m + "m"
             }
         }
     }
 
     // ── Process runners ──────────────────────────────────────────────────────
-    Process {
-        id: procSuspend
-        command: ["systemctl", "suspend"]
-    }
-    // the lock screen is its own shell component, reached over its IPC target
-    Process {
-        id: procLock
-        command: ["quickshell", "-p", Quickshell.shellDir, "ipc", "call", "lock", "lock"]
-    }
-    Process {
-        id: procReboot
-        command: ["systemctl", "reboot"]
-    }
-    Process {
-        id: procShutdown
-        command: ["systemctl", "poweroff"]
-    }
+    Process { id: procSuspend; command: ["systemctl", "suspend"] }
+    Process { id: procLock; command: ["quickshell", "-p", Quickshell.shellDir, "ipc", "call", "lock", "lock"] }
+    Process { id: procReboot; command: ["systemctl", "reboot"] }
+    Process { id: procShutdown; command: ["systemctl", "poweroff"] }
 
     function runAndClose(proc) {
         PowerMenuState.hide()
         proc.running = true
     }
 
-    // a click outside the notch closes the menu
+    // Click outside closes the menu.
     MouseArea {
         anchors.fill: parent
         onClicked: PowerMenuState.hide()
     }
 
-    Notch {
-        glow: true
-        highlight: true
-        shadow: true
-        id: outline
-        opacity: root.fadeOut * (root.taken ? root.t : 1)
-        bodyWidth: card.width
-        bodyHeight: card.height
-        x: card.x - bodyX
-        y: card.y
-        // in a corner the card is flush with that side of the screen
-        leftShoulder: root.place !== "left"
-        rightShoulder: root.place !== "right"
-        bottomLeftSquare: root.place === "left"
-        bottomRightSquare: root.place === "right"
-    }
-
-    // the side islands give way to the card's width
-    Binding {
-        target: PillState
-        property: "cardWidth"
-        value: card.width
-        when: PillState.owner === "powermenu"
-    }
-
-    Rectangle {
-        id: card
-        opacity: root.fadeOut
-
-        readonly property real fromW: root.startW
-        readonly property real fromH: root.startH
-
-        width: fromW + (root.panelW - fromW) * Math.max(0, root.t)
-        height: fromH + (root.panelH - fromH) * Math.max(0, root.t)
-        x: PillState.cardX("powermenu", width, root.width)
-        y: PillState.cardY(height, root.height)
-        color: "transparent"
-        clip: true
-
-        // clicks on the notch stay on the notch, not the catcher behind it
-        MouseArea { anchors.fill: parent }
+    PanelFrame {
+        id: frame
+        position: UserSettings.powerMenuPos
+        contentW: root.panelW
+        contentH: root.panelH
+        progress: root.t
 
         Item {
             id: keyHost
@@ -305,43 +208,46 @@ PanelWindow {
             focus: true
 
             Keys.onPressed: function (event) {
-                if (event.key === Qt.Key_Left) {
+                const k = event.key
+                if (k === Qt.Key_Left || k === Qt.Key_Up || k === Qt.Key_H || k === Qt.Key_K) {
                     root.cancelHold()
                     root.selectedIndex = (root.selectedIndex - 1 + root.buttonCount) % root.buttonCount
                     event.accepted = true
-                } else if (event.key === Qt.Key_Right) {
+                } else if (k === Qt.Key_Right || k === Qt.Key_Down || k === Qt.Key_L || k === Qt.Key_J) {
                     root.cancelHold()
                     root.selectedIndex = (root.selectedIndex + 1) % root.buttonCount
                     event.accepted = true
-                } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                    // auto-repeat is ignored, so holding the key does not fire twice
+                } else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
                     if (!event.isAutoRepeat && root.holdIndex < 0)
                         root.startHold(root.selectedIndex)
                     event.accepted = true
                 }
             }
             Keys.onReleased: function (event) {
-                if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.isAutoRepeat)
+                if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space)
+                        && !event.isAutoRepeat)
                     root.cancelHold()
             }
             Keys.onEscapePressed: PowerMenuState.hide()
         }
 
-        // content fades in during the second half of the morph
         Column {
             anchors.centerIn: parent
-            spacing: 8
-            opacity: Math.max(0, (root.t - 0.5) * 2)
+            width: parent.width - 16
+            spacing: 10
 
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: "Up " + root.uptimeText
                 color: Qt.alpha(Theme.fg, 0.5)
-                font.pixelSize: Theme.fs(11)
+                font.family: Theme.fontFamilyNum
+                font.pixelSize: Theme.fs(10)
             }
 
-            Row {
+            // Flips automatically between 1 column (left/right sidebar) and 4 columns (horizontal).
+            Grid {
                 anchors.horizontalCenter: parent.horizontalCenter
+                columns: root.vertical ? 1 : root.buttonCount
                 spacing: 10
 
                 Repeater {
@@ -364,14 +270,16 @@ PanelWindow {
                 }
             }
 
-            // the selected action's name, or what a hold is for
             Text {
-                anchors.horizontalCenter: parent.horizontalCenter
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
                 text: root.holdIndex >= 0
-                    ? "Hold to " + root.actions[root.holdIndex].label.toLowerCase()
+                    ? (root.vertical ? "Hold…" : "Hold to " + root.actions[root.holdIndex].label.toLowerCase())
                     : root.actions[root.selectedIndex].label
                 color: Theme.fg
-                font.pixelSize: Theme.fs(12)
+                font.family: Theme.fontFamilySans
+                font.pixelSize: Theme.fs(11)
                 font.weight: Font.DemiBold
             }
         }
@@ -384,10 +292,8 @@ PanelWindow {
         required property string icon
         required property bool hold
         property bool selected: false
-        // how far a hold on this button has got, 0 to 1; the ring shows it
         property real progress: 0
 
-        // a press runs the action (or starts its hold); letting go cancels a hold
         signal pressStarted()
         signal pressEnded()
 
@@ -398,8 +304,10 @@ PanelWindow {
             anchors.fill: parent
             radius: Theme.r(20)
             color: btn.selected ? Theme.primary
-                 : ma.containsMouse ? Qt.alpha(Theme.fg, 0.16)
-                 : Qt.alpha(Theme.fg, 0.1)
+                 : Theme.softSkin ? (ma.containsMouse ? Theme.surfaceHover : Theme.surfaceElevated)
+                 : (ma.containsMouse ? Qt.alpha(Theme.fg, 0.16) : Qt.alpha(Theme.fg, 0.1))
+            border.width: Theme.softSkin && !btn.selected ? Theme.bw(1) : 0
+            border.color: Theme.surfaceBorderStrong
             Behavior on color { ColorAnimation { duration: 140 } }
 
             Text {
@@ -411,7 +319,6 @@ PanelWindow {
             }
         }
 
-        // the hold's ring, round the button, in the alert colour
         Ring {
             anchors.centerIn: parent
             size: 46

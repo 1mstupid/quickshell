@@ -1,16 +1,30 @@
 import QtQuick
+import Quickshell
+import Quickshell.Wayland
 import Quickshell.Io
 import "../../services"
-import "../notch"
+import "../common"
 
-// Clipboard history. It grows out of the bar pill like the app launcher, as an item of the
-// origin bar's window (Bar.qml), and toggles with `qs ipc call clipboard toggle`. Enter copies
-// the entry and closes; Ctrl+Delete forgets it. Plain Delete still edits the search text.
-Item {
+// Clipboard history: standalone Overlay window positioned dynamically by
+// `UserSettings.clipboardPos` (default: center). Toggled with `qs ipc call clipboard toggle`.
+// Enter copies the entry and closes; Ctrl+Delete forgets it.
+PanelWindow {
     id: root
 
+    screen: PillState.originScreen
     visible: false
-    anchors.fill: parent
+
+    anchors {
+        top: true
+        bottom: true
+        left: true
+        right: true
+    }
+    color: "transparent"
+    exclusionMode: ExclusionMode.Ignore
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: root.visible && PillState.owner === "clipboard" ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.namespace: "quickshell-clipboard"
 
     IpcHandler {
         target: "clipboard"
@@ -24,12 +38,7 @@ Item {
     // 12 top + 34 search + 8 gap + 8 gap + 14 hint + 14 bottom, plus the rows
     readonly property int chromeH: 90
 
-    property real startW: PillState.pillWidth
-    property real startH: PillState.pillHeight
     property real t: 0
-    // a card closed back to the pill is hidden there: the elastic close reaches the pill early, and
-    // a card left over it hid the bar's content until the morph finished
-    onTChanged: if (morph.running && morph.to === 0 && t <= 0) visible = false
 
     property real panelH: chromeH + Math.max(1, Math.min(shown.length, maxVisible)) * itemH
     Behavior on panelH {
@@ -62,9 +71,6 @@ Item {
     function openPanel() {
         if (!PillState.claim("clipboard")) return
         Sounds.play("open")
-        const from = PillState.takeOver()
-        startW = from.w
-        startH = from.h
         searchInput.text = ""
         selectedIndex = 0
         pointer = null
@@ -76,21 +82,9 @@ Item {
         morph.start()
     }
 
-    function giveWay() {
-        PillState.takeoverW = card.width
-        PillState.takeoverH = card.height
-        morph.stop()
-        visible = false
-        t = 0
-    }
-
     function close() {
         if (!visible) return
         Sounds.play("close")
-        if (PillState.owner === "clipboard")
-            PillState.returning = true
-        startW = PillState.pillWidth
-        startH = PillState.pillHeight
         morph.stop()
         morph.from = root.t
         morph.to = 0
@@ -102,7 +96,7 @@ Item {
         target: root
         property: "t"
         duration: PillState.morphMs
-        easing.type: PillState.openEase
+        easing.type: frame.flush ? PillState.openEase : Easing.OutCubic
         easing.period: PillState.easePeriod
         onFinished: {
             if (root.t < 0.5) {
@@ -120,14 +114,15 @@ Item {
         }
     }
 
-    // another panel took the pill, so this one gives way
     Connections {
         target: PillState
         function onOwnerChanged() {
-            if (PillState.owner !== "clipboard" && root.visible) {
-                if (PillState.handsOver("clipboard")) root.giveWay()
+            if (PillState.owner !== "clipboard" && root.visible)
                 ClipboardHistory.hide()
-            }
+        }
+        function onLockingChanged() {
+            if (PillState.locking && root.visible)
+                ClipboardHistory.hide()
         }
     }
 
@@ -158,40 +153,20 @@ Item {
         reveal()
     }
 
-    // only the card takes clicks: the bar's window masks its input to this while the panel is open
-    readonly property Item maskItem: outline
+    // Click outside closes the clipboard panel.
+    MouseArea {
+        anchors.fill: parent
+        onClicked: ClipboardHistory.hide()
+    }
 
     // ── Card ───────────────────────────────────────────────────────────────
-    Notch {
-        glow: true
-        highlight: true
-        shadow: true
-        id: outline
-        bodyWidth: card.width
-        bodyHeight: card.height
-        x: card.x - bodyX
-        y: card.y
-    }
+    PanelFrame {
+        id: frame
+        position: UserSettings.clipboardPos
+        contentW: root.panelW
+        contentH: root.panelH
+        progress: root.t
 
-    // the side islands give way to the card's width
-    Binding {
-        target: PillState
-        property: "cardWidth"
-        value: card.width
-        when: PillState.owner === "clipboard"
-    }
-
-    Rectangle {
-        id: card
-
-        width: root.startW + (root.panelW - root.startW) * Math.max(0, root.t)
-        height: root.startH + (root.panelH - root.startH) * Math.max(0, root.t)
-        x: (root.width - width) / 2
-        y: PillState.cardY(height, root.height)
-        color: "transparent"
-        clip: true
-
-        // content fades in during the second half of the morph
         Column {
             anchors {
                 top: parent.top
@@ -202,7 +177,6 @@ Item {
                 rightMargin: 12
             }
             spacing: 8
-            opacity: Math.max(0, (root.t - 0.5) * 2)
 
             // ── Search line, with the match count on the right ─────────────
             Item {

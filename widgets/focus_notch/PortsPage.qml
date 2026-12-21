@@ -20,6 +20,48 @@ Item {
     // the notch that owns the state and the actions this page shows
     required property var notch
 
+    property int selectedIndex: 0
+    onVisibleChanged: if (visible) selectedIndex = 0
+
+    // Keyboard navigation for Ports (j/k or arrows, c/Enter copy, o open web, x twice arm & close).
+    function handleKey(event): bool {
+        const n = Ports.ports.length
+        const k = event.key
+        if (k === Qt.Key_Down || k === Qt.Key_J) {
+            if (n > 0) {
+                selectedIndex = Math.min(n - 1, selectedIndex + 1)
+                portsList.positionViewAtIndex(selectedIndex, ListView.Contain)
+            }
+            return true
+        }
+        if (k === Qt.Key_Up || k === Qt.Key_K) {
+            if (n > 0) {
+                selectedIndex = Math.max(0, selectedIndex - 1)
+                portsList.positionViewAtIndex(selectedIndex, ListView.Contain)
+            }
+            return true
+        }
+        if (n === 0)
+            return false
+        const p = Ports.ports[Math.max(0, Math.min(n - 1, selectedIndex))]
+        if (!p)
+            return false
+        if (k === Qt.Key_C || k === Qt.Key_Return || k === Qt.Key_Enter) {
+            Ports.copy(p)
+            return true
+        }
+        if (k === Qt.Key_O && Ports.isWeb(p)) {
+            Ports.openWeb(p)
+            return true
+        }
+        if (k === Qt.Key_X && p.pid > 0) {
+            if (Ports.armed === p.key) Ports.close(p)
+            else Ports.arm(p)
+            return true
+        }
+        return false
+    }
+
     // the headline: how many, and how many are open to the network
     Item {
         id: portsHead
@@ -68,8 +110,10 @@ Item {
         delegate: Item {
             id: portRow
             required property var modelData
+            required property int index
             // waiting for the second tap that closes its process
             readonly property bool armed: Ports.armed === modelData.key
+            readonly property bool selected: page.selectedIndex === index
             // scrolled out of the list, a row gets no hint
             readonly property bool onScreen: y + height / 2 > portsList.contentY
                 && y + height / 2 < portsList.contentY + portsList.height
@@ -85,7 +129,9 @@ Item {
                 anchors.bottomMargin: 1
                 radius: Theme.r(8)
                 color: portRow.armed ? Qt.alpha(Theme.red, 0.16)
-                     : portHover.hovered ? Qt.alpha(Theme.fg, 0.06) : "transparent"
+                     : portHover.hovered || portRow.selected ? Qt.alpha(Theme.fg, 0.08) : "transparent"
+                border.width: portRow.selected && !portRow.armed ? Theme.bw(1) : 0
+                border.color: Qt.alpha(Theme.accent, 0.7)
                 Behavior on color { ColorAnimation { duration: 120 } }
             }
             MouseArea {
@@ -172,7 +218,7 @@ Item {
                 anchors.right: parent.right
                 anchors.rightMargin: 8
                 spacing: 4
-                opacity: portHover.hovered || portRow.armed ? 1 : 0
+                opacity: portHover.hovered || portRow.armed || portRow.selected ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 120 } }
 
                 IconButton {

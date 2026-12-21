@@ -554,33 +554,6 @@ FocusScope {
             }
         }
 
-        Rectangle {
-            anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            width: parent.width * 0.2
-            // under glass the blur would show these as a box; the icons just end at the edge
-            visible: !UserSettings.liquidGlass
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: Qt.alpha(Theme.bg, 0.95) }
-                GradientStop { position: 1.0; color: Qt.alpha(Theme.bg, 0) }
-            }
-        }
-        Rectangle {
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            width: parent.width * 0.2
-            // under glass the blur would show these as a box; the icons just end at the edge
-            visible: !UserSettings.liquidGlass
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: Qt.alpha(Theme.bg, 0) }
-                GradientStop { position: 1.0; color: Qt.alpha(Theme.bg, 0.95) }
-            }
-        }
-
         Text {
             visible: page.shown.length > 1 && page.current > 0
             anchors.left: parent.left

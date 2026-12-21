@@ -7,13 +7,9 @@ import "../../services"
 import "./media"
 import "../notch"
 import "../../services/data"
-import "../wallpaper"
-import "../colorscheme"
-import "../app_launcher"
-import "../clipboard"
 import "../focus_notch"
-import "../drawer"
 import "../common"
+import "../border"
 import "../../services/BarLayout.js" as BarLayout
 
 PanelWindow {
@@ -48,9 +44,11 @@ PanelWindow {
 
     // the pointer area of the pill also takes a margin below and around it (hoverZone)
     readonly property int hoverPad: 10
-    // the origin bar spans the screen, so the wallpaper picker can drop from the pill inside it;
-    // its input is masked to the pill, or to the picker's band, so the rest passes through
-    implicitHeight: root.isOrigin ? (modelData ? modelData.height : 0) : topGap + pill.height + hoverPad
+    // the origin bar (and any screen in notch style for ScreenBorder) spans the screen;
+    // its input is masked strictly to the pill, ends, or open FocusNotch so the rest passes through
+    implicitHeight: (root.isOrigin || UserSettings.barStyle === "notch")
+        ? (modelData ? modelData.height : 0)
+        : topGap + pill.height + hoverPad
 
     // hidden bar gives its space back to windows
     readonly property bool showBar: shown && !Overview.open
@@ -67,10 +65,12 @@ PanelWindow {
         waveArt: sideFor("wave", UserSettings.waveSide),
         recording: sideFor("recording", UserSettings.recordingSide),
         pomo: sideFor("pomo", UserSettings.pomoSide),
+        luma: sideFor("luma", UserSettings.lumaSide),
         tray: sideFor("tray", UserSettings.traySide),
         network: sideFor("network", UserSettings.networkSide),
         bluetooth: sideFor("bluetooth", UserSettings.bluetoothSide),
         stats: sideFor("stats", UserSettings.statsSide),
+        quota: sideFor("quota", UserSettings.quotaSide),
         battery: sideFor("battery", UserSettings.batterySide),
         clock: sideFor("clock", UserSettings.clockSide)
     })
@@ -82,23 +82,29 @@ PanelWindow {
         waveArt: UserSettings.wave && UserSettings.mediaArt && waveArt.opacity > 0,
         recording: UserSettings.recording && recording.opacity > 0,
         pomo: UserSettings.pomo && pomo.opacity > 0,
+        // In notch/pill styles when centered, Luma takes over the whole center island instead
+        // of crowding next to the other center modules.
+        luma: UserSettings.lumaModule && luma.opacity > 0 && !pill.lumaTakeover,
         tray: tray.shown,
         network: UserSettings.network,
         bluetooth: UserSettings.bluetoothModule && Net.btPresent,
         stats: UserSettings.statsModule && stats.shown,
+        quota: UserSettings.quotaModule,
         battery: UserSettings.battery && battery.hasBattery,
         clock: UserSettings.pill || UserSettings.clockModule
     })
     readonly property var widths: ({
-        workspaces: has.workspaces ? workspaces.width : 0,
+        workspaces: has.workspaces ? workspaces.implicitWidth : 0,
         wave: has.wave ? wave.width : 0,
         waveArt: has.waveArt ? waveArt.width : 0,
         recording: has.recording ? recording.width : 0,
         pomo: has.pomo ? pomo.width : 0,
+        luma: has.luma ? luma.width : 0,
         tray: has.tray ? tray.width : 0,
         network: has.network ? network.width : 0,
         bluetooth: has.bluetooth ? bluetooth.width : 0,
         stats: has.stats ? stats.width : 0,
+        quota: has.quota ? quota.width : 0,
         battery: has.battery ? battery.width : 0,
         clock: has.clock ? clock.width : 0
     })
@@ -129,15 +135,8 @@ PanelWindow {
         return sides[name] === "left" ? leftEnd : sides[name] === "right" ? rightEnd : middle
     }
 
-    // while the picker is open the pill is non-interactive, so clicks pass through
-    // the band of whichever picker is open on the origin screen, or null
-    readonly property Item openBand: drawerLoader.item?.visible && PillState.owner === "drawer"
-            ? drawerLoader.item.maskItem
-        : pickerLoader.item?.visible ? pickerLoader.item.maskItem
-        : colorLoader.item?.visible ? colorLoader.item.maskItem
-        : launcherLoader.item?.visible ? launcherLoader.item.maskItem
-        : clipboardLoader.item?.visible ? clipboardLoader.item.maskItem
-        : focusLoader.item?.visible ? focusLoader.item.maskItem : null
+    // Only the focus notch still lives in the bar window; all other panels are standalone overlays.
+    readonly property Item openBand: focusLoader.item?.visible ? focusLoader.item.maskItem : null
     mask: Region {
         item: root.openBand ? root.openBand : (PillState.active && !root.isOrigin ? null : hoverZone)
         // the corners and what is in them; nothing in the pill style, where the ends are
@@ -223,6 +222,15 @@ PanelWindow {
         when: root.isOrigin
     }
 
+    // Desktop screen border painted strictly behind the bar, islands, and FocusNotch
+    // inside the same PanelWindow so Hyprland can never stack it above the notch.
+    ScreenBorder {
+        anchors.fill: parent
+        z: -10
+        isOrigin: root.isOrigin
+        barSpans: root.notchSpans
+    }
+
     // notch and bar: the filled strip, and the two ends in the top corners. They stay put
     // while the volume readout is up or a center panel is open.
     Item {
@@ -275,7 +283,7 @@ PanelWindow {
                 topRightRadius: UserSettings.atBottom ? innerRight : outerRight
                 bottomLeftRadius: UserSettings.atBottom ? outerLeft : innerLeft
                 bottomRightRadius: UserSettings.atBottom ? outerRight : innerRight
-                color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 1)
+                color: Qt.alpha(Theme.notchBg, Theme.barAlpha)
 
                 // a ring round it, except along the screen's edges: the far side once it floats
                 // off the edge, the sides once it is inset, and the ends at the gap
@@ -317,6 +325,7 @@ PanelWindow {
             id: leftEnd
             parent: root.endsInPill ? pill : corners
             x: pill.islands ? -pill.islandGap - width - pill.pushLeft : 0
+            y: UserSettings.atBottom && root.endsInPill ? pill.height - height : 0
             width: root.plan.left
             dimmed: (root.isOrigin && PillState.cornerSide === "left" && !PillState.returning)
                 || (UserSettings.pill && !pill.islands && pill.contentHidden)
@@ -327,6 +336,7 @@ PanelWindow {
             parent: root.endsInPill ? pill : corners
             x: !root.endsInPill ? corners.width - width
                 : pill.islands ? pill.width + pill.islandGap + pill.pushRight : pill.width - width
+            y: UserSettings.atBottom && root.endsInPill ? pill.height - height : 0
             width: root.plan.right
             dimmed: (root.isOrigin && PillState.cornerSide === "right" && !PillState.returning)
                 || (UserSettings.pill && !pill.islands && pill.contentHidden)
@@ -353,7 +363,15 @@ PanelWindow {
         readonly property bool volumeOn: Volume.shown && !panelOwns
         // lock readout, shown while Caps or Num Lock is on and the volume readout is not
         readonly property bool lockOn: Locks.shown && !panelOwns && !Volume.shown
-        readonly property bool contentHidden: panelOwns || Volume.shown || Locks.shown
+        // Luma takes over the whole center island in notch/pill styles while thinking or unread
+        // in the background (hidden when LumaPanel is already open so animations never duplicate).
+        readonly property bool lumaTakeover: UserSettings.lumaModule
+            && !UserSettings.filledBar
+            && root.sides.luma === "center"
+            && (Luma.busy || Luma.unread)
+            && !Luma.panelOpen
+            && !panelOwns && !Volume.shown && !Locks.shown
+        readonly property bool contentHidden: panelOwns || Volume.shown || Locks.shown || lumaTakeover
 
         // the pill style as islands: this one holds the center, and the two ends sit beside
         // it, each as wide as its modules (0 with none to show)
@@ -362,8 +380,9 @@ PanelWindow {
         readonly property real rightIsland: islands ? rightEnd.width : 0
         // a center panel's card grows past the pill, and each island is pushed out by half of that
         // so it stays in view beside the card. It stops at the screen's margin: no further.
+        readonly property real activeCardW: PillState.owner === "focus" ? PillState.cardWidth : PillState.barEdgePanelW
         readonly property real grown: islands && PillState.centreOwned
-            ? Math.max(0, (PillState.cardWidth - width) / 2) : 0
+            ? Math.max(0, (activeCardW - width) / 2) : 0
         readonly property real pushLeft: Math.min(grown,
             Math.max(0, x - islandGap - leftIsland - root.topGap))
         readonly property real pushRight: Math.min(grown,
@@ -384,8 +403,9 @@ PanelWindow {
         anchors.horizontalCenter: parent.horizontalCenter
         width: volumeOn ? volumeRow.implicitWidth + 4 * pad
              : lockOn ? lockRow.implicitWidth + 4 * pad
+             : lumaTakeover ? Math.max(minW, lumaOverlay.implicitWidth + 4 * pad)
              : root.plan.pill
-        height: Theme.effectiveBarHeight
+        height: lumaTakeover ? Math.round(48 * Theme.barScale / 0.95) : Theme.effectiveBarHeight
 
         // the notch is painted by the Canvas below, so the rectangle itself stays clear
         color: "transparent"
@@ -393,12 +413,16 @@ PanelWindow {
         Behavior on width {
             NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
         }
+        Behavior on height {
+            NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+        }
 
-        // the focus notch opens when the pointer is on the pill (origin screen only)
+        // the focus notch opens when the pointer is on the pill (origin screen only),
+        // unless Luma currently owns the center island so clicking it isn't intercepted.
         Binding {
             target: FocusNotchState
             property: "pillHovered"
-            value: pillHover.hovered && !hoverZone.overTray
+            value: pillHover.hovered && !hoverZone.overTray && !pill.lumaTakeover
             when: root.isOrigin
         }
 
@@ -480,6 +504,13 @@ PanelWindow {
                 y: Math.round((parent.height - height) / 2)
                 visible: root.has.pomo
             }
+            LumaModule {
+                id: luma
+                parent: root.hostOf("luma")
+                x: Math.round(root.spots.luma ?? 0)
+                y: Math.round((parent.height - height) / 2)
+                visible: root.has.luma
+            }
             Tray {
                 id: tray
                 parent: root.hostOf("tray")
@@ -507,6 +538,13 @@ PanelWindow {
                 x: Math.round(root.spots.stats ?? 0)
                 y: Math.round((parent.height - height) / 2)
                 visible: root.has.stats
+            }
+            QuotaModule {
+                id: quota
+                parent: root.hostOf("quota")
+                x: Math.round(root.spots.quota ?? 0)
+                y: Math.round((parent.height - height) / 2)
+                visible: root.has.quota
             }
             Battery {
                 id: battery
@@ -596,6 +634,85 @@ PanelWindow {
             font.pixelSize: Theme.fontSize
             font.bold: true
         }
+
+        // Luma center-island takeover (notch & pill styles): shows the active prompt/summary
+        // above the glowing 3x3 pixel mosaic and status label. Left-click opens `?`, right-click cancels.
+        Item {
+            id: lumaOverlay
+            anchors.centerIn: parent
+            implicitWidth: Math.min(260, Math.max(lumaTopLine.implicitWidth, lumaStatusRow.implicitWidth))
+            implicitHeight: lumaTakeoverCol.implicitHeight
+            width: implicitWidth
+            height: implicitHeight
+
+            opacity: pill.lumaTakeover ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutQuad } }
+
+            Column {
+                id: lumaTakeoverCol
+                anchors.centerIn: parent
+                spacing: 3
+
+                Text {
+                    id: lumaTopLine
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.min(260, implicitWidth)
+                    horizontalAlignment: Text.AlignHCenter
+                    text: Luma.watching ? "Click to send · right-click cancel"
+                        : Luma.busy ? Luma.prompt
+                        : (Luma.error !== "" ? Luma.error : (Luma.result?.summary || Luma.prompt))
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    font.family: Theme.fontFamilySans
+                    font.pixelSize: Theme.fs(Math.round(10 * Theme.barScale / 0.95))
+                    color: Qt.alpha(Theme.fg, 0.45)
+                }
+
+                Row {
+                    id: lumaStatusRow
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: 7
+
+                    LumaSpark {
+                        anchors.verticalCenter: parent.verticalCenter
+                        size: Math.round(12 * Theme.barScale / 0.95)
+                        watching: Luma.watching
+                        thinking: Luma.busy && !Luma.watching
+                        ready: !Luma.busy && Luma.unread && Luma.error === ""
+                        errored: !Luma.busy && Luma.error !== ""
+                    }
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: Luma.watching ? ("Watching · " + Luma.watchLeftSec + "s")
+                            : Luma.busy ? "Thinking"
+                            : (Luma.error !== "" ? "Error" : "Ready")
+                        font.family: Theme.fontFamilySans
+                        font.pixelSize: Theme.fs(Math.round(13 * Theme.barScale / 0.95))
+                        font.weight: Font.Medium
+                        color: Luma.watching ? Theme.alert
+                            : Luma.busy ? Theme.fg
+                            : (Luma.error !== "" ? Theme.alert : Theme.primary)
+                    }
+                }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                anchors.margins: -8
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                cursorShape: Qt.PointingHandCursor
+                onClicked: mouse => {
+                    if (mouse.button === Qt.RightButton && Luma.busy)
+                        Luma.cancel()
+                    else if (Luma.watching)
+                        Luma.stopWatchEarly()
+                    else
+                        Luma.openInLauncher()
+                }
+            }
+        }
     }
 
     // one end of the bar: its corner notch or island, with the modules placed there
@@ -638,50 +755,36 @@ PanelWindow {
         }
     }
 
-    // screen-edge spans covered by notch islands and open panels, so ScreenBorder leaves their tops open
+    // screen-edge spans covered by notch islands and open bar-edge panels, so ScreenBorder
+    // updates its gaps immediately whenever left, center, or right notch dimensions change.
     readonly property var notchSpans: {
         if (UserSettings.barStyle !== "notch" || Overview.open)
             return []
         const spans = []
-        if (leftEnd.width > 0 && leftEnd.opacity > 0)
-            spans.push([leftEnd.parent === pill ? pill.x + leftEnd.x : corners.x + leftEnd.x, leftEnd.width])
-        if (pill.width > 0)
-            spans.push([pill.x, pill.width])
-        if (rightEnd.width > 0 && rightEnd.opacity > 0)
-            spans.push([rightEnd.parent === pill ? pill.x + rightEnd.x : corners.x + rightEnd.x, rightEnd.width])
-        if (root.isOrigin && PillState.active && PillState.owner !== "lock" && PillState.cardWidth > 0)
-            spans.push([PillState.cardX(PillState.owner, PillState.cardWidth, root.width), PillState.cardWidth])
+        const pillX = Math.round(pill.x)
+        const pillW = Math.round(pill.width)
+        if (leftEnd.width > 0 && leftEnd.opacity > 0) {
+            const lw = Math.round(leftEnd.width)
+            const lx = Math.round(root.endsInPill ? pill.x + leftEnd.x : corners.x + leftEnd.x)
+            spans.push([lx, lw])
+        }
+        if (pillW > 0)
+            spans.push([pillX, pillW])
+        if (rightEnd.width > 0 && rightEnd.opacity > 0) {
+            const rw = Math.round(rightEnd.width)
+            const rx = Math.round(root.endsInPill ? pill.x + rightEnd.x : corners.x + rightEnd.x)
+            spans.push([rx, rw])
+        }
+        if (root.isOrigin && PillState.centreOwned && pill.activeCardW > 0) {
+            const cw = Math.round(pill.activeCardW)
+            spans.push([Math.round((root.width - cw) / 2), cw])
+        }
         return spans
     }
     onNotchSpansChanged: if (root.modelData) PillState.setBarCuts(root.modelData.name, notchSpans)
     Component.onCompleted: if (root.modelData) PillState.setBarCuts(root.modelData.name, notchSpans)
 
-    // the pickers live in the origin bar's window, so they drop from the pill with no seam
-    Loader {
-        id: pickerLoader
-        active: root.isOrigin
-        anchors.fill: parent
-        sourceComponent: WallpaperPicker {}
-    }
-    Loader {
-        id: colorLoader
-        active: root.isOrigin
-        anchors.fill: parent
-        sourceComponent: ColorschemePicker {}
-    }
-    Loader {
-        id: launcherLoader
-        active: root.isOrigin
-        anchors.fill: parent
-        sourceComponent: AppLauncher {}
-    }
-    Loader {
-        id: clipboardLoader
-        active: root.isOrigin
-        anchors.fill: parent
-        sourceComponent: ClipboardPanel {}
-    }
-    // the focus strip grows out of the pill, so it lives here too
+    // Only the focus strip lives in the origin bar's window; all other panels are standalone overlays in shell.qml.
     Loader {
         id: focusLoader
         active: root.isOrigin
@@ -690,12 +793,5 @@ PanelWindow {
         sourceComponent: FocusNotch {
             holes: UserSettings.pill && !UserSettings.islands ? [] : [leftEnd, rightEnd]
         }
-    }
-    // the control drawer grows out of the clock; declared last, so it is over the others
-    Loader {
-        id: drawerLoader
-        active: root.isOrigin
-        anchors.fill: parent
-        sourceComponent: Drawer {}
     }
 }

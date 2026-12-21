@@ -57,7 +57,7 @@ Singleton {
     }
 
     readonly property int edgeInset: Math.round(8 * autoScale)
-    readonly property real barScale: 0.95
+    readonly property real barScale: UserSettings.barScale
     readonly property int fontSize: fs(Math.round(13 * barScale))
     readonly property int iconSize: fs(Math.round(15 * barScale))
     // the three sizes a glyph icon takes anywhere in the shell: small in rows and headers,
@@ -70,7 +70,8 @@ Singleton {
     readonly property int moduleHeight: Math.round(26 * barScale)
     // between the modules at the bar's right, and between the tray's icons
     readonly property int moduleGap: Math.round(10 * barScale)
-    readonly property int effectiveBarHeight: 30
+    // 30 px at the default barScale of 0.95
+    readonly property int effectiveBarHeight: Math.round(30 * barScale / 0.95)
     // every corner radius goes through r(), so a skin can square or soften them all at once
     readonly property var skin: Skins.find(UserSettings.skin)
     readonly property real radiusScale: skin.radiusScale
@@ -86,10 +87,75 @@ Singleton {
     readonly property color outlineColor: Qt.alpha(fg, 0.55)
     // the accent glow, which a skin without soft edges turns off
     readonly property bool glow: skin.glow && UserSettings.islandGlow
+    // GPU panel/toast drop shadows: off on skins without soft blur (e.g. 16-bit) or when toggled off.
+    readonly property bool shadow: !!skin.shadow && UserSettings.panelShadow
+    readonly property real shadowStrength: UserSettings.shadowStrength / 100
+    // Lighter in light mode and when translucent so shadows never muddy frosted glass surfaces.
+    readonly property real shadowOpacity: Math.min(0.85, (light ? 0.22 : 0.45) * (transparent ? 0.72 : 1.0) * shadowStrength)
+    readonly property real shadowBlur: Math.min(1.0, 0.48 + 0.17 * shadowStrength)
+    readonly property int shadowOffset: Math.round(6 * barScale)
+    // Room reserved around Canvas layers so MultiEffect blur and offset never clip.
+    readonly property int shadowRoom: shadow ? Math.round(28 * barScale) : 0
     // the same for outline widths, so a skin can thicken every border
     readonly property real borderScale: skin.borderScale
     readonly property real outlineWidth: bw(UserSettings.borderWidth)
     function bw(px) { return px * borderScale }
+
+    // Linearly blends two Qt colours (t = 0 returns a, t = 1 returns b).
+    // Used by the Soft skin to derive a unified tonal ladder from the active colourscheme.
+    function mix(a, b, t) {
+        const c1 = typeof a === "string" ? Qt.color(a) : a
+        const c2 = typeof b === "string" ? Qt.color(b) : b
+        const k = Math.max(0, Math.min(1, t))
+        return Qt.rgba(
+            c1.r + (c2.r - c1.r) * k,
+            c1.g + (c2.g - c1.g) * k,
+            c1.b + (c2.b - c1.b) * k,
+            c1.a + (c2.a - c1.a) * k
+        )
+    }
+
+    // Soft skin tonal ladder & tactile edge tokens.
+    // All properties fall back cleanly to the default shell palette when Soft is inactive.
+    readonly property bool softSkin: !!skin.soft
+    // Bar & notch shell: deep obsidian in dark mode so elevated inner cards pop inside it.
+    readonly property color notchBg: softSkin
+        ? (light ? mix("#F4F4F6", altbg, 0.20) : mix("#08080A", altbg, 0.12))
+        : bg
+    // Primary surface for wallpaper cards and windows (derived from active scheme's altbg).
+    readonly property color surfaceBg: softSkin
+        ? (light ? mix("#F6F6F8", altbg, 0.25) : mix("#18181B", altbg, 0.35))
+        : bg
+    // Nested elevated surface: tiles, cards inside the notch/settings, active segmented pills.
+    readonly property color surfaceElevated: softSkin
+        ? (light ? mix("#FFFFFF", surfaceBg, 0.30) : mix(surfaceBg, fg, 0.07))
+        : Qt.alpha(fg, 0.06)
+    // Hovered elevated surface.
+    readonly property color surfaceHover: softSkin
+        ? (light ? mix("#FFFFFF", fg, 0.04) : mix(surfaceBg, fg, 0.12))
+        : Qt.alpha(fg, 0.10)
+    // Recessed well for segmented control tracks and slider beds.
+    readonly property color surfaceRecessed: softSkin
+        ? (light ? Qt.alpha(fg, 0.07) : mix("#0C0C0E", surfaceBg, 0.45))
+        : Qt.alpha(fg, 0.08)
+    // Crisp 1px architectural hairline ("depth without shadows") and stronger control edge.
+    readonly property color surfaceBorder: softSkin
+        ? Qt.alpha(fg, light ? 0.11 : 0.09)
+        : Qt.alpha(fg, 0.08)
+    readonly property color surfaceBorderStrong: softSkin
+        ? Qt.alpha(fg, light ? 0.18 : 0.15)
+        : Qt.alpha(fg, 0.14)
+    // Subtle top inner specular rim for Soft surfaces.
+    readonly property color surfaceHighlight: softSkin
+        ? Qt.alpha("#ffffff", light ? 0.65 : 0.06)
+        : "transparent"
+
+    // Transparency & Liquid glass tokens: solid opaque (1.0) when Transparency is off;
+    // frosted translucency when on; deeper translucency + specular glass rim when Liquid glass is also on.
+    readonly property bool transparent: UserSettings.transparency
+    readonly property bool glass: UserSettings.transparency && UserSettings.liquidGlass
+    readonly property real surfaceAlpha: glass ? 0.60 : transparent ? 0.76 : 1.0
+    readonly property real barAlpha: glass ? 0.66 : transparent ? 0.78 : 1.0
 
 
     FileView {

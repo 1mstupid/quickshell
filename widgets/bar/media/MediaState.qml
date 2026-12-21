@@ -37,11 +37,25 @@ Item {
     // a pause or resume is when the player's reported position is least reliable, so no
     // reading is taken for a second after one; the readout runs on its own until then
     property real lastToggle: 0
+    // Short grace after a local seek so the 250ms poll doesn't snap back before D-Bus catches up.
+    property real lastSeek: 0
+    // True once a repeating track's extrapolated MPRIS position has wrapped past `len`.
+    property bool _looped: false
+
     function settled() { return Date.now() - root.lastToggle >= 1000 }
+    function seekSettled() { return Date.now() - root.lastSeek >= 450 }
+    function _resetLoopState() { _looped = false }
+
     onPlayingChanged: {
         if (playing) lastPlayer = player
         lastToggle = Date.now()
     }
+    onPlayerChanged: {
+        _resetLoopState()
+        syncPos()
+    }
+    onLenChanged: _resetLoopState()
+    onActiveChanged: if (active) syncPos()
 
     // a track is loaded, playing or paused; stopped or no player is not
     readonly property bool hasTrack: player !== null
@@ -58,7 +72,10 @@ Item {
             endGrace.restart()
         }
     }
-    Component.onCompleted: present = hasTrack
+    Component.onCompleted: {
+        present = hasTrack
+        syncPos()
+    }
     Timer {
         id: endGrace
         interval: 1200
@@ -77,23 +94,52 @@ Item {
     readonly property real len: player?.length ?? 0
     readonly property bool timed: len > 0 && isFinite(len)
 
+    // Normalizes raw MPRIS position into [0, len]. Many players (browsers on YouTube loop,
+    // mpv-mpris, mpd-mpris) restart a looping track without emitting Seeked or changing metadata,
+    // causing Quickshell's clock extrapolation to climb past `len` as if playback were continuous.
+    function normalizePos(raw) {
+        if (!isFinite(raw) || raw < 0)
+            return 0
+        if (!timed)
+            return raw
+        if (raw <= len) {
+            _looped = false
+            return raw
+        }
+        const loopTrack = Boolean(player && player.loopSupported && player.loopState === MprisLoopState.Track)
+        // Brief 1.2s end-of-track hold prevents normal non-looping endings from flashing 0:00;
+        // once looping is confirmed (loopState === Track, already wrapped, or still playing past len + 1.2s),
+        // wrap modulo `len` so elapsed, remaining, and the progress bar restart cleanly each loop.
+        if (loopTrack || _looped || (playing && raw >= len + 1.2)) {
+            _looped = true
+            return raw % len
+        }
+        return len
+    }
+
+    function syncPos() {
+        pos = normalizePos(player?.position ?? 0)
+    }
+
     Timer {
         running: root.active && root.playing
         // short enough that a pause shows the last reading within a quarter second
         interval: 250
         repeat: true
         triggeredOnStart: true
-        onTriggered: if (root.settled()) root.pos = root.player?.position ?? 0
+        onTriggered: if (root.settled() && root.seekSettled()) root.syncPos()
     }
 
     // re-read immediately on track change or seek while paused
     Connections {
         target: root.player
         function onTrackTitleChanged() {
-            root.pos = root.player?.position ?? 0
+            root._resetLoopState()
+            root.syncPos()
         }
         function onPositionChanged() {
-            if (root.settled()) root.pos = root.player?.position ?? 0
+            if (root.settled())
+                root.syncPos()
         }
     }
 
@@ -111,6 +157,21 @@ Item {
         const t = Math.max(0, Math.min(1, frac)) * len
         player.position = t
         pos = t
+        _looped = false
+        lastSeek = Date.now()
+    }
+
+    // Relative seek by `deltaSec` seconds (e.g. +10 / -10), computed from the normalized
+    // timestamp so looping tracks seek cleanly instead of jumping past `len`.
+    function seekBy(deltaSec): bool {
+        if (!player || !timed || !player.canSeek)
+            return false
+        const t = Math.max(0, Math.min(len, pos + deltaSec))
+        player.position = t
+        pos = t
+        _looped = false
+        lastSeek = Date.now()
+        return true
     }
 
     function fmt(s) {

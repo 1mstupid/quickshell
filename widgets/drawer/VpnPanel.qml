@@ -13,6 +13,40 @@ Item {
 
     property var vpns: []
     property var _vpns: []
+    property int selectedIndex: 0
+
+    onVpnsChanged: {
+        if (selectedIndex >= vpns.length)
+            selectedIndex = Math.max(0, vpns.length - 1)
+    }
+
+    // Keyboard navigation for VPN profiles (j/k or arrows, Enter/Space toggles profile).
+    function handleKey(event): bool {
+        const k = event.key
+        if (k === Qt.Key_Down || k === Qt.Key_J) {
+            if (vpns.length > 0) {
+                selectedIndex = Math.min(vpns.length - 1, selectedIndex + 1)
+                vpnList.positionViewAtIndex(selectedIndex, ListView.Contain)
+            }
+            return true
+        }
+        if (k === Qt.Key_Up || k === Qt.Key_K) {
+            if (vpns.length > 0) {
+                selectedIndex = Math.max(0, selectedIndex - 1)
+                vpnList.positionViewAtIndex(selectedIndex, ListView.Contain)
+            }
+            return true
+        }
+        if ((k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) && vpns.length > 0) {
+            const v = vpns[selectedIndex]
+            if (v && !v.external) {
+                Net.run(["nmcli", "c", v.active ? "down" : "up", "id", v.name],
+                    (v.active ? "disconnecting " : "connecting ") + v.name + "…")
+            }
+            return true
+        }
+        return false
+    }
 
     Component.onCompleted: refresh()
 
@@ -84,6 +118,7 @@ Item {
     }
 
     ListView {
+        id: vpnList
         anchors.top: title.bottom
         anchors.topMargin: 6
         anchors.left: parent.left
@@ -97,11 +132,17 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         model: panel.vpns
 
-        delegate: Item {
+        delegate: Rectangle {
             id: vpnRow
             required property var modelData
+            required property int index
+            readonly property bool selected: panel.selectedIndex === index
             width: ListView.view.width
             height: 30
+            radius: Theme.r(8)
+            color: selected ? Qt.alpha(Theme.fg, 0.08) : "transparent"
+            border.width: selected ? Theme.bw(1) : 0
+            border.color: Theme.accent
 
             Text {
                 id: vpnName

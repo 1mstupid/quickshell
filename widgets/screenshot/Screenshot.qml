@@ -3,19 +3,24 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
+import "../../services"
 
 // Screenshots: `qs ipc call screenshot capture` freezes every screen with grim,
-// then shows an overlay to pick a region, a window or a whole screen.
-// screenshot.sh (ported from lyne-dots, GPL-3.0) crops the frozen screen and
-// saves or copies it.
+// then shows a keyboard- and mouse-driven overlay to pick a region, a window,
+// or a whole screen. Supports saving/copying/editing via screenshot.sh as well
+// as cropping straight into Luma's visual Study Lens (`Hint`, `Explain`, `LaTeX`, `Ask`).
 Scope {
     id: root
 
     property bool active: false
-    // "region" (drag), "window" (hover, click to pick) or "screen" (the whole screen)
+    // "region" (drag / keyboard / grid bisect), "window" (hover or Tab-cycle) or "screen"
     property string mode: "region"
-    // a window picked by a click stops following the pointer
+    // a window picked by a click or keyboard cycle stops following the pointer
     property bool pinned: false
+    // index of the keyboard-cycled window on the active screen
+    property int windowIndex: 0
+    // true while mouse is actively dragging a box (disables smooth keyboard easing)
+    property bool dragging: false
 
     // Hyprland's view of the screens and windows, read when a capture starts
     property var monitorsFromIpc: []
@@ -58,32 +63,81 @@ Scope {
     function setMode(m: string) {
         root.mode = m;
         root.pinned = false;
-        // the overlay of the active screen fills in the selection for "screen"
-        if (m !== "screen")
+        root.windowIndex = 0;
+        if (m === "window") {
+            // Immediately highlight the first window so keyboard users don't have to touch the mouse
+            if (!selectWindowIndex(root.activeName, 0))
+                resetSelection();
+        } else if (m !== "screen") {
             resetSelection();
+        }
     }
 
-    // The window under (x, y) on a screen, in that screen's pixels, or null. Only the
-    // windows on the screen's active workspace count; floating ones are on top, then the
-    // most recently focused (Hyprland's focusHistoryID is 0 for the focused one)
-    function windowAt(screenName: string, x: real, y: real): var {
+    // Switches active monitor cleanly for multi-screen keyboard workflows.
+    function switchScreen(delta: int) {
+        const list = Quickshell.screens;
+        if (list.length <= 1)
+            return;
+        const cur = list.findIndex(s => s.name === root.activeName);
+        const next = ((cur < 0 ? 0 : cur) + delta + list.length) % list.length;
+        root.activeName = list[next].name;
+        root.pinned = false;
+        root.windowIndex = 0;
+        if (root.mode === "window") {
+            if (!selectWindowIndex(root.activeName, 0))
+                resetSelection();
+        } else if (root.mode === "screen") {
+            setRegion(0, 0, list[next].width, list[next].height);
+        } else {
+            resetSelection();
+        }
+        Sounds.play("slide");
+    }
+
+    // Returns visible windows on `screenName`'s active workspace in z/recency order.
+    function windowsOn(screenName: string): var {
         const monitor = root.monitorsFromIpc.find(m => m.name === screenName);
         if (!monitor)
-            return null;
-        const hits = root.windowsFromIpc.filter(w => w.at && w.size && !w.hidden && w.mapped !== false && w.workspace?.id === monitor.activeWorkspace?.id).sort((a, b) => (a.floating ? 0 : 1) - (b.floating ? 0 : 1) || (a.focusHistoryID ?? 0) - (b.focusHistoryID ?? 0));
-        const win = hits.find(w => {
-            const wx = w.at[0] - monitor.x;
-            const wy = w.at[1] - monitor.y;
-            return x >= wx && x <= wx + w.size[0] && y >= wy && y <= wy + w.size[1];
-        });
-        if (!win)
-            return null;
-        return {
-            x: win.at[0] - monitor.x,
-            y: win.at[1] - monitor.y,
-            w: win.size[0],
-            h: win.size[1]
-        };
+            return [];
+        return root.windowsFromIpc
+            .filter(w => w.at && w.size && !w.hidden && w.mapped !== false && w.workspace?.id === monitor.activeWorkspace?.id)
+            .sort((a, b) => (a.floating ? 0 : 1) - (b.floating ? 0 : 1) || (a.focusHistoryID ?? 0) - (b.focusHistoryID ?? 0))
+            .map(w => ({
+                x: Math.max(0, w.at[0] - monitor.x),
+                y: Math.max(0, w.at[1] - monitor.y),
+                w: w.size[0],
+                h: w.size[1],
+                title: w.title || "",
+                appId: w.class || ""
+            }));
+    }
+
+    // Selects the `idx`-th window on `screenName` and pins it against stray pointer hover.
+    function selectWindowIndex(screenName: string, idx: int): bool {
+        const wins = windowsOn(screenName);
+        if (wins.length === 0)
+            return false;
+        const i = ((idx % wins.length) + wins.length) % wins.length;
+        const w = wins[i];
+        root.windowIndex = i;
+        root.pinned = true;
+        setRegion(w.x, w.y, w.x + w.w, w.y + w.h);
+        return true;
+    }
+
+    // Cycles through open windows on the active screen using the keyboard.
+    function cycleWindow(delta: int) {
+        if (root.mode !== "window")
+            root.mode = "window";
+        if (selectWindowIndex(root.activeName, root.windowIndex + delta))
+            Sounds.play("slide");
+    }
+
+    // The window under (x, y) on a screen, in that screen's pixels, or null.
+    function windowAt(screenName: string, x: real, y: real): var {
+        const wins = windowsOn(screenName);
+        const win = wins.find(w => x >= w.x && x <= w.x + w.w && y >= w.y && y <= w.y + w.h);
+        return win ?? null;
     }
 
     // one hyprctl call; --batch separates the replies with two blank lines
@@ -101,6 +155,8 @@ Scope {
                 });
                 root.monitorsFromIpc = parts[0] ?? [];
                 root.windowsFromIpc = parts[1] ?? [];
+                if (root.active && root.mode === "window" && !root.hasSelection)
+                    root.selectWindowIndex(root.activeName, 0);
             }
         }
     }
@@ -111,6 +167,8 @@ Scope {
         root.stamp = String(Date.now());
         root.mode = "region";
         root.pinned = false;
+        root.windowIndex = 0;
+        root.dragging = false;
         root.activeName = Hyprland.focusedMonitor?.name || Quickshell.screens[0]?.name || "";
         resetSelection();
         hyprctlInfo.running = true;
@@ -134,6 +192,30 @@ Scope {
         Quickshell.execDetached([root.finishScript, action, root.tempPath(root.activeName), geometry, "", "", ...temps]);
     }
 
+    // Crops the selection into `/tmp/luma-shot-<stamp>.png`, releases the frozen overlay
+    // immediately, and triggers Luma's visual Study Lens once ImageMagick finishes writing.
+    function finishLuma(lumaMode: string, customPrompt: string) {
+        if (!root.hasSelection)
+            return;
+        const scale = root.scaleFor(root.activeName);
+        const geometry = Math.round(root.selW * scale) + "x" + Math.round(root.selH * scale) + "+" + Math.round(root.selX * scale) + "+" + Math.round(root.selY * scale);
+        const src = root.tempPath(root.activeName);
+        const temps = Quickshell.screens.map(s => root.tempPath(s.name));
+        const outPath = "/tmp/luma-shot-" + root.stamp + ".png";
+        root.active = false;
+        Sounds.play("launch");
+
+        lensCrop.outPath = outPath;
+        lensCrop.lumaMode = lumaMode;
+        lensCrop.customPrompt = customPrompt || "";
+        lensCrop.command = [
+            "sh", "-c",
+            'src="$1"; geom="$2"; out="$3"; shift 3; magick "$src" -crop "$geom" +repage "$out"; rc=$?; rm -f "$@"; exit $rc',
+            "sh", src, geometry, outPath, ...temps
+        ];
+        lensCrop.running = true;
+    }
+
     function cancel() {
         if (!root.active)
             return;
@@ -147,6 +229,11 @@ Scope {
         function capture(): void { root.capture() }
     }
 
+    Connections {
+        target: Luma
+        function onScreenshotRequested() { root.capture() }
+    }
+
     Process {
         id: grim
         onExited: exitCode => {
@@ -154,6 +241,20 @@ Scope {
                 root.active = true;
             else
                 Quickshell.execDetached(["notify-send", "-a", "Screenshot", "Capture failed"]);
+        }
+    }
+
+    Process {
+        id: lensCrop
+        property string outPath: ""
+        property string lumaMode: "explain"
+        property string customPrompt: ""
+        onExited: exitCode => {
+            if (exitCode === 0 && outPath !== "") {
+                Luma.askImage(outPath, lumaMode, customPrompt);
+            } else {
+                Quickshell.execDetached(["notify-send", "-a", "Luma", "Screenshot crop failed"]);
+            }
         }
     }
 

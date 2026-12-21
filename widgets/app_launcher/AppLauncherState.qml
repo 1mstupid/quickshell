@@ -8,6 +8,11 @@ Singleton {
 
     property bool launcherVisible: false
     property var recentIds: []
+    // Pre-filled query applied the next time the launcher opens (e.g. "?" from Luma).
+    property string initialQuery: ""
+
+    // Emitted when a caller wants to switch an already-open launcher to a prefix.
+    signal queryRequested(string text)
 
     readonly property string recentsPath:
         Quickshell.env("HOME") + "/.local/state/lumin/app-launcher-recents"
@@ -38,6 +43,16 @@ Singleton {
     function toggle() { launcherVisible = !launcherVisible }
     function show()   { launcherVisible = true }
     function hide()   { launcherVisible = false }
+
+    // Opens the launcher pre-filled with `q` (or updates the box if already open).
+    function openWith(q) {
+        if (launcherVisible) {
+            queryRequested(q)
+        } else {
+            initialQuery = q
+            launcherVisible = true
+        }
+    }
 
     function recordLaunch(id) {
         var list = recentIds.slice()

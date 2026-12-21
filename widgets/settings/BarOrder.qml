@@ -13,8 +13,10 @@ Item {
     readonly property var modules: [
         { name: "workspaces", label: "Spaces" }, { name: "wave", label: "Media" },
         { name: "recording", label: "Rec" }, { name: "pomo", label: "Timer" },
+        { name: "luma", label: "Luma" },
         { name: "tray", label: "Tray" }, { name: "network", label: "Network" },
         { name: "bluetooth", label: "Bluetooth" }, { name: "stats", label: "Stats" },
+        { name: "quota", label: "Quota" },
         { name: "battery", label: "Battery" }, { name: "clock", label: "Clock" }
     ]
     readonly property var sideNames: ["left", "center", "right"]
@@ -28,8 +30,10 @@ Item {
     readonly property var on: ({
         workspaces: UserSettings.workspaces, wave: UserSettings.wave,
         recording: UserSettings.recording, pomo: UserSettings.pomo,
+        luma: UserSettings.lumaModule,
         tray: UserSettings.systemTray, network: UserSettings.network,
         bluetooth: UserSettings.bluetoothModule, stats: UserSettings.statsModule,
+        quota: UserSettings.quotaModule,
         battery: UserSettings.battery, clock: UserSettings.pill || UserSettings.clockModule
     })
     readonly property var order: UserSettings.barOrder === "auto" ? [] : UserSettings.barOrder.split(",")

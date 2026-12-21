@@ -15,18 +15,18 @@
 // the recorder, the pomodoro and media's album art, which sits apart from the wave: they keep to
 // the right end of the notch's center. In a corner the art goes right after the wave, and it has
 // no chip in the order editor: it is on the side of the wave and is not placed on its own.
-const ACTIVITY = ["recording", "pomo", "waveArt"]
+const ACTIVITY = ["recording", "pomo", "luma", "waveArt"]
 // in the center, media is first and these two last, whatever the order says
 const FIXED_CENTER = ["wave"].concat(ACTIVITY)
 // the modules that take no click of their own
-const PASSIVE = ["clock", "network", "bluetooth", "stats", "battery"]
+const PASSIVE = ["clock", "network", "bluetooth", "stats", "quota", "battery"]
 
 function sideOf(name, chosen, style) {
     if (chosen === "left" || chosen === "center" || chosen === "right")
         return chosen
     if (name === "workspaces")
         return "left"
-    if (name === "wave")
+    if (name === "wave" || name === "luma")
         return "center"
     if (name === "clock")
         return style === "pill" ? "center" : "right"
@@ -38,13 +38,13 @@ function sideOf(name, chosen, style) {
 // left to right
 function orderOf(side, style) {
     if (side === "left")
-        return ["clock", "battery", "network", "bluetooth", "stats", "tray", "workspaces", "wave", "waveArt", "recording", "pomo"]
+        return ["clock", "battery", "network", "bluetooth", "stats", "quota", "tray", "workspaces", "wave", "waveArt", "recording", "pomo", "luma"]
     if (side === "center")
-        return ["wave", "workspaces", "tray", "network", "bluetooth", "stats", "battery", "clock", "recording", "pomo", "waveArt"]
+        return ["wave", "workspaces", "tray", "network", "bluetooth", "stats", "quota", "battery", "clock", "recording", "pomo", "luma", "waveArt"]
     // in a corner the modules that take no click stay together beside the clock
     return style === "pill"
-        ? ["workspaces", "wave", "waveArt", "tray", "network", "bluetooth", "stats", "battery", "recording", "pomo", "clock"]
-        : ["workspaces", "wave", "waveArt", "recording", "pomo", "tray", "network", "bluetooth", "stats", "battery", "clock"]
+        ? ["workspaces", "wave", "waveArt", "tray", "network", "bluetooth", "stats", "quota", "battery", "recording", "pomo", "luma", "clock"]
+        : ["workspaces", "wave", "waveArt", "recording", "pomo", "luma", "tray", "network", "bluetooth", "stats", "quota", "battery", "clock"]
 }
 
 // the order of a side: the user's where they set one, then what they did not name as default

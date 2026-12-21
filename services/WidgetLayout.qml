@@ -39,6 +39,7 @@ Singleton {
         clock: "top-left",
         progress: "top-right",
         metrics: "bottom-left",
+        quota: "bottom-left",
         media: "bottom-center",
         lyrics: "bottom-center"
     })
@@ -53,6 +54,7 @@ Singleton {
         clock: "󰅐",
         progress: "󰦖",
         metrics: "󰓅",
+        quota: "󱜙",
         media: "󰝚",
         lyrics: "󰎈"
     })
@@ -90,6 +92,7 @@ Singleton {
         clock: UserSettings.clockWidget,
         progress: false,
         metrics: false,
+        quota: UserSettings.quotaWidget,
         media: UserSettings.mediaWidget,
         lyrics: false
     })
@@ -133,7 +136,7 @@ Singleton {
         // the study widget shares the usage widget's corner, the clock the todo widget's,
         // progress the habits' and metrics the pomodoro's, so until placed each starts one
         // cell in from that neighbour, which is 240 px wide
-        if (["study", "clock", "progress", "metrics"].includes(id) && key === "x" && !(e && e.anchor))
+        if (["study", "clock", "progress", "metrics", "quota"].includes(id) && key === "x" && !(e && e.anchor))
             return Math.ceil(240 / cell) + 1
         return 0
     }

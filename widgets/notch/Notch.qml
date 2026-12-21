@@ -22,8 +22,8 @@ Canvas {
     // a square bottom corner, for a notch flush with that side of the screen
     property bool bottomLeftSquare: false
     property bool bottomRightSquare: false
-    // translucent under the Liquid glass setting, so a compositor blur behind the shape shows through
-    property color fillColor: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 1)
+    // Solid unless Transparency (or Liquid glass) is enabled.
+    property color fillColor: Qt.alpha(Theme.notchBg, Theme.barAlpha)
 
     // islands: an accent glow inside the rounded bottom, and a hairline outline in the text colour
     property bool glow: false
@@ -38,9 +38,11 @@ Canvas {
 
     // false where there is no filled strip behind the notch, as on the lock screen
     property bool inBar: true
+    // true to render as a floating rounded pill even in filled-bar style (eliminating bar seams)
+    property bool floating: false
 
-    readonly property bool asPill: UserSettings.pill
-    readonly property bool asBar: inBar && UserSettings.filledBar
+    readonly property bool asPill: UserSettings.pill || floating
+    readonly property bool asBar: inBar && UserSettings.filledBar && !floating
     // a bar at the bottom: drawn upside down, so the flat side is on the bottom edge
     readonly property bool atBottom: UserSettings.atBottom
     // bound here, so a colorscheme change repaints the glow and the outline
@@ -55,36 +57,42 @@ Canvas {
     onOutlinedChanged: requestPaint()
     onOutlineColorChanged: requestPaint()
     onOutlineWidthChanged: requestPaint()
-    // gated on Theme.glow so every caller obeys both the Glow setting and the skin
+    // gated on Theme.glow so every caller obeys both the Glow setting and the skin;
+    // Soft skin renders a crisp 1px architectural hairline whenever Glow is off.
     readonly property bool glowOn: glow && Theme.glow
-    readonly property bool highlightOn: highlight && Theme.glow
+    readonly property bool softEdge: Theme.softSkin && !outlined && !glowOn
+    readonly property bool highlightOn: (highlight && Theme.glow) || softEdge
+    readonly property color hairlineColor: softEdge ? Theme.surfaceBorder : Qt.alpha(textColor, 0.14)
     onGlowOnChanged: requestPaint()
+    onSoftEdgeChanged: requestPaint()
     onHighlightOnChanged: requestPaint()
-    // a pill has no shoulders, so its body starts at x = 0
-    readonly property real bodyX: leftShoulder && !asPill ? shoulder : 0
-
-    // a soft shadow falls below the body, so the canvas has room for it under the body
+    onHairlineColorChanged: requestPaint()
+    // a soft shadow falls around the body, so the canvas reserves padding on left, right, and bottom
     property bool shadow: false
     // The shadow is a GPU effect on the layer: it follows the morph without a blur on each frame.
     // Not on the filled strip: there it would fall on the strip beside the panel, and show through
     // a see-through body.
-    readonly property bool casts: shadow && !atBottom && !asBar
-    readonly property int shadowRoom: casts ? Math.round(18 * Theme.barScale) : 0
+    readonly property bool casts: shadow && Theme.shadow && !atBottom && !asBar
+    readonly property int shadowRoom: casts ? Theme.shadowRoom : 0
+    // a pill has no shoulders, so its body starts right after the left shadow margin
+    readonly property real bodyX: (leftShoulder && !asPill ? shoulder : 0) + shadowRoom
 
-    width: bodyWidth + bodyX + (rightShoulder && !asPill ? shoulder : 0)
+    width: bodyWidth + bodyX + (rightShoulder && !asPill ? shoulder : 0) + shadowRoom
     height: bodyHeight + shadowRoom
 
     layer.enabled: casts
     layer.effect: MultiEffect {
         shadowEnabled: true
         shadowColor: "#000000"
-        shadowOpacity: 0.45
-        shadowBlur: 0.6
-        shadowVerticalOffset: Math.round(4 * Theme.barScale)
+        shadowOpacity: Theme.shadowOpacity
+        shadowBlur: Theme.shadowBlur
+        blurMax: 32
+        shadowVerticalOffset: Theme.shadowOffset
     }
 
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()
+    onShadowRoomChanged: requestPaint()
     onFillColorChanged: requestPaint()
     onAsPillChanged: requestPaint()
     onAsBarChanged: requestPaint()
@@ -116,6 +124,7 @@ Canvas {
         const ctx = getContext("2d")
         const w = bodyWidth, h = bodyHeight
         ctx.reset()
+        ctx.clearRect(0, 0, width, height)
         if (atBottom) {
             ctx.translate(0, h)
             ctx.scale(1, -1)
@@ -154,7 +163,7 @@ Canvas {
             }
             if (highlightOn) {
                 ctx.lineWidth = 1
-                ctx.strokeStyle = String(Qt.alpha(textColor, 0.14))
+                ctx.strokeStyle = String(hairlineColor)
                 ctx.stroke()
             }
             // the border is the inner half of a stroke twice as wide, clipped to the shape
@@ -349,11 +358,11 @@ Canvas {
             ctx.lineWidth = 1
             if (island) {
                 const fade = ctx.createLinearGradient(0, 0, 0, Math.min(h, 12))
-                fade.addColorStop(0, String(Qt.alpha(textColor, 0)))
-                fade.addColorStop(1, String(Qt.alpha(textColor, 0.14)))
+                fade.addColorStop(0, String(Qt.alpha(hairlineColor, 0)))
+                fade.addColorStop(1, String(hairlineColor))
                 ctx.strokeStyle = fade
             } else {
-                ctx.strokeStyle = String(Qt.alpha(textColor, 0.14))
+                ctx.strokeStyle = String(hairlineColor)
             }
             ctx.stroke()
             ctx.restore()

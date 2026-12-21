@@ -27,7 +27,7 @@ Item {
     readonly property int labelsTop: barsTop + chartH + 4
     readonly property int stripTop: labelsTop + 16
 
-    readonly property color surface: Qt.alpha(Theme.fg, 0.06)
+    readonly property color surface: Theme.softSkin ? Theme.surfaceElevated : Qt.alpha(Theme.fg, 0.06)
 
     // AppUsage.revision, followed only while the page shows. The notch keeps this page alive
     // while closed, and the revision ticks every second, which would rebuild the charts
@@ -49,6 +49,22 @@ Item {
         { key: "week", name: "Week" },
         { key: "month", name: "Month" }
     ]
+
+    // Steps through Day -> Week -> Month; returns false at either end so FocusNotch advances tabs.
+    function stepPeriod(delta) {
+        const i = periodTabs.findIndex(t => t.key === period)
+        const next = i + delta
+        if (next < 0 || next >= periodTabs.length)
+            return false
+        period = periodTabs[next].key
+        return true
+    }
+
+    // Jumps directly to a period by 0-based index (used by 1/2/3 hotkeys).
+    function setPeriodIndex(idx) {
+        if (idx >= 0 && idx < periodTabs.length)
+            period = periodTabs[idx].key
+    }
 
     // the day keys in the span, oldest first. The week runs Monday to Sunday, like the Home page, and
     // the month runs from its first day to its last, so future days are empty.
@@ -234,8 +250,10 @@ Item {
         y: 0
         width: periodRow.width + 4
         height: 24
-        radius: Theme.r(7)
-        color: Qt.alpha(Theme.fg, 0.08)
+        radius: Theme.softSkin ? Theme.full(height) : Theme.r(7)
+        color: Theme.softSkin ? Theme.surfaceRecessed : Qt.alpha(Theme.fg, 0.08)
+        border.width: Theme.softSkin ? Theme.bw(1) : 0
+        border.color: Theme.surfaceBorder
 
         Row {
             id: periodRow
@@ -253,9 +271,12 @@ Item {
 
                     width: periodName.implicitWidth + 20
                     height: 20
-                    radius: Theme.r(5)
-                    color: on ? Qt.alpha(Theme.fg, 0.14)
-                         : periodMouse.containsMouse ? Qt.alpha(Theme.fg, 0.06) : "transparent"
+                    radius: Theme.softSkin ? Theme.full(height) : Theme.r(5)
+                    color: Theme.softSkin
+                         ? (on ? Theme.surfaceElevated : periodMouse.containsMouse ? Qt.alpha(Theme.fg, 0.06) : "transparent")
+                         : (on ? Qt.alpha(Theme.fg, 0.14) : periodMouse.containsMouse ? Qt.alpha(Theme.fg, 0.06) : "transparent")
+                    border.width: Theme.softSkin && on ? Theme.bw(1) : 0
+                    border.color: Theme.surfaceBorderStrong
                     Behavior on color { ColorAnimation { duration: 120 } }
                     Accessible.role: Accessible.Button
                     Accessible.name: modelData.name
@@ -345,6 +366,8 @@ Item {
                 anchors.fill: parent
                 radius: Theme.r(10)
                 color: usage.surface
+                border.width: Theme.softSkin ? Theme.bw(1) : 0
+                border.color: Theme.surfaceBorder
             }
 
             Item {
@@ -488,6 +511,8 @@ Item {
                 anchors.fill: parent
                 radius: Theme.r(10)
                 color: usage.surface
+                border.width: Theme.softSkin ? Theme.bw(1) : 0
+                border.color: Theme.surfaceBorder
             }
 
             Column {

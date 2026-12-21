@@ -17,6 +17,48 @@ Item {
     readonly property bool btScanning: scan.running
     // unpaired devices are only listed once this panel has looked for them
     property bool scanned: false
+    property int selectedIndex: 0
+
+    onRowsChanged: {
+        if (selectedIndex >= rows.length)
+            selectedIndex = Math.max(0, rows.length - 1)
+    }
+
+    // Keyboard navigation for Bluetooth list (j/k or arrows, Enter/Space connect/pair, s scan, p power).
+    function handleKey(event): bool {
+        const k = event.key
+        if (k === Qt.Key_Down || k === Qt.Key_J) {
+            if (rows.length > 0) {
+                selectedIndex = Math.min(rows.length - 1, selectedIndex + 1)
+                btList.positionViewAtIndex(selectedIndex, ListView.Contain)
+            }
+            return true
+        }
+        if (k === Qt.Key_Up || k === Qt.Key_K) {
+            if (rows.length > 0) {
+                selectedIndex = Math.max(0, selectedIndex - 1)
+                btList.positionViewAtIndex(selectedIndex, ListView.Contain)
+            }
+            return true
+        }
+        if ((k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) && rows.length > 0) {
+            const d = rows[selectedIndex]
+            if (d) {
+                if (!d.paired) btPairNew(d)
+                else btToggleDevice(d)
+            }
+            return true
+        }
+        if (k === Qt.Key_S && btPresent && btOn) {
+            btScan()
+            return true
+        }
+        if (k === Qt.Key_P && btPresent) {
+            Net.run(["bluetoothctl", "power", btOn ? "off" : "on"], btOn ? "bluetooth off" : "bluetooth on")
+            return true
+        }
+        return false
+    }
 
     // one list: paired devices, then the new ones found by a scan. A device
     // with no name of its own is called by its address, and is left out.
@@ -142,6 +184,7 @@ Item {
     }
 
     ListView {
+        id: btList
         anchors.top: header.bottom
         anchors.topMargin: 6
         anchors.left: parent.left
@@ -158,14 +201,18 @@ Item {
         delegate: Rectangle {
             id: btRow
             required property var modelData
+            required property int index
             readonly property bool connected: modelData?.connected ?? false
             readonly property bool isNew: !(modelData?.paired ?? false)
+            readonly property bool selected: panel.selectedIndex === index
             width: ListView.view.width
             height: 30
             radius: Theme.r(8)
             color: btRow.connected ? Qt.alpha(Theme.accent, 0.25)
-                 : btMa.containsMouse ? Qt.alpha(Theme.fg, 0.1)
+                 : btMa.containsMouse || btRow.selected ? Qt.alpha(Theme.fg, 0.1)
                  : "transparent"
+            border.width: btRow.selected ? Theme.bw(1) : 0
+            border.color: Theme.accent
             Behavior on color { ColorAnimation { duration: 120 } }
 
             Text {

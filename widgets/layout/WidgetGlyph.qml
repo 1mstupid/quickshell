@@ -13,6 +13,7 @@ Item {
     // the text under the circle; without one the button is only the circle
     property string caption: ""
     property bool checked: false
+    property bool focused: false
     signal toggled()
 
     readonly property bool captioned: caption !== ""
@@ -31,7 +32,9 @@ Item {
         height: btn.size
         radius: Theme.full(width)
         color: btn.checked ? (mouse.containsMouse ? Qt.lighter(Theme.accent, 1.1) : Theme.accent)
-             : Qt.alpha(Theme.fg, mouse.containsMouse ? 0.2 : 0.1)
+             : Qt.alpha(Theme.fg, mouse.containsMouse || btn.focused ? 0.2 : 0.1)
+        border.width: btn.focused ? Theme.bw(2) : 0
+        border.color: btn.checked ? Theme.fg : Theme.accent
         Behavior on color { ColorAnimation { duration: 120 } }
 
         Text {

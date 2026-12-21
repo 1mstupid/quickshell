@@ -20,13 +20,227 @@ Item {
     // the notch that owns the state and the actions this page shows
     required property var notch
 
-    // what the media card shows: the player, its playing sources, or the
+    // what the media card shows: the player, the MPC queue, or the
     // outputs; back to the player whenever the Home page is left
     property string mediaView: "player"
+    property int listIdx: 0
+    property bool _queueSynced: false
     onVisibleChanged: if (!visible) mediaView = "player"
+    onMediaViewChanged: {
+        listIdx = 0
+        _queueSynced = false
+        if (mediaView === "queue")
+            syncQueueSelection(true)
+    }
+
+    // Keeps MpcQueue polling ONLY while the queue subview is on screen.
+    Binding {
+        target: MpcQueue
+        property: "watching"
+        value: page.visible && page.mediaView === "queue"
+    }
+
+    // Jumps selection to the currently playing track once queue data arrives,
+    // and clamps selection safely when tracks are deleted.
+    function syncQueueSelection(center) {
+        const list = MpcQueue.tracks
+        if (list.length === 0) {
+            listIdx = 0
+            return
+        }
+        if (!_queueSynced) {
+            const cur = MpcQueue.currentIndex
+            listIdx = cur >= 0 ? cur : 0
+            _queueSynced = true
+            Qt.callLater(() => queueList.positionViewAtIndex(listIdx, center ? ListView.Center : ListView.Contain))
+            return
+        }
+        if (listIdx >= list.length)
+            listIdx = list.length - 1
+    }
+
+    function revealQueueIdx(mode) {
+        if (MpcQueue.tracks.length === 0)
+            return
+        Qt.callLater(() => queueList.positionViewAtIndex(listIdx, mode ?? ListView.Contain))
+    }
+
+    Connections {
+        target: MpcQueue
+        function onTracksChanged() {
+            if (page.mediaView === "queue")
+                page.syncQueueSelection(true)
+        }
+    }
 
     // the outputs, bound only while their list is on screen
     readonly property var sinks: Pipewire.nodes.values.filter(n => n.isSink && !n.isStream)
+
+    // Leaves the sources/output subview; returns false when already on the main player view.
+    function leaveSubView(): bool {
+        if (mediaView === "player")
+            return false
+        mediaView = "player"
+        return true
+    }
+
+    // Keyboard controls for Home page:
+    //   player: Space play/pause, n/Right next, p/Left prev, Shift+. (>)/Shift+, (<) seek ±10s, q/s queue, o output, a add task, f focus next, c clear notifs
+    //   queue:  j/k move, J/K reorder, g/G top/bottom, . current, Enter play, Space toggle, d/x remove, r/z/y modes, Backspace/Esc back
+    //   output: j/k select, Enter/Space apply, h/l volume, Backspace/Esc back
+    function handleKey(event): bool {
+        const k = event.key
+        const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+        if (mediaView === "queue") {
+            const list = MpcQueue.tracks
+            if (k === Qt.Key_Down || k === Qt.Key_J) {
+                if (list.length === 0) return true
+                if (shift) {
+                    const cur = list[listIdx]
+                    if (cur && listIdx < list.length - 1 && MpcQueue.movePos(cur.pos, cur.pos + 1)) {
+                        listIdx = listIdx + 1
+                        Sounds.play("slide")
+                        revealQueueIdx(ListView.Contain)
+                    }
+                } else {
+                    listIdx = Math.min(list.length - 1, listIdx + 1)
+                    revealQueueIdx(ListView.Contain)
+                }
+                return true
+            }
+            if (k === Qt.Key_Up || k === Qt.Key_K) {
+                if (list.length === 0) return true
+                if (shift) {
+                    const cur = list[listIdx]
+                    if (cur && listIdx > 0 && MpcQueue.movePos(cur.pos, cur.pos - 1)) {
+                        listIdx = listIdx - 1
+                        Sounds.play("slide")
+                        revealQueueIdx(ListView.Contain)
+                    }
+                } else {
+                    listIdx = Math.max(0, listIdx - 1)
+                    revealQueueIdx(ListView.Contain)
+                }
+                return true
+            }
+            if (k === Qt.Key_Home || (k === Qt.Key_G && !shift)) {
+                if (list.length > 0) {
+                    listIdx = 0
+                    revealQueueIdx(ListView.Beginning)
+                }
+                return true
+            }
+            if (k === Qt.Key_End || (k === Qt.Key_G && shift)) {
+                if (list.length > 0) {
+                    listIdx = list.length - 1
+                    revealQueueIdx(ListView.End)
+                }
+                return true
+            }
+            if (k === Qt.Key_Period || k === Qt.Key_C) {
+                const cur = MpcQueue.currentIndex
+                if (cur >= 0) {
+                    listIdx = cur
+                    revealQueueIdx(ListView.Center)
+                }
+                return true
+            }
+            if ((k === Qt.Key_Return || k === Qt.Key_Enter) && list.length > 0) {
+                const track = list[Math.max(0, Math.min(list.length - 1, listIdx))]
+                if (track) {
+                    Sounds.play("toggle")
+                    MpcQueue.playPos(track.pos)
+                }
+                return true
+            }
+            if (k === Qt.Key_Space) {
+                MpcQueue.togglePlay()
+                return true
+            }
+            if ((k === Qt.Key_D || k === Qt.Key_X || k === Qt.Key_Delete) && list.length > 0) {
+                const track = list[Math.max(0, Math.min(list.length - 1, listIdx))]
+                if (track) {
+                    Sounds.play("slide")
+                    MpcQueue.removePos(track.pos)
+                }
+                return true
+            }
+            if (k === Qt.Key_R) { Sounds.play("toggle"); MpcQueue.toggleRepeat(); return true }
+            if (k === Qt.Key_Z) { Sounds.play("toggle"); MpcQueue.toggleRandom(); return true }
+            if (k === Qt.Key_Y) { Sounds.play("toggle"); MpcQueue.toggleSingle(); return true }
+            if (k === Qt.Key_Backspace) { mediaView = "player"; return true }
+            return false
+        }
+        if (mediaView === "output") {
+            const list = sinks
+            if (k === Qt.Key_Down || k === Qt.Key_J) {
+                if (list.length > 0) listIdx = Math.min(list.length - 1, listIdx + 1)
+                return true
+            }
+            if (k === Qt.Key_Up || k === Qt.Key_K) {
+                if (list.length > 0) listIdx = Math.max(0, listIdx - 1)
+                return true
+            }
+            if ((k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) && list.length > 0) {
+                Pipewire.preferredDefaultAudioSink = list[Math.max(0, Math.min(list.length - 1, listIdx))]
+                return true
+            }
+            if ((k === Qt.Key_Left || k === Qt.Key_H) && Volume.audio) {
+                Sounds.play("slide")
+                Volume.audio.volume = Math.max(0, Volume.audio.volume - 0.05)
+                return true
+            }
+            if ((k === Qt.Key_Right || k === Qt.Key_L) && Volume.audio) {
+                Sounds.play("slide")
+                Volume.audio.volume = Math.min(1, Volume.audio.volume + 0.05)
+                return true
+            }
+            if (k === Qt.Key_Backspace) { mediaView = "player"; return true }
+            return false
+        }
+
+        // Main player view
+        if (k === Qt.Key_Space && (media.player?.canTogglePlaying ?? false)) {
+            media.player.togglePlaying()
+            return true
+        }
+        // Shift+. (>) advances 10s, Shift+, (<) backtracks 10s (handles both symbol keys and shifted period/comma).
+        if (k === Qt.Key_Greater || (shift && k === Qt.Key_Period)) {
+            if (media.seekBy(10))
+                Sounds.play("slide")
+            return true
+        }
+        if (k === Qt.Key_Less || (shift && k === Qt.Key_Comma)) {
+            if (media.seekBy(-10))
+                Sounds.play("slide")
+            return true
+        }
+        if ((k === Qt.Key_N || k === Qt.Key_Right) && (media.player?.canGoNext ?? false)) {
+            media.player.next()
+            return true
+        }
+        if ((k === Qt.Key_P || k === Qt.Key_Left) && (media.player?.canGoPrevious ?? false)) {
+            media.player.previous()
+            return true
+        }
+        if (k === Qt.Key_Q || k === Qt.Key_S) { mediaView = "queue"; return true }
+        if (k === Qt.Key_O) { mediaView = "output"; return true }
+        if (k === Qt.Key_A) {
+            FocusNotchState.setPage("day")
+            Qt.callLater(() => notch.focusDayInput())
+            return true
+        }
+        if (k === Qt.Key_F && !notch.focusOn && notch.nextRow !== null) {
+            Sounds.play("toggle")
+            notch.focusRow(notch.nextRow)
+            return true
+        }
+        if (k === Qt.Key_C && Notifications.count > 0) {
+            Notifications.clearAll()
+            return true
+        }
+        return false
+    }
 
     // now playing, laid out like the reference: art and title on top, the
     // progress under them, the transport centred at the bottom
@@ -36,8 +250,8 @@ Item {
         width: page.width - 36 - 200
         height: parent.height - 12
 
-        // the same MPRIS state the bar's media wave reads
-        MediaState { id: media }
+        // the same MPRIS state the bar's media wave reads; poll position only while Home is shown
+        MediaState { id: media; active: page.visible }
 
         Row {
             id: mediaTop
@@ -246,12 +460,12 @@ Item {
                 }
             }
 
-            // playing sources on the left, output on the right
+            // MPC queue on the left, output on the right
             Transport {
                 glyph: "≡"
-                Accessible.name: "Playing sources"
+                Accessible.name: "MPC queue"
                 glyphSize: 18
-                onTapped: page.mediaView = "sources"
+                onTapped: page.mediaView = "queue"
             }
             Transport {
                 glyph: "󰑟"
@@ -281,124 +495,254 @@ Item {
         }
     }
 
-    // ── Playing sources: the MPRIS players; picking one pins it to the card ──
+    // ── MPC Queue Visualizer: shows the MPD playlist with keyboard navigation,
+    //    live playing bars, track reorder (J/K), delete (d), and mode toggles (r/z/y) ──
     Item {
-        id: sourcesView
-        visible: page.mediaView === "sources"
+        id: queueView
+        visible: page.mediaView === "queue"
         x: mediaCard.x
         y: mediaCard.y
         width: mediaCard.width
         height: mediaCard.height
 
-        Text {
-            id: sourcesBack
+        Item {
+            id: queueHeader
             x: 14
-            y: 12
-            text: "‹  Playing sources"
-            color: backSources.containsMouse ? Theme.accent : Theme.fg
-            font.family: Theme.fontFamilySans
-            font.pixelSize: Theme.fs(13)
-            font.weight: Font.DemiBold
+            y: 10
+            width: parent.width - 28
+            height: Math.max(queueBack.implicitHeight, modeRow.implicitHeight)
 
-            Accessible.role: Accessible.Button
-            Accessible.name: "Back to the player"
+            Row {
+                id: queueBack
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 8
 
-            MouseArea {
-                id: backSources
-                anchors.fill: parent
-                anchors.margins: -6
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: page.mediaView = "player"
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "‹  Queue"
+                    color: backQueue.containsMouse ? Theme.accent : Theme.fg
+                    font.family: Theme.fontFamilySans
+                    font.pixelSize: Theme.fs(13)
+                    font.weight: Font.DemiBold
+
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Back to the player"
+
+                    MouseArea {
+                        id: backQueue
+                        anchors.fill: parent
+                        anchors.margins: -6
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: page.mediaView = "player"
+                    }
+                }
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: MpcQueue.tracks.length > 0
+                    text: MpcQueue.currentPos > 0
+                        ? (MpcQueue.currentPos + "/" + MpcQueue.tracks.length)
+                        : String(MpcQueue.tracks.length)
+                    color: Qt.alpha(Theme.fg, 0.45)
+                    font.family: Theme.fontFamilyNum
+                    font.pixelSize: Theme.fs(11)
+                }
+            }
+
+            // Playback mode toggles: Repeat (r), Random (z), Single (y)
+            Row {
+                id: modeRow
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 4
+
+                component ModePill: Rectangle {
+                    id: mp
+                    property string glyph: ""
+                    property bool on: false
+                    signal tapped()
+
+                    implicitWidth: Math.max(22, mpIcon.implicitWidth + 8)
+                    implicitHeight: Math.max(20, mpIcon.implicitHeight + 4)
+                    radius: Theme.r(6)
+                    color: on ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                        : (mpMa.containsMouse ? Qt.alpha(Theme.fg, 0.08) : "transparent")
+
+                    Text {
+                        id: mpIcon
+                        anchors.centerIn: parent
+                        text: mp.glyph
+                        color: mp.on ? Theme.accent : Qt.alpha(Theme.fg, 0.4)
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.iconSm
+                    }
+
+                    MouseArea {
+                        id: mpMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: mp.tapped()
+                    }
+                }
+
+                ModePill { glyph: "󰑖"; on: MpcQueue.repeat; onTapped: { Sounds.play("toggle"); MpcQueue.toggleRepeat() } }
+                ModePill { glyph: "󰒟"; on: MpcQueue.random; onTapped: { Sounds.play("toggle"); MpcQueue.toggleRandom() } }
+                ModePill { glyph: "󰑘"; on: MpcQueue.single; onTapped: { Sounds.play("toggle"); MpcQueue.toggleSingle() } }
             }
         }
 
         ListView {
-            id: sourceList
+            id: queueList
             x: 14
-            y: sourcesBack.y + sourcesBack.height + 10
+            y: queueHeader.y + queueHeader.height + 8
             width: parent.width - 28
-            height: parent.height - y - 8
+            height: parent.height - y - queueHint.height - 10
             clip: true
-            spacing: 4
+            spacing: 2
             boundsBehavior: Flickable.StopAtBounds
-            model: Mpris.players.values
+            model: MpcQueue.tracks
 
-            // nothing to choose from until a player is running
             Text {
                 anchors.centerIn: parent
                 visible: parent.count === 0
-                text: "No player running"
+                text: MpcQueue.error !== "" ? MpcQueue.error
+                    : MpcQueue.loaded ? "Queue is empty" : "Loading queue…"
                 color: Qt.alpha(Theme.fg, 0.5)
                 font.family: Theme.fontFamilySans
                 font.pixelSize: Theme.fs(12)
             }
 
             delegate: Rectangle {
-                id: sourceRow
+                id: trackRow
                 required property var modelData
-                readonly property bool current: media.player === modelData
-                readonly property bool playing: modelData.playbackState === MprisPlaybackState.Playing
+                required property int index
+                readonly property bool current: MpcQueue.currentPos === modelData.pos
+                readonly property bool selected: page.mediaView === "queue" && page.listIdx === index
 
                 width: ListView.view.width
-                height: 44
+                height: Math.max(38, trackTextCol.implicitHeight + 10)
                 radius: Theme.r(8)
-                color: current ? Qt.alpha(Theme.fg, 0.1)
-                     : sourceMouse.containsMouse ? Qt.alpha(Theme.fg, 0.05) : "transparent"
+                color: current ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                     : trackMouse.containsMouse || selected ? Qt.alpha(Theme.fg, 0.06) : "transparent"
+                border.width: selected ? Theme.bw(1) : 0
+                border.color: Theme.accent
                 Accessible.role: Accessible.Button
-                Accessible.name: modelData.identity
-                // nor does a row scrolled out of the list
-                Accessible.ignored: y + height / 2 < sourceList.contentY
-                    || y + height / 2 > sourceList.contentY + sourceList.height
+                Accessible.name: modelData.title
+                Accessible.ignored: y + height / 2 < queueList.contentY
+                    || y + height / 2 > queueList.contentY + queueList.height
 
-                Column {
+                // Left indicator: live EqBars on currently playing track, pause glyph if paused, else position #
+                Item {
+                    id: posSlot
                     anchors.left: parent.left
-                    anchors.right: sourceState.left
-                    anchors.leftMargin: 12
-                    anchors.rightMargin: 8
+                    anchors.leftMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: 2
+                    width: 22
+                    height: 18
 
-                    Text {
-                        width: parent.width
-                        text: sourceRow.modelData.trackTitle || sourceRow.modelData.identity
-                        elide: Text.ElideRight
-                        color: Theme.fg
-                        font.family: Theme.fontFamilySans
-                        font.pixelSize: Theme.fs(13)
-                        font.weight: sourceRow.current ? Font.DemiBold : Font.Normal
+                    EqBars {
+                        anchors.centerIn: parent
+                        visible: trackRow.current && MpcQueue.playing
+                        playing: true
+                        scale: 0.72
                     }
                     Text {
-                        width: parent.width
-                        text: sourceRow.modelData.identity
-                        elide: Text.ElideRight
-                        color: Qt.alpha(Theme.fg, 0.5)
-                        font.family: Theme.fontFamilySans
-                        font.pixelSize: Theme.fs(11)
+                        anchors.centerIn: parent
+                        visible: trackRow.current && !MpcQueue.playing
+                        text: MpcQueue.state === "paused" ? "󰏤" : "󰐊"
+                        color: Theme.accent
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.iconSm
+                    }
+                    Text {
+                        anchors.centerIn: parent
+                        visible: !trackRow.current
+                        text: String(trackRow.modelData.pos)
+                        color: Qt.alpha(Theme.fg, 0.38)
+                        font.family: Theme.fontFamilyNum
+                        font.pixelSize: Theme.fs(10)
                     }
                 }
-                Text {
-                    id: sourceState
-                    anchors.right: parent.right
-                    anchors.rightMargin: 12
+
+                Column {
+                    id: trackTextCol
+                    anchors.left: posSlot.right
+                    anchors.right: trackDur.left
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
-                    text: sourceRow.playing ? "󰕾" : "󰏤"
-                    color: sourceRow.playing ? Theme.accent : Qt.alpha(Theme.fg, 0.4)
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.iconMd
+                    spacing: 1
+
+                    Text {
+                        width: parent.width
+                        text: trackRow.modelData.title
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: trackRow.current ? Theme.accent : Theme.fg
+                        font.family: Theme.fontFamilySans
+                        font.pixelSize: Theme.fs(12)
+                        font.weight: trackRow.current ? Font.DemiBold : Font.Normal
+                    }
+                    Text {
+                        width: parent.width
+                        visible: trackRow.modelData.artist !== ""
+                        text: trackRow.modelData.artist
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: Qt.alpha(Theme.fg, 0.48)
+                        font.family: Theme.fontFamilySans
+                        font.pixelSize: Theme.fs(10)
+                    }
+                }
+
+                Text {
+                    id: trackDur
+                    anchors.right: parent.right
+                    anchors.rightMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: trackRow.modelData.duration
+                    color: Qt.alpha(Theme.fg, trackRow.current ? 0.75 : 0.4)
+                    font.family: Theme.fontFamilyNum
+                    font.pixelSize: Theme.fs(10)
                 }
 
                 MouseArea {
-                    id: sourceMouse
+                    id: trackMouse
                     anchors.fill: parent
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        media.manual = sourceRow.modelData
-                        page.mediaView = "player"
+                    onClicked: mouse => {
+                        page.listIdx = trackRow.index
+                        if (mouse.button === Qt.RightButton) {
+                            Sounds.play("slide")
+                            MpcQueue.removePos(trackRow.modelData.pos)
+                        } else {
+                            Sounds.play("toggle")
+                            MpcQueue.playPos(trackRow.modelData.pos)
+                        }
                     }
                 }
             }
+        }
+
+        Text {
+            id: queueHint
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: 14
+            anchors.rightMargin: 14
+            anchors.bottomMargin: 4
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            text: "↵ play · J/K move · d del · . now · r/z/y"
+            color: Qt.alpha(Theme.fg, 0.34)
+            font.family: Theme.fontFamilyAlt
+            font.pixelSize: Theme.fs(10)
         }
     }
 
@@ -452,12 +796,16 @@ Item {
                 Rectangle {
                     id: sinkRow
                     required property var modelData
+                    required property int index
                     readonly property bool current: Pipewire.defaultAudioSink === modelData
+                    readonly property bool selected: page.mediaView === "output" && page.listIdx === index
 
                     width: sinkList.width
                     height: 32
                     radius: Theme.r(8)
-                    color: sinkMouse.containsMouse ? Qt.alpha(Theme.fg, 0.05) : "transparent"
+                    color: sinkMouse.containsMouse || selected ? Qt.alpha(Theme.fg, 0.06) : "transparent"
+                    border.width: selected ? Theme.bw(1) : 0
+                    border.color: Theme.accent
                     Accessible.role: Accessible.Button
                     Accessible.name: modelData.description || modelData.name
 

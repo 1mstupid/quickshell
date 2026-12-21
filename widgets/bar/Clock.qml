@@ -6,7 +6,7 @@ Item {
     id: root
 
     implicitWidth: row.implicitWidth + 16
-    implicitHeight: 15
+    implicitHeight: Math.round(15 * Theme.barScale / 0.95)
 
     // a right click flips the clock to the date and back; a left click is the bar's, which
     // opens the control panel. With "time and date" on there is nothing to flip.
@@ -34,7 +34,7 @@ Item {
         id: digits
         text: "0"
         font.family: Theme.fontFamilyRounded
-        font.pixelSize: Theme.fs(15)
+        font.pixelSize: Theme.fs(Math.round(15 * Theme.barScale / 0.95))
         font.bold: true
     }
     readonly property real lift: timeText.height / 2
@@ -56,7 +56,7 @@ Item {
                 : Qt.formatDateTime(clock.date, root.flipped ? UserSettings.dateFormat : UserSettings.clockFormat)
             // SF Rounded, as the lock screen's clock, so the handoff between them is the same glyphs
             font.family: Theme.fontFamilyRounded
-            font.pixelSize: Theme.fs(15)
+            font.pixelSize: Theme.fs(Math.round(15 * Theme.barScale / 0.95))
             font.bold: true
             color: Theme.fg
         }

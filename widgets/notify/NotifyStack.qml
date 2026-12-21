@@ -2,6 +2,7 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Services.Notifications
 import QtQuick
+import QtQuick.Effects
 import "../../services"
 
 // The notification cards: the newest toasts as pill cards under the notch, three at most, and a
@@ -18,8 +19,8 @@ PanelWindow {
         .reverse()
     readonly property var shown: toasts.slice(0, maxCards)
     readonly property int hidden: toasts.length - shown.length
-    // translucent under the Liquid glass setting, so a compositor blur shows through the cards
-    readonly property color cardFill: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 0.94)
+    // Matches the bar and floating panels across all skins and Transparency / Liquid glass.
+    readonly property color cardFill: Qt.alpha(Theme.notchBg, Theme.barAlpha)
 
     screen: PillState.originScreen
     // the focus notch's strip and panel cover these cards, so they step aside while it holds the pill
@@ -30,8 +31,10 @@ PanelWindow {
         left: true
         right: true
     }
+    // Extra height for the furthest toast's GPU shadow so the Wayland surface never clips it.
+    readonly property int shadowPad: Theme.shadow ? Theme.shadowRoom : 0
     // the strip reaches from the screen edge past the pill to the far side of the cards
-    implicitHeight: PillState.pillTop + PillState.pillHeight + 8 + stack.height
+    implicitHeight: PillState.pillTop + PillState.pillHeight + 8 + stack.height + shadowPad
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     // Top, not Overlay: the focus notch draws over the cards instead of the cards over it
@@ -43,7 +46,7 @@ PanelWindow {
     Column {
         id: stack
         // the cards keep the pill's side: under it, or over it with the bar at the bottom
-        y: UserSettings.atBottom ? 0 : PillState.pillTop + PillState.pillHeight + 8
+        y: UserSettings.atBottom ? root.shadowPad : PillState.pillTop + PillState.pillHeight + 8
         anchors.horizontalCenter: parent.horizontalCenter
         spacing: 8
 
@@ -71,7 +74,42 @@ PanelWindow {
                 width: 320
                 height: 52
 
+                // Pure backdrop Rectangle + sibling MultiEffect so card content stays clipped
+                // without clipping the drop shadow or re-blurring on hover.
                 Rectangle {
+                    id: cardBg
+                    visible: !cardShadow.active
+                    x: card.x
+                    y: card.y
+                    width: card.width
+                    height: card.height
+                    radius: Theme.full(height)
+                    color: root.cardFill
+                    border.width: Theme.outlined ? Theme.outlineWidth : (Theme.softSkin || Theme.glass ? Theme.bw(1) : 0)
+                    border.color: Theme.outlined ? Theme.outlineColor
+                        : Theme.glass ? Qt.alpha("#ffffff", Theme.light ? 0.55 : 0.22)
+                        : Theme.surfaceBorder
+                }
+
+                MultiEffect {
+                    id: cardShadow
+                    readonly property bool active: Theme.shadow
+                    visible: active
+                    source: active ? cardBg : null
+                    x: card.x
+                    y: card.y
+                    width: card.width
+                    height: card.height
+                    autoPaddingEnabled: true
+                    shadowEnabled: true
+                    shadowColor: "#000000"
+                    shadowOpacity: Theme.shadowOpacity
+                    shadowBlur: Theme.shadowBlur
+                    blurMax: 32
+                    shadowVerticalOffset: UserSettings.atBottom ? -Theme.shadowOffset : Theme.shadowOffset
+                }
+
+                Item {
                     id: card
                     readonly property var modelData: slot.modelData
                     readonly property bool critical: modelData.urgency === NotificationUrgency.Critical
@@ -87,10 +125,6 @@ PanelWindow {
                     y: UserSettings.atBottom ? slot.height - height - lift : lift
                     width: 14
                     height: 14
-                    radius: Theme.full(height)
-                    color: root.cardFill
-                    border.width: Theme.outlined ? Theme.outlineWidth : 0
-                    border.color: Theme.outlineColor
                     clip: true
 
                     Component.onCompleted: opening.start()
@@ -233,17 +267,38 @@ PanelWindow {
     }
 
     // an inline component has no access to the file's ids, so what it shows comes in as properties
-    component CountBadge: Rectangle {
+    component CountBadge: Item {
         property int count: 0
         property color fill
 
         anchors.horizontalCenter: parent.horizontalCenter
         width: Math.max(26, countLabel.implicitWidth + 14)
         height: 26
-        radius: Theme.full(height)
-        color: fill
-        border.width: Theme.outlined ? Theme.outlineWidth : 0
-        border.color: Theme.outlineColor
+
+        Rectangle {
+            id: badgeBg
+            anchors.fill: parent
+            visible: !badgeShadow.active
+            radius: Theme.full(height)
+            color: fill
+            border.width: Theme.outlined ? Theme.outlineWidth : 0
+            border.color: Theme.outlineColor
+        }
+
+        MultiEffect {
+            id: badgeShadow
+            readonly property bool active: Theme.shadow
+            visible: active
+            source: active ? badgeBg : null
+            anchors.fill: parent
+            autoPaddingEnabled: true
+            shadowEnabled: true
+            shadowColor: "#000000"
+            shadowOpacity: Theme.shadowOpacity
+            shadowBlur: Theme.shadowBlur
+            blurMax: 32
+            shadowVerticalOffset: UserSettings.atBottom ? -Theme.shadowOffset : Theme.shadowOffset
+        }
 
         Text {
             id: countLabel

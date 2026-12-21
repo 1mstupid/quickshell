@@ -24,8 +24,8 @@ Rectangle {
 
     height: col.implicitHeight + 2 * pad
     radius: Theme.cardRadius
-    // translucent under the Liquid glass setting, so a compositor blur shows through the card
-    color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 0.92)
+    // Matches the bar and floating panels across all skins and Transparency / Liquid glass.
+    color: Qt.alpha(Theme.notchBg, Theme.barAlpha)
 
     // a soft ring just inside the edge, under the content; Glow in the settings turns it off
     GlowRing {

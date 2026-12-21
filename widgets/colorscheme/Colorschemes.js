@@ -10,6 +10,21 @@
 // No QML types, so the list can be checked with plain node.
 const SCHEMES = [
     {
+        // Neutral iOS/Needt-inspired system scheme whose wallpaper pool spans every wallpaper
+        // in the active dark/light mode rather than a single scheme folder.
+        id: "system", name: "System", allWallpapers: true,
+        dark: {
+            palette: ["#18181b", "#232327", "#f4f4f6", "#323238", "#0a84ff", "#30d158", "#ff453a", "#6e6e76"],
+            ansi: ["#18181b", "#ff453a", "#30d158", "#ffd60a", "#0a84ff", "#bf5af2", "#64d2ff", "#e5e5ea",
+                   "#636366", "#ff6961", "#32d74b", "#ffe14d", "#409cff", "#da8fff", "#70d7ff", "#ffffff"]
+        },
+        light: {
+            palette: ["#f5f5f7", "#ffffff", "#1c1c1e", "#d8d8de", "#007aff", "#34c759", "#ff3b30", "#8e8e93"],
+            ansi: ["#1c1c1e", "#d70015", "#248a3d", "#b25000", "#0040dd", "#8944ab", "#0071a4", "#636366",
+                   "#8e8e93", "#ff3b30", "#34c759", "#ff9500", "#007aff", "#af52de", "#32ade6", "#1c1c1e"]
+        }
+    },
+    {
         id: "gruvbox", name: "Gruvbox",
         dark: {
             palette: ["#282828", "#3c3836", "#ebdbb2", "#504945", "#fabd2f", "#8ec07c", "#fb4934", "#928374"],

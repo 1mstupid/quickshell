@@ -18,6 +18,43 @@ Item {
     property var savedWifi: []
     property bool scanning: false
     property string pwFor: ""
+    property int selectedIndex: 0
+    signal focusBack()
+
+    onNetsChanged: {
+        if (selectedIndex >= nets.length)
+            selectedIndex = Math.max(0, nets.length - 1)
+    }
+
+    // Keyboard navigation while Wi-Fi list is open (yields while typing a password).
+    function handleKey(event): bool {
+        if (pwFor !== "")
+            return false
+        const k = event.key
+        if (k === Qt.Key_Down || k === Qt.Key_J) {
+            if (nets.length > 0) {
+                selectedIndex = Math.min(nets.length - 1, selectedIndex + 1)
+                list.positionViewAtIndex(selectedIndex, ListView.Contain)
+            }
+            return true
+        }
+        if (k === Qt.Key_Up || k === Qt.Key_K) {
+            if (nets.length > 0) {
+                selectedIndex = Math.max(0, selectedIndex - 1)
+                list.positionViewAtIndex(selectedIndex, ListView.Contain)
+            }
+            return true
+        }
+        if ((k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) && nets.length > 0) {
+            connectTo(nets[selectedIndex])
+            return true
+        }
+        if (k === Qt.Key_R) {
+            refresh(true)
+            return true
+        }
+        return false
+    }
 
     readonly property string wifiDev: {
         for (const d of devices)
@@ -71,6 +108,7 @@ Item {
 
     function connectPw(ssid, pw) {
         pwFor = ""
+        focusBack()
         Net.run(["nmcli", "dev", "wifi", "connect", ssid, "password", pw], "connecting to " + ssid + "…")
     }
 
@@ -306,7 +344,9 @@ Item {
         delegate: Column {
             id: netRow
             required property var modelData
+            required property int index
             readonly property bool asking: panel.pwFor === modelData.ssid
+            readonly property bool selected: panel.selectedIndex === index
             width: ListView.view.width
 
             Rectangle {
@@ -314,8 +354,10 @@ Item {
                 height: 32
                 radius: Theme.r(8)
                 color: netRow.modelData.inUse ? Qt.alpha(Theme.accent, 0.25)
-                     : netMa.containsMouse ? Qt.alpha(Theme.fg, 0.1)
+                     : netMa.containsMouse || netRow.selected ? Qt.alpha(Theme.fg, 0.1)
                      : "transparent"
+                border.width: netRow.selected ? Theme.bw(1) : 0
+                border.color: Theme.accent
                 Behavior on color { ColorAnimation { duration: 120 } }
 
                 Text {
@@ -379,6 +421,7 @@ Item {
                         onAccepted: panel.connectPw(netRow.modelData.ssid, text)
                         Keys.onEscapePressed: event => {
                             panel.pwFor = ""
+                            panel.focusBack()
                             event.accepted = true
                         }
 

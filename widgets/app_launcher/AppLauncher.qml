@@ -4,19 +4,33 @@ import Quickshell.Io
 import Quickshell.Hyprland
 import QtQuick
 import "../../services"
-import "../notch"
+import "../common"
 import "Query.js" as Query
 import "FileSearch.js" as FileSearch
+import "../../services/LumaParse.js" as LumaParse
 import "../focus_notch/TrayGlyphs.js" as TrayGlyphs
 import "EmojiData.js" as EmojiData
 
-// The launcher grows out of the bar pill, the same way the wallpaper picker does. It is an
-// item of the origin bar's window (Bar.qml), so it drops from the pill with no seam.
-Item {
+// App launcher: standalone Overlay window positioned dynamically by
+// `UserSettings.launcherPos` (default: center). Supports apps, open windows,
+// calculator (`qalc`), files, emojis (`:`), shell commands (`>`), and Luma (`?`).
+PanelWindow {
     id: root
 
+    screen: PillState.originScreen
     visible: false
-    anchors.fill: parent
+
+    anchors {
+        top: true
+        bottom: true
+        left: true
+        right: true
+    }
+    color: "transparent"
+    exclusionMode: ExclusionMode.Ignore
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: root.visible && PillState.owner === "applauncher" ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.namespace: "quickshell-launcher"
 
     IpcHandler {
         target: "applauncher"
@@ -33,12 +47,7 @@ Item {
     // the line with the folder's path above the rows of the browse view
     readonly property int pathH: 22
 
-    property real startW: PillState.pillWidth
-    property real startH: PillState.pillHeight
     property real t: 0
-    // a card closed back to the pill is hidden there: the elastic close reaches the pill early, and
-    // a card left over it hid the bar's content until the morph finished
-    onTChanged: if (morph.running && morph.to === 0 && t <= 0) visible = false
 
     property real panelH: active
         ? chromeH + (browsing ? pathH : 0) + Math.max(1, Math.min(results.length, maxVisible)) * itemH : emptyH
@@ -64,9 +73,11 @@ Item {
     readonly property var emojis: Query.parseEmoji(EmojiData.lines)
     // a leading ">" is a command to run, and nothing else
     readonly property bool isRun: query.startsWith(">")
+    // a leading "?" hands off cleanly to Luma (dedicated side panel + notch activity)
+    readonly property bool isLuma: query.startsWith("?")
 
     // The calculator's answer, then windows, then apps, then files. Nothing until something is typed.
-    readonly property var results: browsing ? browseResults(query) : !hasQuery ? [] : isRun ? runResults(query) : isEmoji ? emojiResults(query)
+    readonly property var results: browsing ? browseResults(query) : !hasQuery ? [] : isLuma ? lumaResults(query) : isRun ? runResults(query) : isEmoji ? emojiResults(query)
         : calcResults(query).concat(windowResults(query.toLowerCase()), appResults(query.toLowerCase()), fileResults(query))
 
     // The selection is the row picked, not its place: rows that arrive late (the answer, the
@@ -112,6 +123,25 @@ Item {
         if (command === "") return []
         return [{ kind: "run", key: "run", title: command, subtitle: "Run with sh",
                   icon: "", glyph: "󰆍", value: command }]
+    }
+
+    // Single lightweight handoff row so the launcher stays crisp at 400 px.
+    function lumaResults(q) {
+        const prompt = LumaParse.stripPrefix(q)
+        if (prompt === "") {
+            const sub = Luma.busy ? "Thinking…"
+                : (Luma.result?.summary || "Open Luma panel")
+            return [{ kind: "luma", key: "luma:open", title: "Open Luma panel", subtitle: sub,
+                      icon: "", glyph: "󱜙", value: "" }]
+        }
+        const tags = []
+        if (UserSettings.lumaScreenVision && LumaParse.needsScreen(prompt)) tags.push("+ screen")
+        if (LumaParse.needsClipboard(prompt)) tags.push("+ @clip")
+        if (UserSettings.lumaFileTree && LumaParse.needsFiles(prompt)) tags.push("+ file tree")
+        if (LumaParse.needsWindows(prompt)) tags.push("+ windows")
+        const sub = tags.length > 0 ? ("Ask Luma  ·  " + tags.join(" ")) : "Ask Luma (⇧↵ background)"
+        return [{ kind: "luma", key: "luma:ask", title: prompt, subtitle: sub,
+                  icon: "", glyph: "󱜙", value: prompt }]
     }
 
     // far more match a letter or two than anyone would step through
@@ -202,6 +232,7 @@ Item {
 
     readonly property string hintText: {
         if (!current) return browsing ? "⌫ up    esc back" : "esc close"
+        if (current.kind === "luma") return current.value === "" ? "↵ open Luma    esc close" : "↵ ask & open    ⇧↵ background    esc close"
         if (current.kind === "calc") return "↵ copy    esc close"
         if (current.kind === "run") return "↵ run    esc close"
         if (current.kind === "emoji") return "↑↓ move    ↵ copy    esc close"
@@ -225,12 +256,12 @@ Item {
     function openLauncher() {
         if (!PillState.claim("applauncher")) return;
         Sounds.play("open");
-        const from = PillState.takeOver();
-        startW = from.w;
-        startH = from.h;
         focusDelay.stop();
         pendingFocus = "";
-        searchInput.text = "";
+        const init = AppLauncherState.initialQuery;
+        AppLauncherState.initialQuery = "";
+        searchInput.text = init;
+        searchInput.cursorPosition = init.length;
         selectedKey = "";
         pointer = null;
         Files.leave();
@@ -243,21 +274,9 @@ Item {
         morph.start();
     }
 
-    function giveWay() {
-        PillState.takeoverW = card.width;
-        PillState.takeoverH = card.height;
-        morph.stop();
-        visible = false;
-        t = 0;
-    }
-
     function close() {
         if (!visible) return;
         Sounds.play("close");
-        if (PillState.owner === "applauncher")
-            PillState.returning = true;
-        startW = PillState.pillWidth;
-        startH = PillState.pillHeight;
         morph.stop();
         morph.from = root.t;
         morph.to = 0;
@@ -269,7 +288,7 @@ Item {
         target: root
         property: "t"
         duration: PillState.morphMs
-        easing.type: PillState.openEase
+        easing.type: frame.flush ? PillState.openEase : Easing.OutCubic
         easing.period: PillState.easePeriod
         onFinished: {
             if (root.t < 0.5) {
@@ -285,15 +304,31 @@ Item {
             if (AppLauncherState.launcherVisible) root.openLauncher();
             else root.close();
         }
+        function onQueryRequested(text) {
+            Files.leave();
+            browseText = "";
+            searchInput.text = text;
+            searchInput.cursorPosition = text.length;
+            searchInput.forceActiveFocus();
+        }
+    }
+
+    Connections {
+        target: Luma
+        function onRunCommandRequested(cmd) {
+            AppLauncherState.openWith("> " + cmd);
+        }
     }
 
     Connections {
         target: PillState
         function onOwnerChanged() {
-            if (PillState.owner !== "applauncher" && root.visible) {
-                if (PillState.handsOver("applauncher")) root.giveWay();
+            if (PillState.owner !== "applauncher" && root.visible)
                 AppLauncherState.launcherVisible = false;
-            }
+        }
+        function onLockingChanged() {
+            if (PillState.locking && root.visible)
+                AppLauncherState.launcherVisible = false;
         }
     }
 
@@ -341,6 +376,17 @@ Item {
         } else if (r.kind === "calc" || r.kind === "emoji") {
             if (r.value === "") return;
             Quickshell.execDetached(["wl-copy", "--", r.value]);
+        } else if (r.kind === "luma") {
+            Sounds.play("launch");
+            AppLauncherState.hide();
+            if (r.value !== "") {
+                Luma.ask(r.value);
+                if (!shiftPressed)
+                    Luma.openPanel();
+            } else {
+                Luma.openPanel();
+            }
+            return;
         } else if (r.kind === "run") {
             Sounds.play("launch");
             // detached, so it outlives the shell; its output goes nowhere to be seen
@@ -414,50 +460,27 @@ Item {
     Binding {
         target: Calc
         property: "expression"
-        value: root.isMath && !root.browsing ? root.query : ""
+        value: root.isMath && !root.browsing && !root.isLuma ? root.query : ""
     }
 
     Binding {
         target: Files
         property: "query"
-        value: root.query.length >= 2 && !root.isEmoji && !root.isRun && !root.browsing ? root.query : ""
+        value: root.query.length >= 2 && !root.isEmoji && !root.isRun && !root.isLuma && !root.browsing ? root.query : ""
     }
 
-    // only the card takes clicks: the bar's window masks its input to this while the launcher is open
-    readonly property Item maskItem: outline
-
-    Notch {
-        glow: true
-        highlight: true
-        shadow: true
-        id: outline
-        bodyWidth: card.width
-        bodyHeight: card.height
-        x: card.x - bodyX
-        y: card.y
+    // Click outside closes the launcher.
+    MouseArea {
+        anchors.fill: parent
+        onClicked: AppLauncherState.hide()
     }
 
-    // the side islands give way to the card's width
-    Binding {
-        target: PillState
-        property: "cardWidth"
-        value: card.width
-        when: PillState.owner === "applauncher"
-    }
-
-    Rectangle {
-        id: card
-
-        readonly property real fromW: root.startW
-        readonly property real fromH: root.startH
-
-        width: fromW + (root.panelW - fromW) * Math.max(0, root.t)
-        height: fromH + (root.panelH - fromH) * Math.max(0, root.t)
-        x: (root.width - width) / 2
-        y: PillState.cardY(height, root.height)
-        color: "transparent"
-        // open at full size the card holds its content, so the shadow below it can show
-        clip: root.t < 1
+    PanelFrame {
+        id: frame
+        position: UserSettings.launcherPos
+        contentW: root.panelW
+        contentH: root.panelH
+        progress: root.t
 
         Column {
             anchors {
@@ -469,21 +492,36 @@ Item {
                 rightMargin: 12
             }
             spacing: 8
-            opacity: Math.max(0, (root.t - 0.5) * 2)
 
             Item {
                 width: parent.width
                 height: 34
 
-                Text {
+                Item {
                     id: searchGlyph
                     anchors.left: parent.left
                     anchors.leftMargin: 14
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "󰍉"
-                    color: Qt.alpha(Theme.fg, 0.45)
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.iconLg
+                    width: Theme.iconLg
+                    height: Theme.iconLg
+
+                    Text {
+                        anchors.centerIn: parent
+                        visible: !root.isLuma || root.browsing
+                        text: "󰍉"
+                        color: Qt.alpha(Theme.fg, 0.45)
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.iconLg
+                    }
+
+                    LumaSpark {
+                        anchors.centerIn: parent
+                        visible: root.isLuma && !root.browsing
+                        size: 14
+                        thinking: Luma.busy
+                        ready: !Luma.busy && Luma.result !== null && Luma.error === ""
+                        errored: !Luma.busy && Luma.error !== ""
+                    }
                 }
 
                 TextInput {
