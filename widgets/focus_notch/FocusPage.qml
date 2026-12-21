@@ -20,14 +20,114 @@ Item {
     // the notch that owns the state and the actions this page shows
     required property var notch
 
+    // Keyboard controls for Focus page: Space pauses/resumes (or starts next task),
+    // d/Enter completes focused task (or starts next), x stops the timer.
+    function handleKey(event): bool {
+        const k = event.key
+        if (k === Qt.Key_Space) {
+            if (notch.focusOn) {
+                Sounds.play("toggle")
+                TaskFocus.toggle()
+            } else if (notch.nextRow !== null) {
+                Sounds.play("toggle")
+                notch.focusRow(notch.nextRow)
+            }
+            return true
+        }
+        if (k === Qt.Key_D || k === Qt.Key_Return || k === Qt.Key_Enter) {
+            if (notch.focusOn && notch.focusClearable) {
+                Sounds.play("done")
+                TaskFocus.complete()
+            } else if (!notch.focusOn && notch.nextRow !== null) {
+                Sounds.play("toggle")
+                notch.focusRow(notch.nextRow)
+            }
+            return true
+        }
+        if (k === Qt.Key_X && notch.focusOn) {
+            Sounds.play("close")
+            TaskFocus.stop()
+            return true
+        }
+        return false
+    }
+
     // the task in focus: its timer and controls; with none, what the schedule offers
     Rectangle {
         id: focusCard
         x: 12
         width: 232
         height: parent.height - 12
-        radius: Theme.r(12)
-        color: Qt.alpha(Theme.fg, 0.06)
+        radius: Theme.r(14)
+        color: Theme.softSkin ? Theme.surfaceElevated : Qt.alpha(Theme.fg, 0.06)
+        border.width: Theme.softSkin ? Theme.bw(1) : 0
+        border.color: Theme.surfaceBorder
+
+        // Soft skin ambient wash inside the elevated focus card (Needt notch look):
+        // a subtle radial accent bloom from the upper-right corner, clipped to the card's shape.
+        Canvas {
+            id: cardWash
+            anchors.fill: parent
+            visible: Theme.softSkin
+
+            readonly property color bloomColor: Theme.accent
+            readonly property color rimColor: Theme.surfaceHighlight
+            readonly property bool isLight: Theme.light
+            readonly property real cardRadius: focusCard.radius
+            onBloomColorChanged: requestPaint()
+            onRimColorChanged: requestPaint()
+            onIsLightChanged: requestPaint()
+            onCardRadiusChanged: requestPaint()
+            onWidthChanged: requestPaint()
+            onHeightChanged: requestPaint()
+            onVisibleChanged: if (visible) requestPaint()
+
+            onPaint: {
+                const ctx = getContext("2d")
+                ctx.reset()
+                if (width <= 0 || height <= 0)
+                    return
+                const r = Math.min(cardRadius, width / 2, height / 2)
+                ctx.save()
+                ctx.beginPath()
+                ctx.moveTo(r, 0)
+                ctx.lineTo(width - r, 0)
+                ctx.quadraticCurveTo(width, 0, width, r)
+                ctx.lineTo(width, height - r)
+                ctx.quadraticCurveTo(width, height, width - r, height)
+                ctx.lineTo(r, height)
+                ctx.quadraticCurveTo(0, height, 0, height - r)
+                ctx.lineTo(0, r)
+                ctx.quadraticCurveTo(0, 0, r, 0)
+                ctx.closePath()
+                ctx.clip()
+
+                // Soft atmospheric tint from top-right fading cleanly into the charcoal card.
+                const cx = width * 0.85
+                const cy = height * 0.15
+                const rad = Math.max(width, height) * 0.95
+                const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad)
+                g.addColorStop(0, String(Qt.alpha(bloomColor, Theme.light ? 0.12 : 0.20)))
+                g.addColorStop(0.55, String(Qt.alpha(bloomColor, Theme.light ? 0.04 : 0.06)))
+                g.addColorStop(1, "#00000000")
+                ctx.fillStyle = g
+                ctx.fillRect(0, 0, width, height)
+
+                // Delicate top specular catch-light.
+                const gTop = ctx.createLinearGradient(0, 0, width, 0)
+                gTop.addColorStop(0, "#00000000")
+                gTop.addColorStop(0.15, String(rimColor))
+                gTop.addColorStop(0.85, String(rimColor))
+                gTop.addColorStop(1, "#00000000")
+                ctx.strokeStyle = gTop
+                ctx.lineWidth = 1
+                ctx.beginPath()
+                ctx.moveTo(0, 1.5)
+                ctx.lineTo(width, 1.5)
+                ctx.stroke()
+                ctx.restore()
+            }
+        }
 
         Column {
             visible: notch.focusOn

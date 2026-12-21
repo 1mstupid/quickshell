@@ -79,10 +79,16 @@ Item {
     // reads `tab` itself and not `onWork`: this handler can run before onWork has been
     // re-evaluated, and then leaving Work for Home would store "home" as the Work page
     onTabChanged: if (tab === "day" || tab === "week" || tab === "focus") lastWork = tab
-    // wraps at both ends
+    // Steps across subpages on both Work (Day/Week/Focus) and Usage (Day/Week/Month),
+    // wrapping cleanly across top-level tabs at either boundary.
     function stepPage(delta) {
+        if (tab === "usage" && usagePage.stepPeriod(delta))
+            return
         const n = pages.length
-        FocusNotchState.setPage(pages[(pageIndex + delta + n) % n])
+        const target = pages[(pageIndex + delta + n) % n]
+        if (target === "usage")
+            usagePage.setPeriodIndex(delta < 0 ? usagePage.periodTabs.length - 1 : 0)
+        FocusNotchState.setPage(target)
     }
     // pages hand focus back through these: the Day page's add box, and the panel's keys
     function focusDayInput() { dayPage.focusInput() }
@@ -535,13 +541,14 @@ Item {
         glow: true
         highlight: true
         shadow: true
+        floating: UserSettings.filledBar
         bodyWidth: card.width
         // the band grows with the card, so it is nothing at the pill (no block under it) and full once open
-        bodyHeight: card.height + 18 * root.grow
+        bodyHeight: card.height + (UserSettings.filledBar ? 0 : 18 * root.grow)
         x: card.x - bodyX
         y: card.y
-        // translucent, so a compositor blur shows through it; opaque text stays readable at this tint
-        fillColor: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 1)
+        // Unified base fill matching the bar and floating panels.
+        fillColor: Qt.alpha(Theme.notchBg, Theme.barAlpha)
     }
 
     // the side islands give way to the card's width
@@ -569,7 +576,12 @@ Item {
             ? PillState.pillHeight + (root.openH - PillState.pillHeight) * Math.max(0, root.shrinkP)
             : startH + (root.openH - startH) * Math.max(0, root.expand)
         x: (root.width - width) / 2
-        y: PillState.cardY(height, root.height)
+        // In filled-bar style, float cleanly clear of the bar strip so there is no overlapping seam line.
+        y: UserSettings.filledBar
+            ? (UserSettings.atBottom
+                ? root.height - (Theme.effectiveBarHeight + UserSettings.barGap + 8) - height
+                : Theme.effectiveBarHeight + UserSettings.barGap + 8)
+            : PillState.cardY(height, root.height)
         color: "transparent"
         // open at full size the card holds its content, so the shadow below it can show
         clip: root.expand < 1
@@ -610,11 +622,17 @@ Item {
             id: keyHost
             anchors.fill: parent
             focus: true
-            Keys.onEscapePressed: root.close()
+            Keys.onEscapePressed: {
+                if (root.tab === "home" && homePage.leaveSubView())
+                    return
+                root.close()
+            }
             // Left, Right, Up, Down, Enter, X and S are the tray's, on its page; Tab and Shift+Tab move between pages
             Keys.onLeftPressed: event => {
                 if (root.tab === "tray") {
                     trayPage.stepBy(-1)
+                    event.accepted = true
+                } else if (root.tab === "home" && homePage.handleKey(event)) {
                     event.accepted = true
                 }
             }
@@ -622,17 +640,54 @@ Item {
                 if (root.tab === "tray") {
                     trayPage.stepBy(1)
                     event.accepted = true
+                } else if (root.tab === "home" && homePage.handleKey(event)) {
+                    event.accepted = true
                 }
             }
             Keys.onReturnPressed: event => {
                 if (root.tab === "tray") {
                     trayPage.openCurrent()
                     event.accepted = true
+                } else if ((root.tab === "home" && homePage.handleKey(event))
+                        || (root.tab === "day" && dayPage.handleKey(event))
+                        || (root.tab === "focus" && focusPage.handleKey(event))
+                        || (root.tab === "ports" && portsPage.handleKey(event))) {
+                    event.accepted = true
                 }
             }
             // X takes the centre favourite off the tray, S cycles its sort, Backspace goes up a
-            // folder, Home and End jump to the ends; typing in the search box never reaches here
+            // folder, Home and End jump to the ends; typing in the search box never reaches here.
+            // On Work and Usage, 1/2/3 jump directly to the 1st/2nd/3rd subpage.
             Keys.onPressed: event => {
+                if (event.modifiers === Qt.NoModifier
+                        && (event.key === Qt.Key_1 || event.key === Qt.Key_2 || event.key === Qt.Key_3)) {
+                    const idx = event.key - Qt.Key_1
+                    if (root.onWork) {
+                        const workPages = ["day", "week", "focus"]
+                        FocusNotchState.setPage(workPages[idx])
+                        event.accepted = true
+                        return
+                    }
+                    if (root.tab === "usage") {
+                        usagePage.setPeriodIndex(idx)
+                        event.accepted = true
+                        return
+                    }
+                }
+                if (root.tab === "home"
+                        && (event.modifiers === Qt.NoModifier || event.modifiers === Qt.ShiftModifier)
+                        && homePage.handleKey(event)) {
+                    event.accepted = true
+                    return
+                }
+                if (event.modifiers === Qt.NoModifier) {
+                    if ((root.tab === "day" && dayPage.handleKey(event))
+                            || (root.tab === "focus" && focusPage.handleKey(event))
+                            || (root.tab === "ports" && portsPage.handleKey(event))) {
+                        event.accepted = true
+                        return
+                    }
+                }
                 if (root.tab !== "tray" || event.modifiers !== Qt.NoModifier)
                     return
                 if (event.key === Qt.Key_Backspace) {
@@ -660,11 +715,19 @@ Item {
                 if (root.tab === "tray") {
                     trayPage.up()
                     event.accepted = true
+                } else if ((root.tab === "home" && homePage.handleKey(event))
+                        || (root.tab === "day" && dayPage.handleKey(event))
+                        || (root.tab === "ports" && portsPage.handleKey(event))) {
+                    event.accepted = true
                 }
             }
             Keys.onDownPressed: event => {
                 if (root.tab === "tray") {
                     trayPage.enterCurrent()
+                    event.accepted = true
+                } else if ((root.tab === "home" && homePage.handleKey(event))
+                        || (root.tab === "day" && dayPage.handleKey(event))
+                        || (root.tab === "ports" && portsPage.handleKey(event))) {
                     event.accepted = true
                 }
             }
@@ -997,8 +1060,11 @@ Item {
                             height: 24
                             radius: Theme.full(height)
                             clip: true
-                            color: on ? Qt.alpha(Theme.fg, 0.12)
-                                 : tabMouse.containsMouse ? Qt.alpha(Theme.fg, 0.06) : "transparent"
+                            color: Theme.softSkin
+                                 ? (on ? Theme.surfaceElevated : tabMouse.containsMouse ? Qt.alpha(Theme.fg, 0.06) : "transparent")
+                                 : (on ? Qt.alpha(Theme.fg, 0.12) : tabMouse.containsMouse ? Qt.alpha(Theme.fg, 0.06) : "transparent")
+                            border.width: Theme.softSkin && on ? Theme.bw(1) : 0
+                            border.color: Theme.surfaceBorder
                             Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
                             Behavior on color { ColorAnimation { duration: 120 } }
                             Accessible.role: Accessible.Button
@@ -1055,8 +1121,10 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         height: 24
                         width: chipRow.implicitWidth + 18
-                        radius: Theme.r(12)
-                        color: Qt.alpha(Theme.fg, 0.08)
+                        radius: Theme.full(height)
+                        color: Theme.softSkin ? Theme.surfaceElevated : Qt.alpha(Theme.fg, 0.08)
+                        border.width: Theme.softSkin ? Theme.bw(1) : 0
+                        border.color: Theme.surfaceBorder
 
                         Row {
                             id: chipRow
@@ -1114,8 +1182,10 @@ Item {
                 y: 40
                 width: segments.implicitWidth + 4
                 height: 24
-                radius: Theme.r(7)
-                color: Qt.alpha(Theme.fg, 0.08)
+                radius: Theme.softSkin ? Theme.full(height) : Theme.r(7)
+                color: Theme.softSkin ? Theme.surfaceRecessed : Qt.alpha(Theme.fg, 0.08)
+                border.width: Theme.softSkin ? Theme.bw(1) : 0
+                border.color: Theme.surfaceBorder
                 opacity: root.onWork ? 1 : 0
                 visible: opacity > 0
                 Behavior on opacity { NumberAnimation { duration: 150 } }
@@ -1136,9 +1206,12 @@ Item {
 
                             width: segName.implicitWidth + 20
                             height: 20
-                            radius: Theme.r(5)
-                            color: on ? Qt.alpha(Theme.fg, 0.14)
-                                 : segMouse.containsMouse ? Qt.alpha(Theme.fg, 0.06) : "transparent"
+                            radius: Theme.softSkin ? Theme.full(height) : Theme.r(5)
+                            color: Theme.softSkin
+                                 ? (on ? Theme.surfaceElevated : segMouse.containsMouse ? Qt.alpha(Theme.fg, 0.06) : "transparent")
+                                 : (on ? Qt.alpha(Theme.fg, 0.14) : segMouse.containsMouse ? Qt.alpha(Theme.fg, 0.06) : "transparent")
+                            border.width: Theme.softSkin && on ? Theme.bw(1) : 0
+                            border.color: Theme.surfaceBorderStrong
                             Behavior on color { ColorAnimation { duration: 120 } }
                             Accessible.role: Accessible.Button
                             Accessible.name: modelData.name
@@ -1168,6 +1241,7 @@ Item {
 
             // ── Home: now playing ──────────────────────────────────────────
             HomePage {
+                id: homePage
                 notch: root
                 visible: root.tab === "home"
                 y: 46
@@ -1187,6 +1261,7 @@ Item {
 
             // ── Focus: the task in hand and the time tracked today ──────────
             FocusPage {
+                id: focusPage
                 notch: root
                 visible: root.tab === "focus"
                 y: 72
@@ -1196,6 +1271,7 @@ Item {
 
             // ── Ports: what is listening, and what the network can reach ───
             PortsPage {
+                id: portsPage
                 notch: root
                 visible: root.tab === "ports"
                 y: 46
@@ -1205,6 +1281,7 @@ Item {
 
             // ── Usage: time per app, from the usage data ───────────────────
             UsagePage {
+                id: usagePage
                 visible: root.tab === "usage"
                 y: 40
                 width: panel.width

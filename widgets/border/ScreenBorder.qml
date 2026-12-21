@@ -39,8 +39,8 @@ PanelWindow {
         color: "transparent"
         radius: root.corner > 0 ? 2 * root.corner + root.thickness : 0
         border.width: root.corner + root.thickness
-        // as translucent as the notch under the Liquid glass setting
-        border.color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 1)
+        // Matches the notch opacity under Transparency / Liquid glass.
+        border.color: Qt.alpha(Theme.notchBg, Theme.barAlpha)
     }
 
     // outline along the desktop border when outlined skins or the Border setting are on;

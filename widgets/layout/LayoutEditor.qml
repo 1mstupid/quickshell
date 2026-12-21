@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "../../services"
-import "../notch"
+import "../common"
 
 // Edit mode for the corner widgets: `qs ipc call layout toggle`. The screen
 // dims, each showing widget gets an outline to drag, and a picker grows out of
@@ -47,55 +47,59 @@ PanelWindow {
     visible: false
     mask: Region { item: root.editing ? scene : null }
 
-    // how far the picker has grown out of the pill: 0 is the pill, 1 open
+    // how far the picker has opened: 0 = closed, 1 = open
     property real grow: 0
-    // where the card grows from: the pill, or the card of the panel that gave way to it
-    property real startW: 0
-    property real startH: 0
+    readonly property bool verticalDock: UserSettings.layoutPos === "left" || UserSettings.layoutPos === "right"
 
-    // the picker holds the pill like the other panels do, so opening one closes the other
+    // Keyboard editing state: "canvas" (moving/sizing widgets) or "dock" (toggling widgets).
+    property string focusArea: "canvas"
+    property string selectedId: ""
+    property int dockIndex: 0
+    readonly property var dockKeys: Object.keys(WidgetLayout.defaults).concat(["__add_frame__"])
+    readonly property var shownIds: WidgetLayout.ids.filter(id => {
+        const w = WidgetLayout.windows[id]
+        return w !== null && w !== undefined && w.visible
+    })
+
+    function ensureSelection() {
+        if (shownIds.length === 0) {
+            selectedId = ""
+            focusArea = "dock"
+            return
+        }
+        if (!shownIds.includes(selectedId))
+            selectedId = shownIds[0]
+    }
+
     onEditingChanged: {
         morph.stop()
         if (editing) {
             PillState.claim("layout")
-            const from = PillState.takeOver("layout")
-            startW = from.w
-            startH = from.h
             visible = true
+            ensureSelection()
+            if (shownIds.length > 0)
+                focusArea = "canvas"
             scene.forceActiveFocus()
         } else {
-            if (PillState.owner === "layout")
-                PillState.returning = true
-            startW = PillState.pillWidth
-            startH = PillState.pillHeight
+            guideClear.stop()
+            guideX = -1
+            guideY = -1
         }
         morph.to = editing ? 1 : 0
         morph.start()
     }
 
-    // another panel took the pill: hand it this card, if it grows from the same place, and leave
+    // Mutual exclusion: another overlay took focus, so leave edit mode cleanly.
     Connections {
         target: PillState
         function onOwnerChanged() {
-            if (PillState.owner === "layout" || !root.editing)
-                return
-            if (PillState.handsOver("layout")) {
-                PillState.takeoverW = picker.width
-                PillState.takeoverH = picker.height
-                morph.stop()
-                root.visible = false
-                root.grow = 0
-            }
-            root.editing = false
+            if (PillState.owner !== "layout" && root.editing)
+                root.editing = false
         }
-    }
-
-    // the side islands give way to the card's width
-    Binding {
-        target: PillState
-        property: "cardWidth"
-        value: picker.width
-        when: PillState.owner === "layout"
+        function onLockingChanged() {
+            if (PillState.locking && root.editing)
+                root.editing = false
+        }
     }
 
     NumberAnimation {
@@ -103,7 +107,7 @@ PanelWindow {
         target: root
         property: "grow"
         duration: PillState.morphMs
-        easing.type: PillState.openEase
+        easing.type: picker.flush ? PillState.openEase : Easing.OutCubic
         easing.period: PillState.easePeriod
         onFinished: {
             if (!root.editing) {
@@ -228,12 +232,308 @@ PanelWindow {
         return best
     }
 
-    function addFrame() {
+    // Creates a new frame at the nearest free spot, pre-filling `imgPath` if provided.
+    function addFrameWithImage(imgPath) {
         const id = WidgetLayout.nextFrameId()
         const size = WidgetLayout.shapes.square
         const spot = freeSpot(id, size[0], size[1])
-        if (spot !== null)
-            WidgetLayout.save(id, { anchor: spot.anchor, x: spot.x, y: spot.y })
+        if (spot === null)
+            return
+        const patch = { anchor: spot.anchor, x: spot.x, y: spot.y }
+        if (imgPath && imgPath !== "")
+            patch.image = imgPath
+        WidgetLayout.save(id, patch)
+        Sounds.play("done")
+        selectedId = id
+        focusArea = "canvas"
+    }
+
+    function addFrame() {
+        addFrameFromPrimary("")
+    }
+
+    // Reads the Wayland primary selection and checks whether it points to a valid local
+    // image/MP4 path (or raw image/* bytes). If `targetId` is empty, creates a new frame
+    // pre-filled with that image (or empty if none); otherwise updates `targetId` in place.
+    property string _primaryTarget: ""
+    function addFrameFromPrimary(targetId) {
+        if (primaryProc.running)
+            return
+        _primaryTarget = targetId
+        primaryProc.running = true
+    }
+
+    // Reads primary selection first, then falls back to the regular clipboard (text/uri-list,
+    // plain path, or raw image/* bytes). Strips CR from text/uri-list and percent-decodes URIs.
+    Process {
+        id: primaryProc
+        command: ["sh", "-c",
+            "try_path() { "
+            + "  raw=\"$1\"; [ -z \"$raw\" ] && return 1; "
+            + "  p=$(printf '%s' \"$raw\" | sed -e \"s/^[[:space:]'\\\"]*//\" -e \"s/[[:space:]'\\\"]*$//\" -e 's|^file://||' -e \"s|^~/|$HOME/|\"); "
+            + "  p=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.unquote(sys.argv[1]))' \"$p\" 2>/dev/null || printf '%s' \"$p\"); "
+            + "  case \"$p\" in "
+            + "    *.png|*.PNG|*.jpg|*.JPG|*.jpeg|*.JPEG|*.webp|*.WEBP|*.gif|*.GIF|*.bmp|*.BMP|*.mp4|*.MP4) "
+            + "      [ -f \"$p\" ] && printf '%s' \"$p\" && return 0 ;; "
+            + "  esac; "
+            + "  return 1; "
+            + "}; "
+            + "for flag in --primary \"\"; do "
+            + "  for extra in \"--type text/uri-list\" \"\"; do "
+            + "    raw=$(wl-paste $flag $extra --no-newline 2>/dev/null | head -n 1 | tr -d '\\r' || true); "
+            + "    try_path \"$raw\" && exit 0; "
+            + "  done; "
+            + "  types=$(wl-paste $flag --list-types 2>/dev/null || true); "
+            + "  for mime in image/png image/webp image/jpeg image/gif; do "
+            + "    if printf '%s\\n' \"$types\" | grep -qx \"$mime\"; then "
+            + "      ext=${mime#image/}; [ \"$ext\" = jpeg ] && ext=jpg; "
+            + "      dir=\"$HOME/.local/state/lumin/frames\"; mkdir -p \"$dir\"; "
+            + "      out=\"$dir/frame-$(date +%s%N).$ext\"; "
+            + "      wl-paste $flag --type \"$mime\" > \"$out\" 2>/dev/null && [ -s \"$out\" ] && printf '%s' \"$out\" && exit 0; "
+            + "      rm -f \"$out\"; "
+            + "    fi; "
+            + "  done; "
+            + "done"
+        ]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const img = text.trim()
+                if (root._primaryTarget === "") {
+                    root.addFrameWithImage(img)
+                } else if (img !== "") {
+                    WidgetLayout.save(root._primaryTarget, { image: img })
+                    Sounds.play("done")
+                }
+            }
+        }
+    }
+
+    // Clears keyboard-triggered alignment rulers shortly after the last nudge.
+    Timer {
+        id: guideClear
+        interval: 900
+        onTriggered: {
+            root.guideX = -1
+            root.guideY = -1
+        }
+    }
+
+    // Converts a screen pixel top-left (px, py) to nearest corner + cell offset and saves it.
+    // Preserves fractional cells along axes locked to a guide line (matching mouse drag snap).
+    function placeAtPixel(id, px, py, w, h, snapX, snapY) {
+        const cell = WidgetLayout.cell
+        const inset = Theme.edgeInset
+        const sticker = WidgetLayout.isSticker(id)
+        const left = px + w / 2 < root.width / 2
+        const top = py + h / 2 < root.height / 2
+        const maxX = Math.max(0, (sticker || snapX) ? (root.width - w - 2 * inset) / cell : Math.floor((root.width - w - 2 * inset) / cell))
+        const maxY = Math.max(0, (sticker || snapY) ? (root.height - h - 2 * inset) / cell : Math.floor((root.height - h - 2 * inset) / cell))
+        const gx = left ? px - inset : root.width - px - w - inset
+        const gy = top ? py - inset : root.height - py - h - inset
+        const cx = Math.min(maxX, Math.max(0, (sticker || snapX) ? gx / cell : Math.round(gx / cell)))
+        const cy = Math.min(maxY, Math.max(0, (sticker || snapY) ? gy / cell : Math.round(gy / cell)))
+        const anchorName = (top ? "top" : "bottom") + "-" + (left ? "left" : "right")
+        WidgetLayout.place(id, anchorName, cx, cy)
+    }
+
+    // Flashes alignment rulers for any guide line matching the widget's landed box.
+    function flashGuides(gx, gy) {
+        root.guideX = gx
+        root.guideY = gy
+        if (gx >= 0 || gy >= 0)
+            guideClear.restart()
+        else
+            guideClear.stop()
+    }
+
+    // Moves the selected widget by (dxCells, dyCells). Snaps to alignment guides along the move
+    // direction (flashing the rulers), and hops cleanly past blocking neighbours.
+    function nudge(id, dxCells, dyCells) {
+        const win = WidgetLayout.windows[id]
+        if (!win)
+            return
+        const w = win.implicitWidth
+        const h = win.implicitHeight
+        const cell = WidgetLayout.cell
+        const inset = Theme.edgeInset
+        const sticker = WidgetLayout.isSticker(id)
+        const cur = boxAt(WidgetLayout.anchor(id), WidgetLayout.cells(id, "x"), WidgetLayout.cells(id, "y"), w, h)
+        const minX = inset, maxX = Math.max(inset, root.width - w - inset)
+        const minY = inset, maxY = Math.max(inset, root.height - h - inset)
+
+        const stepX = Math.sign(dxCells)
+        const stepY = Math.sign(dyCells)
+        const startMult = Math.max(Math.abs(dxCells), Math.abs(dyCells))
+        const maxSteps = Math.ceil(Math.max(root.width, root.height) / cell)
+
+        for (let k = startMult; k <= maxSteps; k++) {
+            const tx = Math.min(maxX, Math.max(minX, cur.x + stepX * k * cell))
+            const ty = Math.min(maxY, Math.max(minY, cur.y + stepY * k * cell))
+            if (Math.abs(tx - cur.x) < 0.5 && Math.abs(ty - cur.y) < 0.5)
+                return
+            if (sticker || !overlapsOther(id, tx, ty, w, h)) {
+                const a = align(id, tx, ty, w, h)
+                // Only pull onto a guide if it does not reverse the keypress direction or leave screen bounds.
+                const useX = a.gx >= 0 && a.x >= minX && a.x <= maxX
+                    && (stepX === 0 ? Math.abs(a.x - tx) <= 1.5 : (a.x - cur.x) * stepX > 0.5)
+                const useY = a.gy >= 0 && a.y >= minY && a.y <= maxY
+                    && (stepY === 0 ? Math.abs(a.y - ty) <= 1.5 : (a.y - cur.y) * stepY > 0.5)
+                const fx = useX ? a.x : tx
+                const fy = useY ? a.y : ty
+                placeAtPixel(id, fx, fy, w, h, useX, useY)
+                flashGuides(useX ? a.gx : -1, useY ? a.gy : -1)
+                Sounds.play("slide")
+                return
+            }
+            // Stop scanning once we've hit the screen boundary along the move axis.
+            if ((stepX < 0 && tx <= minX) || (stepX > 0 && tx >= maxX)
+                    || (stepY < 0 && ty <= minY) || (stepY > 0 && ty >= maxY))
+                return
+        }
+    }
+
+    // Snaps the selected widget to the nearest free cell at `cornerName`.
+    function anchorCorner(id, cornerName) {
+        const win = WidgetLayout.windows[id]
+        if (!win)
+            return
+        const w = win.implicitWidth
+        const h = win.implicitHeight
+        const sticker = WidgetLayout.isSticker(id)
+        const cell = WidgetLayout.cell
+        const inset = Theme.edgeInset
+        const maxX = Math.max(0, Math.floor((root.width - w - 2 * inset) / cell))
+        const maxY = Math.max(0, Math.floor((root.height - h - 2 * inset) / cell))
+        for (let dist = 0; dist <= maxX + maxY; dist++) {
+            for (let cx = 0; cx <= Math.min(dist, maxX); cx++) {
+                const cy = dist - cx
+                if (cy > maxY)
+                    continue
+                const b = boxAt(cornerName, cx, cy, w, h)
+                if (sticker || !overlapsOther(id, b.x, b.y, w, h)) {
+                    WidgetLayout.place(id, cornerName, cx, cy)
+                    const a = align(id, b.x, b.y, w, h)
+                    flashGuides(a.gx >= 0 && Math.abs(a.x - b.x) <= 1.5 ? a.gx : -1,
+                                a.gy >= 0 && Math.abs(a.y - b.y) <= 1.5 ? a.gy : -1)
+                    Sounds.play("slide")
+                    return
+                }
+            }
+        }
+    }
+
+    // Handles all keyboard-only editing shortcuts for Canvas and Dock modes.
+    function handleKey(event): bool {
+        const k = event.key
+        const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+
+        if (k === Qt.Key_D) {
+            if (focusArea === "dock" && shownIds.length > 0) {
+                ensureSelection()
+                focusArea = "canvas"
+            } else {
+                focusArea = "dock"
+            }
+            Sounds.play("page")
+            return true
+        }
+        if (k === Qt.Key_F) {
+            addFrameFromPrimary("")
+            return true
+        }
+
+        if (focusArea === "dock") {
+            const n = dockKeys.length
+            if (k === Qt.Key_Right || k === Qt.Key_Down || k === Qt.Key_L || k === Qt.Key_J || k === Qt.Key_Tab) {
+                dockIndex = (dockIndex + 1) % n
+                return true
+            }
+            if (k === Qt.Key_Left || k === Qt.Key_Up || k === Qt.Key_H || k === Qt.Key_K || k === Qt.Key_Backtab) {
+                dockIndex = (dockIndex - 1 + n) % n
+                return true
+            }
+            if (k === Qt.Key_C && shownIds.length > 0) {
+                ensureSelection()
+                focusArea = "canvas"
+                return true
+            }
+            if (k === Qt.Key_Space || k === Qt.Key_Return || k === Qt.Key_Enter) {
+                const key = dockKeys[dockIndex]
+                if (key === "__add_frame__") {
+                    addFrameFromPrimary("")
+                } else {
+                    const willShow = !WidgetLayout.shown(key)
+                    Sounds.play("toggle")
+                    WidgetLayout.toggle(key)
+                    if (willShow)
+                        selectedId = key
+                }
+                return true
+            }
+            return false
+        }
+
+        // Canvas mode
+        const list = shownIds
+        if (list.length === 0) {
+            focusArea = "dock"
+            return false
+        }
+        if (!list.includes(selectedId))
+            selectedId = list[0]
+
+        if (k === Qt.Key_Tab || k === Qt.Key_Backtab) {
+            const i = list.indexOf(selectedId)
+            const delta = (k === Qt.Key_Backtab || shift) ? -1 : 1
+            selectedId = list[(i + delta + list.length) % list.length]
+            Sounds.play("slide")
+            return true
+        }
+
+        const step = shift ? 5 : 1
+        if (k === Qt.Key_Left || k === Qt.Key_H) { nudge(selectedId, -step, 0); return true }
+        if (k === Qt.Key_Right || k === Qt.Key_L) { nudge(selectedId, step, 0); return true }
+        if (k === Qt.Key_Up || k === Qt.Key_K) { nudge(selectedId, 0, -step); return true }
+        if (k === Qt.Key_Down || k === Qt.Key_J) { nudge(selectedId, 0, step); return true }
+
+        if (k === Qt.Key_1) { anchorCorner(selectedId, "top-left"); return true }
+        if (k === Qt.Key_2) { anchorCorner(selectedId, "top-right"); return true }
+        if (k === Qt.Key_3) { anchorCorner(selectedId, "bottom-left"); return true }
+        if (k === Qt.Key_4) { anchorCorner(selectedId, "bottom-right"); return true }
+
+        if ((k === Qt.Key_Plus || k === Qt.Key_Equal) && WidgetLayout.canScale(selectedId)) {
+            rescale(selectedId, 1)
+            Sounds.play("slide")
+            return true
+        }
+        if ((k === Qt.Key_Minus || k === Qt.Key_Underscore) && WidgetLayout.canScale(selectedId)) {
+            rescale(selectedId, -1)
+            Sounds.play("slide")
+            return true
+        }
+        if (k === Qt.Key_S && WidgetLayout.shapeNames(selectedId).length > 0) {
+            reshape(selectedId)
+            Sounds.play("toggle")
+            return true
+        }
+        if (k === Qt.Key_P && WidgetLayout.isFrame(selectedId)) {
+            addFrameFromPrimary(selectedId)
+            return true
+        }
+        if (k === Qt.Key_X || k === Qt.Key_Delete) {
+            const id = selectedId
+            const nextList = list.filter(x => x !== id)
+            Sounds.play("close")
+            if (WidgetLayout.isFrame(id))
+                WidgetLayout.remove(id)
+            else
+                WidgetLayout.toggle(id)
+            selectedId = nextList.length > 0 ? nextList[0] : ""
+            if (selectedId === "")
+                focusArea = "dock"
+            return true
+        }
+        return false
     }
 
     // the line a dragged box is lined up with on each axis, or -1 for none
@@ -314,6 +614,10 @@ PanelWindow {
         anchors.fill: parent
         focus: true
         Keys.onEscapePressed: root.editing = false
+        Keys.onPressed: event => {
+            if (root.handleKey(event))
+                event.accepted = true
+        }
 
         // the dim and the dots stay under every outline, the stickers' too
         Rectangle {
@@ -444,6 +748,7 @@ PanelWindow {
 
                 Rectangle {
                     id: frame
+                    readonly property bool kbSelected: root.focusArea === "canvas" && root.selectedId === slot.modelData
 
                     visible: root.editing && slot.present
                     x: slot.homeX + slot.dx
@@ -451,9 +756,9 @@ PanelWindow {
                     width: slot.w
                     height: slot.h
                     radius: Theme.cardRadius
-                    color: Qt.alpha(Theme.accent, slot.dragging ? 0.14 : 0.05)
-                    border.width: Theme.bw(1)
-                    border.color: Theme.accent
+                    color: Qt.alpha(Theme.accent, slot.dragging || kbSelected ? 0.14 : 0.05)
+                    border.width: Theme.bw(kbSelected ? 2.5 : 1)
+                    border.color: kbSelected ? Theme.accent : Qt.alpha(Theme.accent, 0.55)
 
                     MouseArea {
                         id: pointer
@@ -574,74 +879,69 @@ PanelWindow {
             color: Theme.accent
         }
 
-        // the picker, a notch (or a pill) like the shell's other panels. It hangs from the
-        // top, clear of the widgets that start at the bottom centre.
-        Item {
+        // Widget toggle dock positioned dynamically by `UserSettings.layoutPos` (default: bottom drawer).
+        // Switches automatically to a vertical column on left/right edges.
+        PanelFrame {
             id: picker
 
-            readonly property real openW: row.implicitWidth + 2 * 18
-            // in the bar style the filled strip's height is added, so the buttons sit below it
-            // in the filled bar the strip takes the card's bar side, so the row keeps clear of it
-            readonly property real stripPad: UserSettings.filledBar ? Theme.effectiveBarHeight + 6 : 12
-            readonly property real topPad: UserSettings.atBottom ? 12 : stripPad
-            readonly property real openH: topPad + row.implicitHeight + (UserSettings.atBottom ? stripPad : 12)
-            // grow overshoots past 1 and dips below 0; the picker never draws below the pill
-            readonly property real t: Math.max(0, root.grow)
+            readonly property int padX: root.verticalDock ? 10 : 16
+            readonly property int padY: root.verticalDock ? 14 : 10
+            readonly property real maxH: Math.max(120, root.height - 96)
+            readonly property real maxW: Math.max(120, root.width - 48)
 
-            width: root.startW + (openW - root.startW) * t
-            height: root.startH + (openH - root.startH) * t
-            x: (root.width - width) / 2
-            y: PillState.cardY(height, root.height)
+            position: UserSettings.layoutPos
+            contentW: Math.min(maxW, dockGrid.implicitWidth + 2 * padX)
+            contentH: Math.min(maxH, dockGrid.implicitHeight + 2 * padY)
+            progress: root.grow
 
-            Notch {
-                glow: true
-                highlight: true
-                shadow: true
-                x: -bodyX
-                bodyWidth: picker.width
-                bodyHeight: picker.height
+            // Keeps clicks and wheel events between buttons off the widget outlines underneath.
+            MouseArea {
+                anchors.fill: parent
+                onWheel: e => e.accepted = true
             }
 
-            Item {
+            Flickable {
                 anchors.fill: parent
+                anchors.leftMargin: picker.padX
+                anchors.rightMargin: picker.padX
+                anchors.topMargin: picker.padY
+                anchors.bottomMargin: picker.padY
+                contentWidth: dockGrid.implicitWidth
+                contentHeight: dockGrid.implicitHeight
                 clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                interactive: contentHeight > height || contentWidth > width
 
-                // keeps a click or a scroll between the buttons off the outlines underneath
-                MouseArea {
-                    anchors.fill: parent
-                    onWheel: e => e.accepted = true
-                }
-
-                Row {
-                    id: row
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    y: picker.topPad
+                Grid {
+                    id: dockGrid
+                    columns: root.verticalDock ? 1 : 100
                     spacing: 4
-                    opacity: Math.min(1, picker.t)
 
                     Repeater {
                         model: Object.keys(WidgetLayout.defaults)
 
                         WidgetGlyph {
                             required property string modelData
+                            required property int index
 
                             glyph: WidgetLayout.glyphs[modelData] ?? ""
                             label: modelData
                             caption: modelData.charAt(0).toUpperCase() + modelData.slice(1)
                             checked: WidgetLayout.shown(modelData)
+                            focused: root.focusArea === "dock" && root.dockIndex === index
                             onToggled: WidgetLayout.toggle(modelData)
                         }
                     }
 
-                    // sets adding apart from switching on and off
+                    // Visual divider separating widget toggles from "Add Frame".
                     Item {
-                        width: 17
-                        height: 40
+                        width: root.verticalDock ? 40 : 17
+                        height: root.verticalDock ? 13 : 40
 
                         Rectangle {
                             anchors.centerIn: parent
-                            width: 1
-                            height: 24
+                            width: root.verticalDock ? 24 : 1
+                            height: root.verticalDock ? 1 : 24
                             color: Qt.alpha(Theme.fg, 0.15)
                         }
                     }
@@ -650,6 +950,7 @@ PanelWindow {
                         glyph: "󰐕"
                         label: "add frame"
                         caption: "Frame"
+                        focused: root.focusArea === "dock" && root.dockIndex === root.dockKeys.length - 1
                         onToggled: root.addFrame()
                     }
                 }

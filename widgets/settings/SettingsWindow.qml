@@ -37,6 +37,79 @@ PanelWindow {
     // the page in view: an id from Schema.GROUPS
     property string group: Schema.GROUPS[0].id
     readonly property var rows: Schema.SETTINGS.filter(s => s.group === root.group && !s.inline)
+    // Currently visible rows on the active page (for keyboard navigation).
+    readonly property var visibleRows: rows.filter(s =>
+        Schema.appliesTo(s, UserSettings.barStyle)
+        && (!s.requires || UserSettings[s.requires] === true)
+    )
+    property int selectedRow: 0
+    readonly property string selectedKey: visibleRows.length > 0
+        ? visibleRows[Math.max(0, Math.min(selectedRow, visibleRows.length - 1))].key : ""
+
+    onVisibleRowsChanged: {
+        if (selectedRow >= visibleRows.length)
+            selectedRow = Math.max(0, visibleRows.length - 1)
+    }
+
+    // Scrolls the Flickable smoothly so the currently focused row stays in view.
+    function ensureRowVisible() {
+        for (let i = 0; i < rowRepeater.count; i++) {
+            const it = rowRepeater.itemAt(i)
+            if (it && it.visible && it.modelData.key === selectedKey) {
+                const top = listBox.y + it.y
+                const bottom = top + it.height
+                const pad = 24
+                if (top < content.contentY + pad)
+                    content.contentY = Math.max(0, top - pad)
+                else if (bottom > content.contentY + content.height - pad)
+                    content.contentY = Math.min(Math.max(0, content.contentHeight - content.height),
+                        bottom - content.height + pad)
+                return
+            }
+        }
+    }
+
+    // Steps or toggles the keyboard-focused setting row.
+    function adjustSelected(delta, big) {
+        const def = visibleRows[selectedRow]
+        if (!def)
+            return
+        const alwaysOn = (def.alwaysOn ?? []).includes(UserSettings.barStyle)
+        if (def.type === "bool" && !alwaysOn) {
+            const cur = def.layout ? WidgetLayout.shown(def.layout) : UserSettings[def.key]
+            const target = delta === 0 ? !cur : delta > 0
+            if (target !== cur) {
+                Sounds.play("toggle")
+                if (def.layout) WidgetLayout.toggle(def.layout)
+                else UserSettings.set(def.key, target)
+            }
+        } else if (def.type === "choice") {
+            const opts = def.options ?? []
+            if (opts.length === 0)
+                return
+            const cur = opts.findIndex(o => o.value === UserSettings[def.key])
+            const step = delta === 0 ? 1 : delta
+            const next = (Math.max(0, cur) + step + opts.length) % opts.length
+            Sounds.play("toggle")
+            UserSettings.set(def.key, opts[next].value)
+        } else if (def.type === "number" && delta !== 0) {
+            const mult = big ? 5 : 1
+            const raw = UserSettings[def.key] + delta * def.step * mult
+            const clamped = Number(Math.max(def.min, Math.min(def.max, raw)).toFixed(3))
+            if (clamped !== UserSettings[def.key]) {
+                Sounds.play("slide")
+                UserSettings.set(def.key, clamped)
+            }
+        } else if (def.type === "text" && delta === 0) {
+            for (let i = 0; i < rowRepeater.count; i++) {
+                const it = rowRepeater.itemAt(i)
+                if (it && it.visible && it.modelData.key === def.key) {
+                    it.focusField()
+                    return
+                }
+            }
+        }
+    }
 
     // 0 = closed, 1 = open
     property real t: 0
@@ -68,8 +141,11 @@ PanelWindow {
     }
 
     onVisibleChanged: {
-        if (visible)
+        if (visible) {
+            selectedRow = 0
+            content.contentY = 0
             keys.forceActiveFocus()
+        }
     }
 
     function showPage(id) {
@@ -78,6 +154,8 @@ PanelWindow {
         if (id !== root.group)
             Sounds.play("page")
         root.group = id
+        root.selectedRow = 0
+        content.contentY = 0
     }
 
     // the next or previous page, round from either end
@@ -128,9 +206,9 @@ PanelWindow {
         width: root.panelW
         height: root.panelH
         radius: Theme.r(UserSettings.cornerRadius)
-        color: Theme.bg
+        color: Qt.alpha(Theme.notchBg, Theme.barAlpha)
         border.width: Theme.outlined ? Theme.outlineWidth : Theme.bw(1)
-        border.color: Theme.outlined ? Theme.outlineColor : Qt.alpha(Theme.fg, 0.08)
+        border.color: Theme.outlined ? Theme.outlineColor : Theme.glass ? Qt.alpha("#ffffff", Theme.light ? 0.55 : 0.22) : Theme.surfaceBorder
         opacity: root.t
         scale: 0.97 + 0.03 * root.t
 
@@ -150,6 +228,32 @@ PanelWindow {
             anchors.fill: parent
             focus: true
             Keys.onEscapePressed: root.close()
+            Keys.onPressed: event => {
+                const k = event.key
+                const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+                if (k === Qt.Key_Down || k === Qt.Key_J) {
+                    if (root.visibleRows.length > 0) {
+                        root.selectedRow = Math.min(root.visibleRows.length - 1, root.selectedRow + 1)
+                        root.ensureRowVisible()
+                    }
+                    event.accepted = true
+                } else if (k === Qt.Key_Up || k === Qt.Key_K) {
+                    if (root.visibleRows.length > 0) {
+                        root.selectedRow = Math.max(0, root.selectedRow - 1)
+                        root.ensureRowVisible()
+                    }
+                    event.accepted = true
+                } else if (k === Qt.Key_Left || k === Qt.Key_H) {
+                    root.adjustSelected(-1, shift)
+                    event.accepted = true
+                } else if (k === Qt.Key_Right || k === Qt.Key_L) {
+                    root.adjustSelected(1, shift)
+                    event.accepted = true
+                } else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
+                    root.adjustSelected(0, false)
+                    event.accepted = true
+                }
+            }
         }
 
         // the pages
@@ -169,9 +273,12 @@ PanelWindow {
 
                     width: parent.width
                     height: 40
-                    radius: Theme.full(height)
-                    color: on ? Qt.alpha(Theme.fg, 0.10)
-                         : pageMouse.containsMouse ? Qt.alpha(Theme.fg, 0.05) : "transparent"
+                    radius: Theme.softSkin ? Theme.r(12) : Theme.full(height)
+                    color: Theme.softSkin
+                         ? (on ? Theme.surfaceElevated : pageMouse.containsMouse ? Qt.alpha(Theme.fg, 0.05) : "transparent")
+                         : (on ? Qt.alpha(Theme.fg, 0.10) : pageMouse.containsMouse ? Qt.alpha(Theme.fg, 0.05) : "transparent")
+                    border.width: Theme.softSkin && on ? Theme.bw(1) : 0
+                    border.color: Theme.surfaceBorder
                     Behavior on color { ColorAnimation { duration: 120 } }
 
                     // keyboard hint tools find a target by its role
@@ -228,44 +335,56 @@ PanelWindow {
             color: Qt.alpha(Theme.fg, 0.08)
         }
 
-        // the settings of the page; they scroll when there are more than fit
+        // Pinned page header: stays fixed above the scroll region so scrolled rows
+        // never crash into or clip against the window's top rounded corners.
+        Text {
+            id: pageTitle
+            x: root.sideW + 21
+            y: 18
+            width: parent.width - x - 20
+            text: Schema.GROUPS.find(g => g.id === root.group).title
+            elide: Text.ElideRight
+            color: Theme.fg
+            font.family: Theme.fontFamilySans
+            font.pixelSize: Theme.fs(16)
+            font.weight: Font.DemiBold
+        }
+
+        // the settings of the page; inset below the header and above the bottom
+        // radius so clipping stays cleanly inside the pane's margins
         Flickable {
             id: content
             x: root.sideW + 1
-            y: 0
+            y: pageTitle.y + pageTitle.height + 12
             width: parent.width - x
-            height: parent.height
+            height: parent.height - y - 16
             contentWidth: width
-            contentHeight: body.implicitHeight + 36
+            contentHeight: body.implicitHeight + 4
             clip: true
             boundsBehavior: Flickable.StopAtBounds
 
             Column {
                 id: body
                 x: 20
-                y: 18
+                y: 0
                 width: content.width - 40
                 spacing: 12
 
-                Text {
-                    text: Schema.GROUPS.find(g => g.id === root.group).title
-                    color: Theme.fg
-                    font.family: Theme.fontFamilySans
-                    font.pixelSize: Theme.fs(16)
-                    font.weight: Font.DemiBold
-                }
-
                 Rectangle {
+                    id: listBox
                     width: parent.width
                     height: list.implicitHeight
                     radius: Theme.r(16)
-                    color: Qt.alpha(Theme.fg, 0.05)
+                    color: Theme.softSkin ? Theme.surfaceElevated : Qt.alpha(Theme.fg, 0.05)
+                    border.width: Theme.softSkin ? Theme.bw(1) : 0
+                    border.color: Theme.surfaceBorder
 
                     Column {
                         id: list
                         width: parent.width
 
                         Repeater {
+                            id: rowRepeater
                             model: root.rows
 
                             Column {
@@ -273,9 +392,11 @@ PanelWindow {
                                 required property var modelData
                                 required property int index
                                 width: list.width
+                                function focusField() { settingRow.focusField() }
                                 // hidden, not taken out of the model, so that the row of
                                 // the bar style is not rebuilt under the click that changes it
                                 visible: Schema.appliesTo(modelData, UserSettings.barStyle)
+                                    && (!modelData.requires || UserSettings[modelData.requires] === true)
 
                                 // a thin rule between the rows
                                 Rectangle {
@@ -286,8 +407,11 @@ PanelWindow {
                                     color: Qt.alpha(Theme.fg, 0.06)
                                 }
                                 SettingRow {
+                                    id: settingRow
                                     width: parent.width
                                     def: item.modelData
+                                    focused: root.selectedKey === item.modelData.key
+                                    onEditDone: keys.forceActiveFocus()
                                 }
                             }
                         }

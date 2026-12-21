@@ -9,6 +9,8 @@ Item {
     id: row
 
     required property var def
+    property bool focused: false
+    signal editDone()
 
     readonly property bool isBool: def.type === "bool"
     readonly property bool isText: def.type === "text"
@@ -20,6 +22,29 @@ Item {
     readonly property bool alwaysOn: (def.alwaysOn ?? []).includes(UserSettings.barStyle)
 
     implicitHeight: isNumber ? 66 : 44
+
+    // Focuses the inline text input when activated from the keyboard.
+    function focusField() {
+        if (isText)
+            field.forceActiveFocus()
+    }
+
+    // Subtle highlight + left accent bar while keyboard-focused.
+    Rectangle {
+        anchors.fill: parent
+        radius: Theme.r(10)
+        visible: row.focused
+        color: Qt.alpha(Theme.accent, 0.10)
+
+        Rectangle {
+            x: 3
+            y: 8
+            width: 3
+            height: parent.height - 16
+            radius: Theme.full(width)
+            color: Theme.accent
+        }
+    }
 
     // a number from the position on the track, held to the range and the step
     function at(x, w) {
@@ -93,6 +118,12 @@ Item {
             font.pixelSize: Theme.fs(12)
 
             function revert() { text = Qt.binding(() => row.isText ? row.value : "") }
+            onAccepted: {
+                if (text.trim() !== row.value)
+                    UserSettings.set(row.def.key, text)
+                revert()
+                row.editDone()
+            }
             onEditingFinished: {
                 if (text.trim() !== row.value)
                     UserSettings.set(row.def.key, text)
@@ -100,7 +131,8 @@ Item {
             }
             Keys.onEscapePressed: event => {
                 revert()
-                event.accepted = false
+                row.editDone()
+                event.accepted = true
             }
         }
     }

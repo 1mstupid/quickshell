@@ -18,8 +18,8 @@ PanelWindow {
         .reverse()
     readonly property var shown: toasts.slice(0, maxCards)
     readonly property int hidden: toasts.length - shown.length
-    // translucent under the Liquid glass setting, so a compositor blur shows through the cards
-    readonly property color cardFill: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 0.94)
+    // Matches the bar and floating panels across all skins and Transparency / Liquid glass.
+    readonly property color cardFill: Qt.alpha(Theme.notchBg, Theme.barAlpha)
 
     screen: PillState.originScreen
     // the focus notch's strip and panel cover these cards, so they step aside while it holds the pill
@@ -89,8 +89,10 @@ PanelWindow {
                     height: 14
                     radius: Theme.full(height)
                     color: root.cardFill
-                    border.width: Theme.outlined ? Theme.outlineWidth : 0
-                    border.color: Theme.outlineColor
+                    border.width: Theme.outlined ? Theme.outlineWidth : (Theme.softSkin || Theme.glass ? Theme.bw(1) : 0)
+                    border.color: Theme.outlined ? Theme.outlineColor
+                        : Theme.glass ? Qt.alpha("#ffffff", Theme.light ? 0.55 : 0.22)
+                        : Theme.surfaceBorder
                     clip: true
 
                     Component.onCompleted: opening.start()

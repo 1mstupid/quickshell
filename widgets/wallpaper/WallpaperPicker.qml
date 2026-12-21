@@ -6,64 +6,68 @@ import Quickshell.Wayland
 import "../../services"
 import "../../services/WallpaperPalette.js" as Palette
 import "../../widgets/colorscheme/Colorschemes.js" as Schemes
-import "../notch"
+import "../common"
 import "Fuzzy.js" as Fuzzy
 
-// The wallpaper picker: a carousel of the images in ~/.local/share/wallpapers, in the
-// band that grows out of the bar pill. Type to search the file names (fuzzy, in all the
-// folders), Left and Right move, Enter applies, Escape clears the search, then closes. It
-// opens on the wallpaper in use, which is remembered in ~/.local/state/lumin/wallpaper-current,
-// and shows the folder that wallpaper is in: a colorscheme's folder (wallpapers/<scheme>/) after
-// the scheme was chosen, since choosing one picks a wallpaper from it.
-Item {
+// The wallpaper picker: standalone Overlay window positioned dynamically by
+// `UserSettings.wallpaperPos` (default: center). Shows a horizontal carousel on
+// top/bottom/center (Left/Right keys) and switches to a vertical carousel on
+// left/right sidebars (Up/Down keys). Type to fuzzy-search, Enter applies, Escape clears/closes.
+PanelWindow {
     id: root
 
-    // a child of the origin bar's window (Bar.qml), so the card drops from the pill with no seam;
-    // the bar's window takes keys and clicks for it
+    screen: PillState.originScreen
     visible: false
-    anchors.fill: parent
 
-    // the panel, and the layout inside it: pad, header, gap, carousel, gap, name, pad
-    // wide enough for seven cards in full: the centre one and three each side, with the
-    // next one each side cut by the carousel's clip. On a narrower screen more of the
-    // outer ones are cut off.
-    property int bandWidth: Math.min(1050, root.width - 48)
-    property int bandHeight: 230
+    anchors {
+        top: true
+        bottom: true
+        left: true
+        right: true
+    }
+    color: "transparent"
+    exclusionMode: ExclusionMode.Ignore
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: root.visible && PillState.owner === "wallpapers" ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.namespace: "quickshell-wallpapers"
+
+    // Switches to a vertical sidebar carousel when placed on the left or right edge.
+    readonly property bool vertical: UserSettings.wallpaperPos === "left" || UserSettings.wallpaperPos === "right"
     property int pad: 14
     property int headerH: 22
-    property int carouselH: 140
     property int cardWidth: 240
     property int cardHeight: 140
     property int nameH: 18
+    property int bandWidth: vertical ? (cardWidth + 2 * pad) : Math.min(1050, root.width - 48)
+    property int bandHeight: vertical ? Math.min(720, root.height - 96) : 230
+    property int carouselH: vertical ? Math.max(cardHeight, bandHeight - 2 * pad - headerH - 12 - 10 - nameH) : 140
 
     readonly property string dirPath: Quickshell.env("HOME") + "/Pictures/Wallpapers"
 
-    // carousel spacing: gap between neighbouring cards, and how fast they shrink. The
-    // first step is steep and the rest are flat, so the centre card stands out and the
-    // others pack close.
+    // Carousel spacing: gap between neighbouring cards, and how fast they shrink.
     property real gap: 12
     property real minScale: 0.6
     property real scaleStep: 0.3
 
-    // where the card grows from: the pill, or the card of the panel that gave way to this one
-    property real startW: PillState.pillWidth
-    property real startH: PillState.pillHeight
-    // 1 while the images show; they fade first when another panel takes the pill
-    property real imagesOut: 1
-
-    // 0 = the bar pill, 1 = the full band
+    // 0 = closed, 1 = open
     property real t: 0
-    // a card closed back to the pill is hidden there: the elastic close reaches the pill early, and
-    // a card left over it hid the bar's content until the morph finished
-    onTChanged: if (morph.running && morph.to === 0 && t <= 0) visible = false
 
     property var wallpapers: []
     // the search: typed straight away, there is no field to focus
     property string query: ""
     // the folder in view: the one the wallpaper in use is in ("wallpaper" is the top level).
     // Choosing a colorscheme picks a wallpaper from its folder, so this follows the scheme.
-    // Active wallpaper pool, determined by the current theme mode.
+    // Active wallpaper pool, determined by the current theme mode and active scheme.
     readonly property string modeFolder: lightMode ? "light" : "dark"
+    // Active colorscheme id from `schemeFile`; "system" opens the pool to every wallpaper.
+    property string currentScheme: ""
+    readonly property bool isSystemScheme: currentScheme === "system"
+
+    function hasModeFolder(path) {
+        const rel = path.substring(root.dirPath.length + 1)
+        const parts = rel.split("/")
+        return parts.length >= 3 && (parts[1] === "dark" || parts[1] === "light")
+    }
 
     function isInMode(path) {
         const rel = path.substring(root.dirPath.length + 1)
@@ -71,12 +75,15 @@ Item {
         return parts.length >= 3 && parts[1] === modeFolder
     }
 
-    readonly property string group: modeFolder
+    readonly property string group: isSystemScheme ? ("all · " + modeFolder) : modeFolder
     readonly property bool inFolder: true
 
-    // Search only within the active mode.
+    // Under the System scheme, browse every wallpaper in the active mode (plus uncategorized
+    // top-level images); otherwise stay inside the current scheme's folder.
     readonly property var browsed: wallpapers.filter(p =>
-        schemeOf(currentPath) === schemeOf(p) && isInMode(p)
+        isSystemScheme
+            ? (isInMode(p) || !hasModeFolder(p))
+            : (schemeOf(currentPath) === schemeOf(p) && isInMode(p))
     )
 
     readonly property var shown: query === ""
@@ -113,6 +120,19 @@ Item {
         onFileChanged: reload()
         onLoaded: root.lightMode = text().trim() === "light"
     }
+
+    // Watches the active scheme id so System keeps its full wallpaper pool and is not
+    // overwritten by a wallpaper's parent scheme folder when applying a new image.
+    FileView {
+        path: root.schemeFile
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: {
+            root.currentScheme = text().trim()
+            if (!root.visible)
+                root.focusCurrent()
+        }
+    }
     property string applyingPath: ""
     property bool randomPending: false
 
@@ -121,12 +141,13 @@ Item {
         return Math.max(minScale, 1 - scaleStep * Math.abs(u))
     }
 
-    // centre-to-centre distance from the card `k` slots out to the one `k+1` slots out
+    // Centre-to-centre distance along the active carousel axis (horizontal or vertical).
     function pitch(k) {
-        return cardWidth * (scaleAt(k) + scaleAt(k + 1)) / 2 + gap
+        const span = vertical ? cardHeight : cardWidth
+        return span * (scaleAt(k) + scaleAt(k + 1)) / 2 + gap
     }
 
-    // horizontal offset of a card `u` slots from the centre; fractional u interpolates
+    // Offset along the active axis for a card `u` slots from centre; fractional u interpolates.
     function offsetFor(u) {
         const a = Math.abs(u)
         const whole = Math.floor(a)
@@ -150,6 +171,8 @@ Item {
       return parts.length >= 3 ? parts[0] : "wallpaper"
     }
     function browse(current) {
+        if (isSystemScheme)
+            return wallpapers.filter(p => isInMode(p) || !hasModeFolder(p))
         const scheme = schemeOf(current)
         return wallpapers.filter(p =>
             schemeOf(p) === scheme && isInMode(p)
@@ -186,21 +209,13 @@ Item {
             keyHost.forceActiveFocus()
     }
 
-    // another panel took the pill, so this one gives way
+    // Mutual exclusion: close when another overlay opens or the screen locks.
     Connections {
         target: PillState
         function onOwnerChanged() {
-            if (PillState.owner !== "wallpapers" && root.visible) {
-                // a panel took the pill: hand our card over, or shrink back when nothing did
-                if (PillState.handsOver("wallpapers")) root.giveWay()
-                else root.close()
-            }
+            if (PillState.owner !== "wallpapers" && root.visible)
+                root.close()
         }
-    }
-
-    // the lock is about to take the screen: the picker closes back into the pill first
-    Connections {
-        target: PillState
         function onLockingChanged() {
             if (PillState.locking && root.visible)
                 root.close()
@@ -212,10 +227,6 @@ Item {
         if (!PillState.claim("wallpapers"))
             return
         Sounds.play("open")
-        const from = PillState.takeOver()
-        startW = from.w
-        startH = from.h
-        imagesOut = 1
         visible = true
         morph.stop()
         morph.from = root.t
@@ -223,24 +234,10 @@ Item {
         morph.start()
     }
 
-    // another panel took the pill: hand this card over and step aside at once, so the next
-    // panel grows from the card's current size instead of from the pill
-    function giveWay() {
-        PillState.takeoverW = card.width
-        PillState.takeoverH = card.height
-        morph.stop()
-        visible = false
-        t = 0
-        imagesOut = 1
-    }
-
     function close() {
-        if (visible)
-            Sounds.play("close")
-        if (PillState.owner === "wallpapers")
-            PillState.returning = true
-        startW = PillState.pillWidth
-        startH = PillState.pillHeight
+        if (!visible)
+            return
+        Sounds.play("close")
         morph.stop()
         morph.from = root.t
         morph.to = 0
@@ -282,7 +279,7 @@ Item {
         target: root
         property: "t"
         duration: PillState.morphMs
-        easing.type: PillState.openEase
+        easing.type: frame.flush ? PillState.openEase : Easing.OutCubic
         easing.period: PillState.easePeriod
         onFinished: {
             if (root.t < 0.5) {
@@ -355,6 +352,7 @@ Item {
         focus: true
 
         Keys.onPressed: event => {
+            const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
             const enter = event.key === Qt.Key_Return || event.key === Qt.Key_Enter
             if (event.key === Qt.Key_Escape) {
                 if (root.query !== "") {
@@ -365,16 +363,28 @@ Item {
                 } else {
                     root.close()
                 }
+            } else if (ctrl && event.key === Qt.Key_R) {
+                root.applyRandom()
+            } else if (ctrl && (event.key === Qt.Key_P || event.key === Qt.Key_H || event.key === Qt.Key_K)) {
+                root.moveBy(-1, event.isAutoRepeat)
+            } else if (ctrl && (event.key === Qt.Key_N || event.key === Qt.Key_L || event.key === Qt.Key_J)) {
+                root.moveBy(1, event.isAutoRepeat)
+            } else if (event.key === Qt.Key_Home && root.shown.length > 0) {
+                root.currentIndex = 0
+                Sounds.play("slide")
+            } else if (event.key === Qt.Key_End && root.shown.length > 0) {
+                root.currentIndex = root.shown.length - 1
+                Sounds.play("slide")
             } else if (event.key === Qt.Key_Backspace) {
                 root.query = root.query.slice(0, -1)
-            } else if (event.key === Qt.Key_Left) {
+            } else if ((!root.vertical && event.key === Qt.Key_Left) || (root.vertical && event.key === Qt.Key_Up)) {
                 root.moveBy(-1, event.isAutoRepeat)
-            } else if (event.key === Qt.Key_Right) {
+            } else if ((!root.vertical && event.key === Qt.Key_Right) || (root.vertical && event.key === Qt.Key_Down)) {
                 root.moveBy(1, event.isAutoRepeat)
             } else if (enter) {
                 if (root.shown.length > 0)
                     root.apply(root.shown[root.currentIndex])
-            } else if (event.text.length > 0 && event.text.charCodeAt(0) >= 0x20) {
+            } else if (!ctrl && event.text.length > 0 && event.text.charCodeAt(0) >= 0x20) {
                 root.query += event.text
             } else {
                 return
@@ -383,299 +393,300 @@ Item {
         }
     }
 
-    // the card: starts exactly over the bar pill, then widens into the band
-    // the outline is a notch, drawn behind the card and sized to it
-    Notch {
-        glow: true
-        highlight: true
-        shadow: true
-        id: outline
-        bodyWidth: card.width
-        bodyHeight: card.height
-        x: card.x - bodyX
-        y: card.y
+    // Click outside the picker closes it.
+    MouseArea {
+        anchors.fill: parent
+        onClicked: root.close()
     }
 
-    // the side islands give way to the card's width
-    Binding {
-        target: PillState
-        property: "cardWidth"
-        value: card.width
-        when: PillState.owner === "wallpapers"
-    }
+    PanelFrame {
+        id: frame
+        position: UserSettings.wallpaperPos
+        contentW: root.bandWidth
+        contentH: root.bandHeight
+        progress: root.t
 
-    // the card gives the layout its geometry; the notch above is what's drawn
-    Rectangle {
-        id: card
+        // header: the magnifier, what is typed (or what to type), then the folder in view and shuffle
+        Item {
+            id: header
+            x: root.pad
+            y: root.pad
+            width: Math.max(0, parent.width - 2 * root.pad)
+            height: root.headerH
 
-        readonly property real fromW: root.startW
-        readonly property real fromH: root.startH
-
-        width: fromW + (root.bandWidth - fromW) * Math.max(0, root.t)
-        height: fromH + (root.bandHeight - fromH) * Math.max(0, root.t)
-        x: (root.width - width) / 2
-        y: PillState.cardY(height, root.height)
-        color: "transparent"
-    }
-
-    // only the band takes clicks: the bar's window masks its input to this while the picker is open
-    readonly property Item maskItem: outline
-
-    // header: the magnifier, what is typed (or what to type), then the folder in view and
-    // shuffle. Fades in during the second half of the morph, like the carousel.
-    Item {
-        id: header
-        x: card.x + root.pad
-        y: card.y + root.pad
-        width: Math.max(0, card.width - 2 * root.pad)
-        height: root.headerH
-        opacity: Math.max(0, (root.t - 0.5) * 2)
-
-        Text {
-            id: glass
-            anchors.verticalCenter: parent.verticalCenter
-            text: "󰍉"
-            color: Qt.alpha(Theme.fg, 0.5)
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.iconLg
-        }
-        Text {
-            id: typed
-            anchors.left: glass.right
-            anchors.leftMargin: 12
-            anchors.right: actions.left
-            anchors.rightMargin: 12
-            anchors.verticalCenter: parent.verticalCenter
-            text: root.query !== "" ? root.query : "Search wallpapers…"
-            elide: Text.ElideRight
-            color: root.query !== "" ? Theme.fg : Qt.alpha(Theme.fg, 0.4)
-            font.family: Theme.fontFamilySans
-            font.pixelSize: Theme.fs(13)
-        }
-        // the caret: after the text, or at the start of the placeholder
-        Rectangle {
-            x: typed.x + (root.query !== "" ? Math.min(typed.contentWidth, typed.width) + 1 : -1)
-            anchors.verticalCenter: parent.verticalCenter
-            width: 1
-            height: 14
-            color: Theme.accent
-        }
-
-        Row {
-            id: actions
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 12
-
-            // the folder in view: a colorscheme's, or all of them while searching
             Text {
+                id: glass
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.query !== "" ? "all" : root.inFolder ? root.group : ""
+                text: "󰍉"
                 color: Qt.alpha(Theme.fg, 0.5)
-                font.family: Theme.fontFamilySans
-                font.pixelSize: Theme.fs(12)
-            }
-            Text {
-                text: "󰒝"
-                color: shuffleMa.containsMouse ? Theme.accent : Qt.alpha(Theme.fg, 0.6)
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.iconLg
-                Behavior on color { ColorAnimation { duration: 120 } }
+            }
+            Text {
+                id: typed
+                anchors.left: glass.right
+                anchors.leftMargin: 12
+                anchors.right: actions.left
+                anchors.rightMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.query !== "" ? root.query : "Search wallpapers…"
+                elide: Text.ElideRight
+                color: root.query !== "" ? Theme.fg : Qt.alpha(Theme.fg, 0.4)
+                font.family: Theme.fontFamilySans
+                font.pixelSize: Theme.fs(13)
+            }
+            // the caret: after the text, or at the start of the placeholder
+            Rectangle {
+                x: typed.x + (root.query !== "" ? Math.min(typed.contentWidth, typed.width) + 1 : -1)
+                anchors.verticalCenter: parent.verticalCenter
+                width: 1
+                height: 14
+                color: Theme.accent
+            }
 
-                MouseArea {
-                    id: shuffleMa
-                    anchors.fill: parent
-                    anchors.margins: -6
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.applyRandom()
+            Row {
+                id: actions
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 12
+
+                // the folder in view: a colorscheme's, or all of them while searching
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.query !== "" ? "all" : root.inFolder ? root.group : ""
+                    color: Qt.alpha(Theme.fg, 0.5)
+                    font.family: Theme.fontFamilySans
+                    font.pixelSize: Theme.fs(12)
+                }
+                Text {
+                    text: "󰒝"
+                    color: shuffleMa.containsMouse ? Theme.accent : Qt.alpha(Theme.fg, 0.6)
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.iconLg
+                    Behavior on color { ColorAnimation { duration: 120 } }
+
+                    MouseArea {
+                        id: shuffleMa
+                        anchors.fill: parent
+                        anchors.margins: -6
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.applyRandom()
+                    }
                 }
             }
         }
-    }
 
-    // a thin rule between the search and the carousel
-    Rectangle {
-        x: header.x
-        y: header.y + root.headerH + 6
-        width: header.width
-        height: 1
-        color: Qt.alpha(Theme.fg, 0.08)
-        opacity: header.opacity
-    }
-
-    // carousel: cards are placed from their scaled widths, so neighbours
-    // take only the space they show. Fades in during the second half of the morph.
-    Item {
-        id: carousel
-        x: card.x + root.pad
-        y: card.y + root.pad + root.headerH + 12
-        width: Math.max(0, card.width - 2 * root.pad)
-        height: root.carouselH
-        clip: true
-        opacity: Math.min(root.imagesOut, Math.max(0, (root.t - 0.5) * 2))
-
-        // animated centre position, so moving between cards glides; the panels' elastic ease and
-        // bounce, so the carousel springs onto the card it lands on
-        property real pos: root.currentIndex
-        Behavior on pos {
-            NumberAnimation {
-                duration: PillState.morphMs
-                easing.type: PillState.openEase
-                easing.period: PillState.easePeriod
-            }
+        // a thin rule between the search and the carousel
+        Rectangle {
+            x: header.x
+            y: header.y + root.headerH + 6
+            width: header.width
+            height: 1
+            color: Qt.alpha(Theme.fg, 0.08)
         }
 
-        Repeater {
-            model: root.shown
+        // Carousel: horizontal on top/bottom/center, vertical sidebar strip on left/right.
+        Item {
+            id: carousel
+            x: root.pad
+            y: root.pad + root.headerH + 12
+            width: Math.max(0, parent.width - 2 * root.pad)
+            height: root.carouselH
+            clip: true
 
-            Item {
-                id: cell
-                required property int index
-                required property string modelData
+            property real pos: root.currentIndex
+            Behavior on pos {
+                NumberAnimation {
+                    duration: PillState.morphMs
+                    easing.type: PillState.openEase
+                    easing.period: PillState.easePeriod
+                }
+            }
 
-                // slots from the centre; fractional while the carousel is moving
-                readonly property real d: cell.index - carousel.pos
-                readonly property bool busy: root.applyingPath === modelData
-                readonly property bool current: root.currentIndex === cell.index
-                // only the cards near the centre load their image: a folder of large files
-                // decoded all at once is what made the thumbnails slow to appear
-                readonly property bool near: Math.abs(cell.index - root.currentIndex) <= 5
+            // Wheel scrolling moves along whichever axis is active.
+            WheelHandler {
+                property real sum: 0
+                onWheel: event => {
+                    const delta = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
+                    sum += delta
+                    if (Math.abs(sum) < 120)
+                        return
+                    root.moveBy(sum < 0 ? 1 : -1, false)
+                    sum = 0
+                }
+            }
 
-                width: root.cardWidth
-                height: root.cardHeight
-                x: carousel.width / 2 - width / 2 + root.offsetFor(d)
-                y: (carousel.height - height) / 2
-                scale: root.scaleAt(d)
-                opacity: Math.abs(d) > 4.5 ? 0 : Math.max(0.5, 1 - 0.15 * Math.abs(d))
-                // a card that cannot be seen is not drawn
-                visible: opacity > 0
+            Repeater {
+                model: root.shown
 
-                Rectangle {
-                    anchors.fill: parent
-                    radius: Theme.r(10)
-                    color: Qt.alpha(Theme.fg, 0.06)
+                Item {
+                    id: cell
+                    required property int index
+                    required property string modelData
 
-                    // hidden rounded shape, used only to mask the thumbnail
-                    Item {
-                        id: thumbMask
-                        anchors.fill: parent
-                        visible: false
-                        layer.enabled: true
+                    readonly property real d: cell.index - carousel.pos
+                    readonly property bool busy: root.applyingPath === modelData
+                    readonly property bool current: root.currentIndex === cell.index
+                    readonly property bool near: Math.abs(cell.index - root.currentIndex) <= 5
 
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: Theme.r(10)
-                            color: "white"
-                        }
-                    }
-
-                    Image {
-                        anchors.fill: parent
-                        source: cell.near ? "file://" + cell.modelData : ""
-                        sourceSize.width: root.cardWidth * 2
-                        fillMode: Image.PreserveAspectCrop
-                        asynchronous: true
-                        // fades in instead of popping in
-                        opacity: status === Image.Ready ? 1 : 0
-                        Behavior on opacity { NumberAnimation { duration: 160 } }
-                        layer.enabled: true
-                        layer.effect: MultiEffect {
-                            maskEnabled: true
-                            maskSource: thumbMask
-                        }
-                    }
+                    width: root.cardWidth
+                    height: root.cardHeight
+                    x: root.vertical ? (carousel.width - width) / 2
+                        : carousel.width / 2 - width / 2 + root.offsetFor(d)
+                    y: root.vertical ? carousel.height / 2 - height / 2 + root.offsetFor(d)
+                        : (carousel.height - height) / 2
+                    scale: root.scaleAt(d)
+                    opacity: Math.abs(d) > 4.5 ? 0 : Math.max(0.5, 1 - 0.15 * Math.abs(d))
+                    visible: opacity > 0
 
                     Rectangle {
                         anchors.fill: parent
                         radius: Theme.r(10)
-                        color: "transparent"
-                        border.width: Theme.bw(cell.busy ? 3 : cell.current ? 2 : 0)
-                        border.color: Theme.accent
+                        color: Qt.alpha(Theme.fg, 0.06)
 
-                        SequentialAnimation on opacity {
-                            running: cell.busy
-                            loops: Animation.Infinite
-                            alwaysRunToEnd: true
-                            NumberAnimation { to: 0.4; duration: 120 }
-                            NumberAnimation { to: 1.0; duration: 120 }
+                        Item {
+                            id: thumbMask
+                            anchors.fill: parent
+                            visible: false
+                            layer.enabled: true
+
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: Theme.r(10)
+                                color: "white"
+                            }
                         }
-                    }
 
-                    MouseArea {
-                        id: mouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: {
-                            root.currentIndex = cell.index
-                            root.apply(cell.modelData)
+                        Image {
+                            anchors.fill: parent
+                            source: cell.near ? "file://" + cell.modelData : ""
+                            sourceSize.width: root.cardWidth * 2
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                            opacity: status === Image.Ready ? 1 : 0
+                            Behavior on opacity { NumberAnimation { duration: 160 } }
+                            layer.enabled: true
+                            layer.effect: MultiEffect {
+                                maskEnabled: true
+                                maskSource: thumbMask
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: Theme.r(10)
+                            color: "transparent"
+                            border.width: Theme.bw(cell.busy ? 3 : cell.current ? 2 : 0)
+                            border.color: Theme.accent
+
+                            SequentialAnimation on opacity {
+                                running: cell.busy
+                                loops: Animation.Infinite
+                                alwaysRunToEnd: true
+                                NumberAnimation { to: 0.4; duration: 120 }
+                                NumberAnimation { to: 1.0; duration: 120 }
+                            }
+                        }
+
+                        MouseArea {
+                            id: mouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: {
+                                root.currentIndex = cell.index
+                                root.apply(cell.modelData)
+                            }
                         }
                     }
                 }
             }
-        }
 
-        // the cards dissolve into the panel at both ends. The fade is the panel colour at a
-        // rising alpha, and it is what shows how far the list goes on, so it is strong at
-        // the very edge. It takes no clicks.
-        Rectangle {
-            anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            width: parent.width * 0.25
-            // under glass the blur would show these as a box; the cards just end at the edge
-            visible: !UserSettings.liquidGlass
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: Qt.alpha(Theme.bg, 0.95) }
-                GradientStop { position: 0.4; color: Qt.alpha(Theme.bg, 0.55) }
-                GradientStop { position: 1.0; color: Qt.alpha(Theme.bg, 0) }
+            // Horizontal edge fades (dissolving into the panel surface colour).
+            Rectangle {
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: parent.width * 0.25
+                visible: !root.vertical && !Theme.transparent
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.0; color: Qt.alpha(frame.fillColor, 0.95) }
+                    GradientStop { position: 0.4; color: Qt.alpha(frame.fillColor, 0.55) }
+                    GradientStop { position: 1.0; color: Qt.alpha(frame.fillColor, 0) }
+                }
+            }
+            Rectangle {
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: parent.width * 0.25
+                visible: !root.vertical && !Theme.transparent
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.0; color: Qt.alpha(frame.fillColor, 0) }
+                    GradientStop { position: 0.6; color: Qt.alpha(frame.fillColor, 0.55) }
+                    GradientStop { position: 1.0; color: Qt.alpha(frame.fillColor, 0.95) }
+                }
+            }
+
+            // Vertical edge fades for left/right sidebar mode.
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                height: parent.height * 0.18
+                visible: root.vertical && !Theme.transparent
+                gradient: Gradient {
+                    orientation: Gradient.Vertical
+                    GradientStop { position: 0.0; color: Qt.alpha(frame.fillColor, 0.95) }
+                    GradientStop { position: 0.45; color: Qt.alpha(frame.fillColor, 0.55) }
+                    GradientStop { position: 1.0; color: Qt.alpha(frame.fillColor, 0) }
+                }
+            }
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: parent.height * 0.18
+                visible: root.vertical && !Theme.transparent
+                gradient: Gradient {
+                    orientation: Gradient.Vertical
+                    GradientStop { position: 0.0; color: Qt.alpha(frame.fillColor, 0) }
+                    GradientStop { position: 0.55; color: Qt.alpha(frame.fillColor, 0.55) }
+                    GradientStop { position: 1.0; color: Qt.alpha(frame.fillColor, 0.95) }
+                }
             }
         }
-        Rectangle {
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            width: parent.width * 0.25
-            // under glass the blur would show these as a box; the cards just end at the edge
-            visible: !UserSettings.liquidGlass
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: Qt.alpha(Theme.bg, 0) }
-                GradientStop { position: 0.6; color: Qt.alpha(Theme.bg, 0.55) }
-                GradientStop { position: 1.0; color: Qt.alpha(Theme.bg, 0.95) }
+
+        // under the carousel: the file name on the left, which of how many on the right
+        Item {
+            x: root.pad
+            y: carousel.y + root.carouselH + 10
+            width: Math.max(0, parent.width - 2 * root.pad)
+            height: root.nameH
+
+            Text {
+                anchors.left: parent.left
+                anchors.right: count.left
+                anchors.rightMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+                elide: Text.ElideRight
+                text: root.shown.length > 0 ? root.nameOf(root.shown[root.currentIndex])
+                    : root.query !== "" ? "Nothing matches" : ""
+                color: Qt.alpha(Theme.fg, 0.7)
+                font.family: Theme.fontFamilySans
+                font.pixelSize: Theme.fs(12)
             }
-        }
-    }
-
-    // under the carousel: the file name on the left, which of how many on the right
-    Item {
-        x: card.x + root.pad
-        y: carousel.y + root.carouselH + 10
-        width: Math.max(0, card.width - 2 * root.pad)
-        height: root.nameH
-        opacity: Math.max(0, (root.t - 0.5) * 2)
-
-        Text {
-            anchors.left: parent.left
-            anchors.right: count.left
-            anchors.rightMargin: 12
-            anchors.verticalCenter: parent.verticalCenter
-            elide: Text.ElideRight
-            text: root.shown.length > 0 ? root.nameOf(root.shown[root.currentIndex])
-                : root.query !== "" ? "Nothing matches" : ""
-            color: Qt.alpha(Theme.fg, 0.7)
-            font.family: Theme.fontFamilySans
-            font.pixelSize: Theme.fs(12)
-        }
-        Text {
-            id: count
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            text: (root.shown.length > 0 ? root.currentIndex + 1 : 0) + "/" + root.shown.length
-            color: Qt.alpha(Theme.fg, 0.4)
-            font.family: Theme.fontFamilySans
-            font.pixelSize: Theme.fs(11)
+            Text {
+                id: count
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                text: (root.shown.length > 0 ? root.currentIndex + 1 : 0) + "/" + root.shown.length
+                color: Qt.alpha(Theme.fg, 0.4)
+                font.family: Theme.fontFamilySans
+                font.pixelSize: Theme.fs(11)
+            }
         }
     }
 
@@ -713,7 +724,8 @@ Item {
     }
 
     function finish(d) {
-        let targetScheme = root.schemeOf(root.applyingPath)
+        // Stay on "system" regardless of which scheme folder the chosen wallpaper lives in.
+        let targetScheme = root.isSystemScheme ? "system" : root.schemeOf(root.applyingPath)
         let result = null
 
         if (targetScheme !== "wallpaper") {

@@ -31,11 +31,17 @@ Canvas {
     readonly property color textColor: Theme.fg
     readonly property bool glowOn: Theme.glow
     readonly property bool outlined: Theme.outlined
+    readonly property bool glassEdge: Theme.glass && !outlined
+    // Crisp Soft hairline + top rim applies whenever Glow and Outlined are off.
+    readonly property bool softEdge: Theme.softSkin && !outlined && !glowOn && !glassEdge
     readonly property color outlineColor: Theme.outlineColor
     readonly property real outlineWidth: Theme.outlineWidth
+    readonly property color softBorderColor: Theme.surfaceBorder
+    readonly property color softHighlightColor: Theme.surfaceHighlight
+    readonly property bool isLight: Theme.light
 
     anchors.fill: parent
-    visible: glowOn || outlined
+    visible: glowOn || outlined || softEdge || glassEdge
 
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()
@@ -43,8 +49,13 @@ Canvas {
     onTextColorChanged: requestPaint()
     onGlowOnChanged: requestPaint()
     onOutlinedChanged: requestPaint()
+    onGlassEdgeChanged: requestPaint()
+    onSoftEdgeChanged: requestPaint()
     onOutlineColorChanged: requestPaint()
     onOutlineWidthChanged: requestPaint()
+    onSoftBorderColorChanged: requestPaint()
+    onSoftHighlightColorChanged: requestPaint()
+    onIsLightChanged: requestPaint()
     onStrengthChanged: requestPaint()
     onSpreadChanged: requestPaint()
     onHairlineChanged: requestPaint()
@@ -105,6 +116,91 @@ Canvas {
             trace(ctx, x, y, w, h, 0)
             ctx.stroke()
             ctx.restore()
+            return
+        }
+
+        // Liquid glass edge: diagonal specular rim + subtle top glossy sheen.
+        if (glassEdge) {
+            ctx.save()
+            trace(ctx, 0, 0, width, height, 0)
+            ctx.clip()
+
+            if (edgeTop) {
+                const sheenH = Math.min(20, height * 0.35)
+                const gSheen = ctx.createLinearGradient(0, 0, 0, sheenH)
+                gSheen.addColorStop(0, String(Qt.alpha("#ffffff", isLight ? 0.42 : 0.12)))
+                gSheen.addColorStop(1, "#00000000")
+                ctx.fillStyle = gSheen
+                ctx.fillRect(0, 0, width, sheenH)
+            }
+
+            const gRim = ctx.createLinearGradient(0, 0, width, height)
+            gRim.addColorStop(0, String(Qt.alpha("#ffffff", isLight ? 0.85 : 0.30)))
+            gRim.addColorStop(0.45, String(Qt.alpha("#ffffff", isLight ? 0.35 : 0.10)))
+            gRim.addColorStop(1, String(Qt.alpha("#ffffff", isLight ? 0.65 : 0.20)))
+            ctx.lineWidth = 1.2
+            ctx.strokeStyle = gRim
+            trace(ctx, x + 0.6, y + 0.6, w - 1.2, h - 1.2, 0)
+            ctx.stroke()
+            ctx.restore()
+
+            if (fadeLeft > 0 || fadeRight > 0) {
+                const l = Math.min(0.5, fadeLeft / width), r = Math.max(0.5, 1 - fadeRight / width)
+                const g = ctx.createLinearGradient(0, 0, width, 0)
+                g.addColorStop(0, fadeLeft > 0 ? "#00000000" : "#ff000000")
+                g.addColorStop(l, "#ff000000")
+                g.addColorStop(r, "#ff000000")
+                g.addColorStop(1, fadeRight > 0 ? "#00000000" : "#ff000000")
+                ctx.globalCompositeOperation = "destination-in"
+                ctx.fillStyle = g
+                ctx.fillRect(0, 0, width, height)
+            }
+            return
+        }
+
+        // Soft skin edge: crisp 1px architectural hairline + faint top inner specular rim
+        // ("depth without shadows") in place of the accent edge glow.
+        if (softEdge) {
+            ctx.save()
+            trace(ctx, 0, 0, width, height, 0)
+            ctx.clip()
+
+            // Crisp 1px inset hairline along active edges.
+            ctx.lineWidth = 1
+            ctx.strokeStyle = String(softBorderColor)
+            trace(ctx, x + 0.5, y + 0.5, w - 1, h - 1, 0)
+            ctx.stroke()
+
+            // Delicate top catch-light fading smoothly out before the side corners.
+            if (edgeTop && width > 4) {
+                const inset = Math.min(Math.max(topLeft, topRight, 8), width / 2)
+                const gTop = ctx.createLinearGradient(0, 0, width, 0)
+                const stopL = Math.min(0.45, inset / width)
+                const stopR = Math.max(0.55, 1 - inset / width)
+                gTop.addColorStop(0, "#00000000")
+                gTop.addColorStop(stopL, String(softHighlightColor))
+                gTop.addColorStop(stopR, String(softHighlightColor))
+                gTop.addColorStop(1, "#00000000")
+                ctx.lineWidth = 1
+                ctx.strokeStyle = gTop
+                ctx.beginPath()
+                ctx.moveTo(0, 1.5)
+                ctx.lineTo(width, 1.5)
+                ctx.stroke()
+            }
+            ctx.restore()
+
+            if (fadeLeft > 0 || fadeRight > 0) {
+                const l = Math.min(0.5, fadeLeft / width), r = Math.max(0.5, 1 - fadeRight / width)
+                const g = ctx.createLinearGradient(0, 0, width, 0)
+                g.addColorStop(0, fadeLeft > 0 ? "#00000000" : "#ff000000")
+                g.addColorStop(l, "#ff000000")
+                g.addColorStop(r, "#ff000000")
+                g.addColorStop(1, fadeRight > 0 ? "#00000000" : "#ff000000")
+                ctx.globalCompositeOperation = "destination-in"
+                ctx.fillStyle = g
+                ctx.fillRect(0, 0, width, height)
+            }
             return
         }
 

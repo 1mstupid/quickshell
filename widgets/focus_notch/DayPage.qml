@@ -20,7 +20,52 @@ Item {
     // the notch that owns the state and the actions this page shows
     required property var notch
 
+    property int selectedIndex: 0
+
+    onVisibleChanged: if (visible) selectedIndex = 0
+
     function focusInput() { input.forceActiveFocus() }
+
+    // Keyboard navigation for Day tasks (j/k or arrows, Enter focuses, Space/x ticks, a or / adds).
+    function handleKey(event): bool {
+        if (input.activeFocus)
+            return false
+        const n = notch.rows.length
+        const k = event.key
+        if (k === Qt.Key_Down || k === Qt.Key_J) {
+            if (n > 0) {
+                selectedIndex = Math.min(n - 1, selectedIndex + 1)
+                dayList.positionViewAtIndex(selectedIndex, ListView.Contain)
+            }
+            return true
+        }
+        if (k === Qt.Key_Up || k === Qt.Key_K) {
+            if (n > 0) {
+                selectedIndex = Math.max(0, selectedIndex - 1)
+                dayList.positionViewAtIndex(selectedIndex, ListView.Contain)
+            }
+            return true
+        }
+        if ((k === Qt.Key_Return || k === Qt.Key_Enter) && n > 0) {
+            const idx = Math.max(0, Math.min(n - 1, selectedIndex))
+            Sounds.play("toggle")
+            notch.focusRow(notch.rows[idx])
+            return true
+        }
+        if ((k === Qt.Key_Space || k === Qt.Key_X) && n > 0) {
+            const idx = Math.max(0, Math.min(n - 1, selectedIndex))
+            if (notch.rowClearable(notch.rows[idx])) {
+                Sounds.play("done")
+                notch.tickRow(notch.rows[idx])
+            }
+            return true
+        }
+        if (k === Qt.Key_A || k === Qt.Key_Slash) {
+            focusInput()
+            return true
+        }
+        return false
+    }
 
     // what is left to do: tasks and the schedule's blocks, scrolling when long
     Item {
@@ -61,10 +106,12 @@ Item {
             delegate: Item {
                 id: dayRowItem
                 required property var modelData
+                required property int index
 
                 readonly property bool isSlot: modelData.kind === "slot"
                 readonly property bool inFocus: TaskFocus.sameTask(modelData)
                 readonly property bool isNow: modelData.due === Todo.today && modelData.title === Schedule.currentTitle
+                readonly property bool selected: page.selectedIndex === index
                 // p1, p2 and p3 keep their colours; the rest get one of their own
                 readonly property color tint: modelData.late || modelData.priority === 1 ? Theme.red
                     : modelData.priority === 2 ? Theme.accent
@@ -86,7 +133,9 @@ Item {
                     radius: Theme.r(8)
                     color: dayRowItem.inFocus ? Qt.alpha(Theme.accent, 0.14)
                          : dayRowItem.isNow ? Qt.alpha(Theme.accent, 0.07)
-                         : rowHover.hovered ? Qt.alpha(Theme.fg, 0.06) : "transparent"
+                         : rowHover.hovered || dayRowItem.selected ? Qt.alpha(Theme.fg, 0.08) : "transparent"
+                    border.width: dayRowItem.selected ? Theme.bw(1) : 0
+                    border.color: Qt.alpha(Theme.accent, 0.7)
                     Behavior on color { ColorAnimation { duration: 120 } }
                 }
 

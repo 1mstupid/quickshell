@@ -14,14 +14,17 @@ Rectangle {
     property string name: ""
     signal picked(string value)
 
-    readonly property int segmentW: 72
+    // Shrinks per-option width for 4-5 choices (e.g. panel positions) so rows never crowd labels.
+    readonly property int segmentW: options.length >= 5 ? 54 : options.length === 4 ? 62 : 72
     readonly property int pad: 2
     readonly property int index: options.findIndex(o => o.value === value)
 
     implicitWidth: options.length * segmentW + 2 * pad
     implicitHeight: 28
     radius: Theme.full(height)
-    color: Qt.alpha(Theme.fg, 0.08)
+    color: Theme.surfaceRecessed
+    border.width: Theme.softSkin ? Theme.bw(1) : 0
+    border.color: Theme.surfaceBorder
 
     Rectangle {
         visible: choice.index >= 0
@@ -30,7 +33,9 @@ Rectangle {
         width: choice.segmentW
         height: choice.height - 2 * choice.pad
         radius: Theme.full(height)
-        color: Theme.accent
+        color: Theme.softSkin ? Theme.surfaceElevated : Theme.accent
+        border.width: Theme.softSkin ? Theme.bw(1) : 0
+        border.color: Theme.surfaceBorderStrong
         Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
     }
 
@@ -55,9 +60,12 @@ Rectangle {
                 Text {
                     anchors.centerIn: parent
                     text: option.modelData.label
-                    color: option.on ? Theme.bg : Theme.fg
+                    color: Theme.softSkin
+                        ? (option.on ? Theme.fg : Qt.alpha(Theme.fg, 0.6))
+                        : (option.on ? Theme.bg : Theme.fg)
                     font.family: Theme.fontFamilySans
-                    font.pixelSize: Theme.fs(12)
+                    font.pixelSize: Theme.fs(choice.options.length >= 5 ? 11 : 12)
+                    font.weight: Theme.softSkin && option.on ? Font.DemiBold : Font.Normal
                     Behavior on color { ColorAnimation { duration: 120 } }
                 }
                 MouseArea {

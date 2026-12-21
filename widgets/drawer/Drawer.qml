@@ -1,50 +1,45 @@
 import QtQuick
+import Quickshell
+import Quickshell.Wayland
 import "../../services"
-import "../notch"
+import "../common"
 
-// The control drawer: the control panel (ControlPage) in a card that grows out of the clock,
-// wherever the bar has it: a corner, a side island of the pill style or the center. An item
-// of the origin bar's window (Bar.qml). A click on a corner clock or
-// `qs ipc call drawer toggle` opens it (see DrawerState); Escape or a click outside closes it,
-// and Escape from one of its lists goes back to the switches first.
-Item {
+// The control drawer: standalone Overlay window hosting ControlPage in a dynamic PanelFrame
+// positioned by `UserSettings.drawerPos` (default: right sidebar). Floats in bar/pill styles
+// and attaches flush with notch shoulders in notch style. Toggled via clock click or
+// `qs ipc call drawer toggle`. Escape leaves an open sub-list first, then closes.
+PanelWindow {
     id: root
 
+    screen: PillState.originScreen
     visible: false
-    anchors.fill: parent
 
-    // ── Geometry ───────────────────────────────────────────────────────────
-    // "left", "center" or "right": the clock's place on the bar
-    readonly property string place: PillState.placeOf("drawer")
+    anchors {
+        top: true
+        bottom: true
+        left: true
+        right: true
+    }
+    color: "transparent"
+    exclusionMode: ExclusionMode.Ignore
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: root.visible && PillState.owner === "drawer" ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.namespace: "quickshell-drawer"
+
     readonly property int topPad: 14
-    readonly property int panelW: page.cardWidth
-    // as tall as the page's rows; a change on an open drawer is eased
     property real panelH: topPad + page.implicitHeight
     Behavior on panelH {
         enabled: root.t > 0.99
         NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
     }
 
-    // where the card grows from: the clock, or the card of the panel that gave way to this one
-    property real startW: 0
-    property real startH: 0
-    // 0 = the clock's notch, 1 = the full drawer
+    // 0 = closed, 1 = open
     property real t: 0
-    // a card closed back to the clock is hidden there: the elastic close reaches it early, and
-    // a card left over it would hide the bar's content until the morph finished
-    onTChanged: if (morph.running && morph.to === 0 && t <= 0) visible = false
 
-    // the whole screen takes input while it is open, to catch a click outside
-    readonly property Item maskItem: catcher
-
-    // ── Open / close ───────────────────────────────────────────────────────
     function openPanel() {
         if (!PillState.claim("drawer"))
             return
         Sounds.play("open")
-        const from = PillState.takeOver("drawer")
-        startW = from.w
-        startH = from.h
         visible = true
         keyHost.forceActiveFocus()
         morph.stop()
@@ -53,23 +48,10 @@ Item {
         morph.start()
     }
 
-    // another panel at the same place takes over: hand this card to it and step aside at once
-    function giveWay() {
-        PillState.takeoverW = card.width
-        PillState.takeoverH = card.height
-        morph.stop()
-        visible = false
-        t = 0
-    }
-
     function close() {
         if (!visible)
             return
         Sounds.play("close")
-        if (PillState.owner === "drawer")
-            PillState.returning = true
-        startW = PillState.originW("drawer")
-        startH = PillState.pillHeight
         morph.stop()
         morph.from = root.t
         morph.to = 0
@@ -81,7 +63,7 @@ Item {
         target: root
         property: "t"
         duration: PillState.morphMs
-        easing.type: PillState.openEase
+        easing.type: frame.flush ? PillState.openEase : Easing.OutCubic
         easing.period: PillState.easePeriod
         onFinished: {
             if (root.t < 0.5) {
@@ -102,78 +84,51 @@ Item {
         }
     }
 
-    // another panel took over, so this one gives way
+    // Mutual exclusion: another overlay opened, so this one closes cleanly.
     Connections {
         target: PillState
         function onOwnerChanged() {
-            if (PillState.owner !== "drawer" && root.visible) {
-                if (PillState.handsOver("drawer"))
-                    root.giveWay()
+            if (PillState.owner !== "drawer" && root.visible)
                 DrawerState.hide()
-            }
+        }
+        function onLockingChanged() {
+            if (PillState.locking && root.visible)
+                DrawerState.hide()
         }
     }
 
-    // a click outside the card closes the drawer
+    // Click outside the panel closes the drawer.
     MouseArea {
-        id: catcher
         anchors.fill: parent
         onClicked: DrawerState.hide()
     }
 
-    Notch {
-        glow: !Theme.skin.outline
-        highlight: true
-        shadow: !Theme.skin.outline
-        bodyWidth: card.width
-        bodyHeight: card.height
-        x: card.x - bodyX
-        y: card.y
-
-        leftShoulder: root.place !== "left"
-        rightShoulder: root.place !== "right"
-        bottomLeftSquare: Theme.skin.outline || root.place === "left"
-        bottomRightSquare: Theme.skin.outline || root.place === "right"
-    }
-
-    // the side islands give way to the card's width
-    Binding {
-        target: PillState
-        property: "cardWidth"
-        value: card.width
-        when: PillState.owner === "drawer"
-    }
-
-    Rectangle {
-        id: card
-
-        width: root.startW + (root.panelW - root.startW) * Math.max(0, root.t)
-        height: root.startH + (root.panelH - root.startH) * Math.max(0, root.t)
-        x: PillState.cardX("drawer", width, root.width)
-        y: PillState.cardY(height, root.height)
-        color: "transparent"
-        // open at full size the card holds its content, so the shadow below it can show
-        clip: root.t < 1
-
-        // clicks on the card stay on it, not on the catcher behind
-        MouseArea { anchors.fill: parent }
+    PanelFrame {
+        id: frame
+        position: UserSettings.drawerPos
+        contentW: page.cardWidth
+        contentH: root.panelH
+        progress: root.t
 
         Item {
             id: keyHost
             anchors.fill: parent
             focus: true
+            Keys.onPressed: event => {
+                if (page.handleKey(event))
+                    event.accepted = true
+            }
             Keys.onEscapePressed: {
                 if (!page.leaveView())
                     DrawerState.hide()
             }
 
-            // content fades in during the second half of the morph
             ControlPage {
                 id: page
-                x: root.place === "left" ? 0 : root.place === "right" ? parent.width - width
-                    : (parent.width - width) / 2
+                anchors.horizontalCenter: parent.horizontalCenter
                 y: root.topPad
-                opacity: Math.max(0, (root.t - 0.5) * 2)
+                onViewChanged: keyHost.forceActiveFocus()
+                onReclaimFocus: keyHost.forceActiveFocus()
             }
         }
     }

@@ -49,13 +49,219 @@ Item {
     property string view: ""
     readonly property bool inView: view !== ""
 
+    // Emitted when a nested input (like Wi-Fi password) finishes so the drawer's keyHost reclaims focus.
+    signal reclaimFocus()
+
     // Escape from a list goes back to the switches; false when there is no list to leave,
     // and then the drawer closes
     function leaveView(): bool {
         if (!inView)
             return false
+        if (view === "wifi" && subLoader.item && subLoader.item.pwFor !== "") {
+            subLoader.item.pwFor = ""
+            return true
+        }
         view = ""
         return true
+    }
+
+    // Ordered focusable tiles in the 2-column grid, matching their visual Grid order.
+    readonly property var visibleTiles: {
+        const out = []
+        if (UserSettings.wifi) out.push("wifi")
+        if (UserSettings.bluetooth) out.push("bluetooth")
+        if (UserSettings.vpn && Net.vpnCount > 0) out.push("vpn")
+        out.push("mute")
+        if (UserSettings.nightLight) out.push("nightLight")
+        if (UserSettings.keepAwake) out.push("keepAwake")
+        if (UserSettings.screenshot) out.push("screenshot")
+        out.push("theme")
+        return out
+    }
+
+    // Ordered focusable rows below the tile grid: sliders, open per-app mixer streams, and power profile.
+    readonly property var visibleRows: {
+        const out = []
+        if (UserSettings.brightness) out.push("brightness")
+        if (Volume.audio !== null) {
+            out.push("sound")
+            if (mixerOpen) {
+                for (let i = 0; i < playback.length; i++)
+                    out.push("stream:" + i)
+            }
+        }
+        if (showProfile) out.push("profile")
+        return out
+    }
+
+    readonly property var navItems: visibleTiles.concat(visibleRows)
+    property int focusIdx: 0
+    readonly property string focusedKey: navItems.length > 0
+        ? navItems[Math.max(0, Math.min(focusIdx, navItems.length - 1))] : ""
+
+    onNavItemsChanged: {
+        if (focusIdx >= navItems.length)
+            focusIdx = Math.max(0, navItems.length - 1)
+    }
+
+    // Executes the primary action for the currently focused control.
+    function activateFocused() {
+        const k = focusedKey
+        if (k === "wifi") {
+            Sounds.play("toggle")
+            if (Net.hasWifi) Net.toggleWifi()
+            else view = "wifi"
+        } else if (k === "bluetooth") {
+            if (Net.btPresent) { Sounds.play("toggle"); Net.toggleBluetooth() }
+        } else if (k === "vpn") {
+            Sounds.play("toggle")
+            view = "vpn"
+        } else if (k === "mute") {
+            Sounds.play("toggle")
+            Notifications.muted = !Notifications.muted
+        } else if (k === "nightLight") {
+            Sounds.play("toggle")
+            Power.setNightLight(!Power.nightLight)
+        } else if (k === "keepAwake") {
+            Sounds.play("toggle")
+            Power.setCaffeine(!Power.caffeine)
+        } else if (k === "screenshot") {
+            Sounds.play("toggle")
+            DrawerState.hide()
+            shot.restart()
+        } else if (k === "theme") {
+            Sounds.play("toggle")
+            Quickshell.execDetached(["quickshell", "-p", Quickshell.shellDir, "ipc", "call", "colorschemes", "toggleMode"])
+        } else if (k === "sound" && Volume.audio) {
+            Sounds.play("toggle")
+            Volume.audio.muted = !Volume.audio.muted
+        } else if (k.startsWith("stream:")) {
+            const idx = parseInt(k.slice(7))
+            if (playback[idx]?.audio) {
+                Sounds.play("toggle")
+                playback[idx].audio.muted = !playback[idx].audio.muted
+            }
+        } else if (k === "profile") {
+            const profiles = ["power-saver", "balanced", "performance"]
+            const next = (profiles.indexOf(Power.profile) + 1) % profiles.length
+            Sounds.play("toggle")
+            Power.setProfile(profiles[next])
+        }
+    }
+
+    // Opens the expandable sub-list/mixer for the focused control, if it has one.
+    function expandFocused() {
+        const k = focusedKey
+        if (k === "wifi" && Net.hasWifi) { Sounds.play("page"); view = "wifi"; return true }
+        if (k === "bluetooth" && Net.btPresent) { Sounds.play("page"); view = "bluetooth"; return true }
+        if (k === "vpn") { Sounds.play("page"); view = "vpn"; return true }
+        if (k === "sound" && Volume.audio !== null) { Sounds.play("page"); mixerOpen = !mixerOpen; return true }
+        return false
+    }
+
+    // Adjusts focused slider or steps power profile left/right.
+    function adjustFocused(delta) {
+        const k = focusedKey
+        const step = 0.05 * delta
+        if (k === "brightness") {
+            Sounds.play("slide")
+            Power.setBrightness(Math.max(1, Math.min(100, Power.brightness + delta * 5)))
+            return true
+        }
+        if (k === "sound" && Volume.audio) {
+            Sounds.play("slide")
+            Volume.audio.volume = Math.max(0, Math.min(1, Volume.audio.volume + step))
+            if (Volume.audio.muted) Volume.audio.muted = false
+            return true
+        }
+        if (k.startsWith("stream:")) {
+            const idx = parseInt(k.slice(7))
+            if (playback[idx]?.audio) {
+                Sounds.play("slide")
+                playback[idx].audio.volume = Math.max(0, Math.min(1, playback[idx].audio.volume + step))
+                if (playback[idx].audio.muted) playback[idx].audio.muted = false
+                return true
+            }
+        }
+        if (k === "profile") {
+            const profiles = ["power-saver", "balanced", "performance"]
+            const cur = Math.max(0, profiles.indexOf(Power.profile))
+            const next = Math.max(0, Math.min(profiles.length - 1, cur + delta))
+            if (next !== cur) {
+                Sounds.play("toggle")
+                Power.setProfile(profiles[next])
+            }
+            return true
+        }
+        return false
+    }
+
+    // Full keyboard navigation for Control Center (hjkl / arrows, Enter/Space, e/o expand, m mute).
+    function handleKey(event): bool {
+        if (inView) {
+            if (subLoader.item && subLoader.item.handleKey && subLoader.item.handleKey(event))
+                return true
+            if (event.key === Qt.Key_Backspace) {
+                leaveView()
+                return true
+            }
+            return false
+        }
+
+        const nTiles = visibleTiles.length
+        const nAll = navItems.length
+        if (nAll === 0)
+            return false
+
+        const k = event.key
+        const inTiles = focusIdx < nTiles
+
+        if (k === Qt.Key_Down || k === Qt.Key_J) {
+            if (inTiles) {
+                if (focusIdx + 2 < nTiles) focusIdx += 2
+                else if (nTiles < nAll) focusIdx = nTiles
+            } else if (focusIdx + 1 < nAll) {
+                focusIdx += 1
+            }
+            return true
+        }
+        if (k === Qt.Key_Up || k === Qt.Key_K) {
+            if (inTiles) {
+                if (focusIdx - 2 >= 0) focusIdx -= 2
+            } else if (focusIdx > nTiles) {
+                focusIdx -= 1
+            } else if (nTiles > 0) {
+                focusIdx = nTiles - 1
+            }
+            return true
+        }
+        if (k === Qt.Key_Left || k === Qt.Key_H) {
+            if (inTiles) {
+                if (focusIdx > 0) focusIdx -= 1
+                return true
+            }
+            return adjustFocused(-1)
+        }
+        if (k === Qt.Key_Right || k === Qt.Key_L) {
+            if (inTiles) {
+                if (focusIdx + 1 < nTiles) focusIdx += 1
+                return true
+            }
+            return adjustFocused(1)
+        }
+        if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
+            activateFocused()
+            return true
+        }
+        if (k === Qt.Key_E || k === Qt.Key_O) {
+            return expandFocused()
+        }
+        if (k === Qt.Key_M && Volume.audio) {
+            Sounds.play("toggle")
+            Volume.audio.muted = !Volume.audio.muted
+            return true
+        }
+        return false
     }
 
     // run once the drawer has closed, so it is not in the shot
@@ -99,6 +305,7 @@ Item {
             Net.refreshState()
             view = ""
             mixerOpen = false
+            focusIdx = 0
         }
     }
 
@@ -111,6 +318,7 @@ Item {
         property string title
         property string subtitle
         property bool active: false
+        property bool focused: false
         // 0 to 1 draws a ring round a smaller badge; below 0 there is none
         property real level: -1
         // with an arrow at the right that opens a list, apart from the tap
@@ -119,9 +327,15 @@ Item {
         signal expand()
 
         height: 48
-        radius: Theme.full(height)
-        color: Qt.alpha(Theme.fg, tileMouse.containsMouse ? 0.10 : 0.06)
+        // Soft skin swaps capsule pills for Needt-style squircle tiles with crisp 1px borders.
+        radius: Theme.softSkin ? Theme.r(14) : Theme.full(height)
+        color: Theme.softSkin
+            ? (tileMouse.containsMouse || tile.focused ? Theme.surfaceHover : Theme.surfaceElevated)
+            : Qt.alpha(Theme.fg, tileMouse.containsMouse || tile.focused ? 0.12 : 0.06)
+        border.width: tile.focused ? Theme.bw(1.5) : (Theme.softSkin ? Theme.bw(1) : 0)
+        border.color: tile.focused ? Theme.accent : (tile.active ? Qt.alpha(Theme.accent, 0.45) : Theme.surfaceBorder)
         Behavior on color { ColorAnimation { duration: 120 } }
+        Behavior on border.color { ColorAnimation { duration: 120 } }
 
         // keyboard hint tools find a target by its role
         Accessible.role: Accessible.Button
@@ -237,6 +451,7 @@ Item {
         property string readout
         // a muted look, for a muted output
         property bool dim: false
+        property bool focused: false
         property bool iconActive: false
         property bool expandable: false
         property bool expanded: false
@@ -247,7 +462,9 @@ Item {
 
         height: 62
         radius: Theme.r(16)
-        color: Qt.alpha(Theme.fg, 0.06)
+        color: Theme.softSkin ? Theme.surfaceElevated : Qt.alpha(Theme.fg, 0.06)
+        border.width: row.focused ? Theme.bw(1.5) : (Theme.softSkin ? Theme.bw(1) : 0)
+        border.color: row.focused ? Theme.accent : Theme.surfaceBorder
 
         Text {
             id: rowTitle
@@ -301,7 +518,7 @@ Item {
             width: parent.width - 16
             height: 26
             radius: Theme.r(13)
-            color: Qt.alpha(Theme.fg, 0.10)
+            color: Theme.softSkin ? Theme.surfaceRecessed : Qt.alpha(Theme.fg, 0.10)
             clip: true
 
             Rectangle {
@@ -370,12 +587,14 @@ Item {
         id: stream
 
         required property var node
+        property bool focused: false
         readonly property var audio: node.audio
 
         spacing: 0
 
         SliderRow {
             width: parent.width
+            focused: stream.focused
             title: stream.node.properties["application.name"] || stream.node.description || stream.node.name
             glyph: stream.audio.muted ? "󰝟" : "󰕾"
             value: Math.min(1, stream.audio.volume)
@@ -405,6 +624,7 @@ Item {
             Tile {
                 width: root.tileWidth
                 visible: UserSettings.wifi
+                focused: root.focusedKey === "wifi"
                 // without a wireless device this shows the wired link and only opens the list
                 expandable: Net.hasWifi
                 glyph: "󰖩"
@@ -424,6 +644,7 @@ Item {
                 width: root.tileWidth
                 // shown even without an adapter, so its absence is visible; it is dimmed and inert then
                 visible: UserSettings.bluetooth
+                focused: root.focusedKey === "bluetooth"
                 opacity: Net.btPresent ? 1 : 0.4
                 expandable: Net.btPresent
                 glyph: "󰂯"
@@ -439,6 +660,7 @@ Item {
             Tile {
                 width: root.tileWidth
                 visible: UserSettings.vpn && Net.vpnCount > 0
+                focused: root.focusedKey === "vpn"
                 glyph: "󰦝"
                 title: "VPN"
                 subtitle: Net.vpnActive.length === 0 ? "Off"
@@ -450,6 +672,7 @@ Item {
 
             Tile {
                 width: root.tileWidth
+                focused: root.focusedKey === "mute"
                 glyph: "󰂛"
                 title: "Mute"
                 subtitle: Notifications.muted ? "On" : "Off"
@@ -459,6 +682,7 @@ Item {
             Tile {
                 width: root.tileWidth
                 visible: UserSettings.nightLight
+                focused: root.focusedKey === "nightLight"
                 glyph: "󰖔"
                 title: "Night light"
                 subtitle: Power.nightLight ? "On" : "Off"
@@ -468,6 +692,7 @@ Item {
             Tile {
                 width: root.tileWidth
                 visible: UserSettings.keepAwake
+                focused: root.focusedKey === "keepAwake"
                 glyph: "󰅶"
                 title: "Keep awake"
                 subtitle: Power.caffeine ? "On" : "Off"
@@ -477,6 +702,7 @@ Item {
             Tile {
                 width: root.tileWidth
                 visible: UserSettings.screenshot
+                focused: root.focusedKey === "screenshot"
                 glyph: "󰄀"
                 title: "Screenshot"
                 onClicked: {
@@ -487,6 +713,7 @@ Item {
             // Dark/Light mode toggle tile
             Tile {
                 width: root.tileWidth
+                focused: root.focusedKey === "theme"
                 glyph: Theme.light ? "󰖨" : "󰔎"
                 title: "Theme"
                 subtitle: Theme.light ? "Light" : "Dark"
@@ -506,6 +733,7 @@ Item {
             SliderRow {
                 width: parent.width
                 visible: UserSettings.brightness
+                focused: root.focusedKey === "brightness"
                 title: "Display"
                 glyph: "󰃟"
                 value: Power.brightness / 100
@@ -516,6 +744,7 @@ Item {
             SliderRow {
                 width: parent.width
                 visible: Volume.audio !== null
+                focused: root.focusedKey === "sound"
                 title: "Sound"
                 glyph: Volume.muted ? "󰝟" : "󰕾"
                 value: Volume.audio ? Math.min(1, Volume.audio.volume) : 0
@@ -546,7 +775,9 @@ Item {
 
                     StreamRow {
                         required property var modelData
+                        required property int index
                         node: modelData
+                        focused: root.focusedKey === "stream:" + index
                         width: parent.width
                     }
                 }
@@ -561,44 +792,61 @@ Item {
             }
         }
 
-        // power profile: one of three, the current one filled
-        Row {
+        // power profile: one of three, the current one filled (or bordered elevated pill in Soft skin)
+        Rectangle {
             visible: !root.inView && root.showProfile
-            spacing: 4
+            width: col.width
+            height: Theme.softSkin ? 32 : 28
+            radius: Theme.full(height)
+            color: Theme.softSkin ? Theme.surfaceRecessed : "transparent"
+            border.width: root.focusedKey === "profile" ? Theme.bw(1.5) : (Theme.softSkin ? Theme.bw(1) : 0)
+            border.color: root.focusedKey === "profile" ? Theme.accent : Theme.surfaceBorder
 
-            Repeater {
-                model: [
-                    { label: "Quiet", key: "power-saver" },
-                    { label: "Balanced", key: "balanced" },
-                    { label: "Performance", key: "performance" }
-                ]
+            Row {
+                anchors.fill: parent
+                anchors.margins: Theme.softSkin ? 2 : 0
+                spacing: Theme.softSkin ? 2 : 4
 
-                Rectangle {
-                    id: seg
-                    required property var modelData
-                    readonly property bool current: Power.profile === modelData.key
+                Repeater {
+                    model: [
+                        { label: "Quiet", key: "power-saver" },
+                        { label: "Balanced", key: "balanced" },
+                        { label: "Performance", key: "performance" }
+                    ]
 
-                    width: (col.width - 2 * 4) / 3
-                    height: 28
-                    radius: Theme.r(14)
-                    color: current ? Theme.accent : Qt.alpha(Theme.fg, segMouse.containsMouse ? 0.10 : 0.06)
-                    Behavior on color { ColorAnimation { duration: 120 } }
+                    Rectangle {
+                        id: seg
+                        required property var modelData
+                        readonly property bool current: Power.profile === modelData.key
 
-                    Text {
-                        anchors.centerIn: parent
-                        text: seg.modelData.label
-                        color: seg.current ? Theme.bg : Theme.fg
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fs(11)
-                        font.bold: seg.current
-                    }
+                        width: (parent.width - 2 * parent.spacing) / 3
+                        height: parent.height
+                        radius: Theme.full(height)
+                        color: Theme.softSkin
+                            ? (current ? Theme.surfaceElevated : segMouse.containsMouse ? Qt.alpha(Theme.fg, 0.05) : "transparent")
+                            : (current ? Theme.accent : Qt.alpha(Theme.fg, segMouse.containsMouse ? 0.10 : 0.06))
+                        border.width: Theme.softSkin && current ? Theme.bw(1) : 0
+                        border.color: Theme.surfaceBorderStrong
+                        Behavior on color { ColorAnimation { duration: 120 } }
 
-                    MouseArea {
-                        id: segMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: Power.setProfile(seg.modelData.key)
+                        Text {
+                            anchors.centerIn: parent
+                            text: seg.modelData.label
+                            color: Theme.softSkin
+                                ? (seg.current ? Theme.fg : Qt.alpha(Theme.fg, 0.6))
+                                : (seg.current ? Theme.bg : Theme.fg)
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(11)
+                            font.bold: seg.current
+                        }
+
+                        MouseArea {
+                            id: segMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Power.setProfile(seg.modelData.key)
+                        }
                     }
                 }
             }
@@ -651,6 +899,7 @@ Item {
                 // the lists keep their own 10 px margins, so the loader reaches past
                 // the padding to line them up with the switches
                 Loader {
+                    id: subLoader
                     x: -10
                     width: parent.width + 20
                     height: parent.height
@@ -659,6 +908,11 @@ Item {
                                             : root.view === "bluetooth" ? "BluetoothPanel.qml"
                                             : root.view === "vpn" ? "VpnPanel.qml"
                                             : ""
+                }
+                Connections {
+                    target: subLoader.item
+                    ignoreUnknownSignals: true
+                    function onFocusBack() { root.reclaimFocus() }
                 }
             }
         }
