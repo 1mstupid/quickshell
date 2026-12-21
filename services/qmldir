@@ -21,3 +21,6 @@ singleton Recorder Recorder.qml
 
 singleton UserSettings UserSettings.qml
 singleton WidgetLayout WidgetLayout.qml
+singleton Quota Quota.qml
+singleton Luma Luma.qml
+singleton MpcQueue MpcQueue.qml

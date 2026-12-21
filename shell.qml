@@ -8,7 +8,9 @@ import "./services"
 import "./widgets/app_launcher"
 import "./widgets/bar"
 import "./widgets/bar/media"
+import "./widgets/clipboard"
 import "./widgets/clock"
+import "./widgets/drawer"
 import "./widgets/focus_notch"
 import "./widgets/frame"
 import "./widgets/border"
@@ -16,8 +18,10 @@ import "./widgets/notify"
 import "./widgets/habits"
 import "./widgets/journal"
 import "./widgets/layout"
+import "./widgets/luma"
 import "./widgets/lyrics"
 import "./widgets/metrics"
+import "./widgets/quota"
 import "./widgets/lock"
 import "./widgets/power_menu"
 import "./widgets/progress"
@@ -35,6 +39,16 @@ ShellRoot {
 
 
     PowerMenu {}
+
+    Drawer {}
+
+    WallpaperPicker {}
+
+    ColorschemePicker {}
+
+    AppLauncher {}
+
+    ClipboardPanel {}
 
     SharePanel {}
 
@@ -57,6 +71,8 @@ ShellRoot {
 
     MetricsWidget {}
 
+    QuotaWidget {}
+
     ClockWidget {}
 
     // one per image frame added in the layout edit mode
@@ -75,6 +91,8 @@ ShellRoot {
     LayoutEditor {}
 
     Screenshot {}
+
+    LumaPanel {}
 
     Lock {}
 

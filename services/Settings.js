@@ -15,17 +15,32 @@
 // the pages of the panel, in order; a group with no setting has no page
 const GROUPS = [
     { id: "bar", title: "Bar & Island", glyph: "󰍜" },
+    { id: "panels", title: "Panels", glyph: "󰀻" },
     { id: "strip", title: "Strip", glyph: "󰔟" },
     { id: "appearance", title: "Appearance", glyph: "󰏘" },
     { id: "clock", title: "Clock", glyph: "󰅐" },
     { id: "media", title: "Media", glyph: "󰎆" },
     { id: "widgets", title: "Widgets", glyph: "󰕮" },
-    { id: "controlCenter", title: "Control Center", glyph: "󰘮" }
+    { id: "controlCenter", title: "Control Center", glyph: "󰘮" },
+    { id: "luma", title: "Luma", glyph: "󱜙" }
 ]
 
 const SIDES = [{ value: "left", label: "Left" },
                { value: "center", label: "Center" },
                { value: "right", label: "Right" }]
+
+// Where an overlay panel sits on the screen; floats in bar/pill styles and attaches flush in notch.
+const PANEL_POSITIONS = [
+    { value: "top", label: "Top" },
+    { value: "bottom", label: "Bottom" },
+    { value: "left", label: "Left" },
+    { value: "right", label: "Right" },
+    { value: "center", label: "Center" }
+]
+
+function panelPosSetting(key, label, def) {
+    return { key: key, type: "choice", def: def, group: "panels", label: label, options: PANEL_POSITIONS }
+}
 
 // a bar module's side; "auto" is the spot its bar style gives it
 function sideSetting(key, label) {
@@ -54,6 +69,7 @@ const SETTINGS = [
     { key: "workspaces", type: "bool", def: false, group: "bar", label: "Workspaces Module" },
     { key: "recording", type: "bool", def: false, group: "bar", label: "Recording Module" },
     { key: "pomo", type: "bool", def: false, group: "bar", label: "Pomodoro Module" },
+    { key: "lumaModule", type: "bool", def: true, group: "bar", label: "Luma Module" },
     { key: "network", type: "bool", def: false, group: "bar", label: "Network Module" },
     // not "bluetooth", which is the control panel's tile
     { key: "bluetoothModule", type: "bool", def: false, group: "bar", label: "Bluetooth Module" },
@@ -64,6 +80,7 @@ const SETTINGS = [
     { key: "statCpu", type: "bool", def: true, group: "bar", label: "Stats: processor and memory" },
     { key: "statDisk", type: "bool", def: false, group: "bar", label: "Stats: disk space free" },
     { key: "statTemp", type: "bool", def: false, group: "bar", label: "Stats: temperature" },
+    { key: "quotaModule", type: "bool", def: true, group: "bar", label: "Quota Module" },
     // apps' tray icons; the strip's "Tray Module" is its page of files
     { key: "systemTray", type: "bool", def: false, group: "bar", label: "System Tray Module" },
     // the pill always has its clock
@@ -73,17 +90,31 @@ const SETTINGS = [
     sideSetting("workspacesSide", "Workspaces side"),
     sideSetting("recordingSide", "Recording side"),
     sideSetting("pomoSide", "Pomodoro side"),
+    sideSetting("lumaSide", "Luma side"),
     sideSetting("networkSide", "Network side"),
     sideSetting("bluetoothSide", "Bluetooth side"),
     sideSetting("batterySide", "Battery side"),
     sideSetting("statsSide", "Stats side"),
+    sideSetting("quotaSide", "Quota side"),
     sideSetting("traySide", "System tray side"),
     sideSetting("clockSide", "Clock side"),
     // the modules' order within a side, as names with commas between; "auto" is the default one
     { key: "barOrder", type: "text", def: "auto", inline: true, group: "bar", label: "Module order" },
 
 
+    // the size of the bar's text, icons and modules; 0.95 is the default look
+    { key: "barScale", type: "number", def: 0.95, min: 0.6, max: 1.4, step: 0.05, group: "bar", label: "Bar scale" },
     { key: "cornerRadius", type: "number", def: 26, min: 0, max: 40, step: 1, unit: "px", group: "bar", label: "Corner radius" },
+
+    // Overlay panel positions: Top, Bottom, Left, Right or Center.
+    panelPosSetting("drawerPos", "Control center", "right"),
+    panelPosSetting("powerMenuPos", "Power menu", "left"),
+    panelPosSetting("wallpaperPos", "Wallpaper picker", "center"),
+    panelPosSetting("colorschemePos", "Colorscheme picker", "center"),
+    panelPosSetting("launcherPos", "App launcher", "center"),
+    panelPosSetting("clipboardPos", "Clipboard", "center"),
+    panelPosSetting("layoutPos", "Layout editor", "bottom"),
+    panelPosSetting("lumaPos", "Luma panel", "left"),
 
     // the shape and type of the shell, apart from its colours (Skins.js lists them)
     { key: "skin", type: "choice", def: "default", group: "appearance", label: "Skin",
@@ -92,18 +123,19 @@ const SETTINGS = [
 
     // fonts: the body font is all the text and the icons, so it should be a Nerd Font; the display
     // font is the big figures
-    { key: "bodyFont", type: "text", def: "SFProText Nerd Font", group: "appearance", label: "Body font" },
-    { key: "displayFont", type: "text", def: "SFProDisplay Nerd Font", group: "appearance", label: "Display font" },
+    { key: "bodyFont", type: "text", def: "SFRounded Nerd Font", group: "appearance", label: "Body font" },
+    { key: "displayFont", type: "text", def: "SFRounded Nerd Font", group: "appearance", label: "Display font" },
 
     // how long a panel takes to open and close, and how much it bounces: the period of the
     // elastic curve, where a shorter one bounces more (0.4 is about 27% past the target)
     { key: "morphMs", type: "number", def: 180, min: 60, max: 600, step: 10, unit: "ms", group: "appearance", label: "Panel speed" },
     { key: "morphPeriod", type: "number", def: 0.4, min: 0.3, max: 2.0, step: 0.05, group: "appearance", label: "Panel bounce" },
-    // the focus strip as translucent glass, so a compositor blur behind it can show through
-    { key: "liquidGlass", type: "bool", def: false, group: "appearance", label: "Liquid glass" },
-    // the accent glow and hairline on the islands, the filled bar, the widget cards and the
-    // settings window
-    { key: "islandGlow", type: "bool", def: true, group: "appearance", label: "Glow" },
+    // Translucent surfaces across cards, panels, and the bar so compositor blur shows through.
+    { key: "transparency", type: "bool", def: false, group: "appearance", label: "Transparency" },
+    // Refractive glossy glass rim & deeper translucency; only available while Transparency is on.
+    { key: "liquidGlass", type: "bool", def: false, requires: "transparency", group: "appearance", label: "Liquid glass" },
+    // Optional accent edge glow on surfaces (off by default for the clean Soft hairline look).
+    { key: "islandGlow", type: "bool", def: false, group: "appearance", label: "Glow" },
     // solid border around surfaces (panels, islands, cards and windows), and its thickness in px
     { key: "border", type: "bool", def: false, group: "appearance", label: "Border" },
     { key: "borderWidth", type: "number", def: 1, min: 0.5, max: 4, step: 0.5, unit: "px", group: "appearance", label: "Border thickness" },
@@ -139,6 +171,7 @@ const SETTINGS = [
     { key: "todoWidget", type: "bool", def: true, layout: "todo", group: "widgets", label: "Todo" },
     { key: "habitsWidget", type: "bool", def: true, layout: "habits", group: "widgets", label: "Habits" },
     { key: "mediaWidget", type: "bool", def: true, layout: "media", group: "widgets", label: "Media player" },
+    { key: "quotaWidget", type: "bool", def: true, layout: "quota", group: "widgets", label: "AI Quota" },
 
     // what the control panel offers
     { key: "wifi", type: "bool", def: true, group: "controlCenter", label: "Wi-Fi" },
@@ -149,7 +182,25 @@ const SETTINGS = [
     { key: "nightLight", type: "bool", def: true, group: "controlCenter", label: "Night light" },
     { key: "keepAwake", type: "bool", def: true, group: "controlCenter", label: "Keep awake" },
     { key: "screenshot", type: "bool", def: true, group: "controlCenter", label: "Screenshot" },
-    { key: "sounds", type: "bool", def: false, group: "controlCenter", label: "Sound effects" }
+    { key: "sounds", type: "bool", def: false, group: "controlCenter", label: "Sound effects" },
+
+    // Luma assistant page: model, tone, context window, timeout, notifications, and per-skill autonomy
+    { key: "lumaModel", type: "text", def: "auto", group: "luma", label: "Model" },
+    { key: "lumaStyle", type: "choice", def: "concise", group: "luma", label: "Reply style",
+      options: [{ value: "concise", label: "Concise" },
+                { value: "detailed", label: "Detailed" },
+                { value: "socratic", label: "Study hints" }] },
+    { key: "lumaMemory", type: "bool", def: true, group: "luma", label: "Multi-turn memory" },
+    { key: "lumaContextBudget", type: "number", def: 12, min: 4, max: 64, step: 2, unit: "k", group: "luma", label: "Context budget" },
+    { key: "lumaNotify", type: "bool", def: true, group: "luma", label: "Background notifications" },
+    { key: "lumaAutoWorkspaces", type: "bool", def: true, group: "luma", label: "Auto-apply workspace moves" },
+    { key: "lumaAutoTodo", type: "bool", def: true, group: "luma", label: "Auto-add tasks" },
+    { key: "lumaAutoActions", type: "bool", def: true, group: "luma", label: "Auto-run shell toggles" },
+    { key: "lumaFileTree", type: "bool", def: true, group: "luma", label: "File tree awareness" },
+    { key: "lumaFileDepth", type: "number", def: 3, min: 1, max: 5, step: 1, group: "luma", label: "File tree depth" },
+    { key: "lumaFileRoots", type: "text", def: "Documents,Downloads,Videos,Pictures,Desktop,Projects", group: "luma", label: "File tree folders" },
+    { key: "lumaScreenVision", type: "bool", def: true, group: "luma", label: "Screen vision (@screen)" },
+    { key: "lumaTimeout", type: "number", def: 45, min: 10, max: 120, step: 5, unit: "s", group: "luma", label: "Request timeout" }
 ]
 
 function find(key) {

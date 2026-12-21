@@ -37,14 +37,13 @@ QtObject {
         return place === "left" ? clockEdge : place === "right" ? screenW - clockEdge - w
             : (screenW - w) / 2
     }
-    // which of the places the open panel holds: its content gives way to the panel
-    readonly property bool cornerOwned: atCorner(owner)
-    // the end it holds, "left" or "right", or "" for none
-    readonly property string cornerSide: cornerOwned ? placeOf(owner) : ""
-    readonly property bool centreOwned: active && !cornerOwned
+    // Only FocusNotch owns the bar centre pill now; standalone overlays never hide bar content or cut the filled strip.
+    readonly property bool cornerOwned: false
+    readonly property string cornerSide: ""
+    readonly property bool centreOwned: owner === "focus" && !UserSettings.filledBar
     // whether the open panel takes over the card of the panel `name`: only from the same
     // place, or else `name` closes back to its own
-    function handsOver(name) { return active && atCorner(owner) === atCorner(name) }
+    function handsOver(name) { return false }
     // true from the start of a panel's close until the pill is released: the panel is shrinking
     // back into the pill, so the bar's content returns with it instead of after the morph
     property bool returning: false
@@ -110,11 +109,8 @@ QtObject {
     // how wide the open panel's card is right now, written by the panel that holds the pill; the
     // side islands are pushed aside by what it has grown past the pill
     property real cardWidth: 0
-    // whether the filled strip is cut under the open panel: the bar leaves a gap as wide as the card,
-    // and a see-through panel then starts at the screen's edge. Only once the card is wider than the
-    // notch it grows from (it grows from and shrinks back to it, which the strip already is), and not
-    // for the lock screen, which covers it.
-    readonly property bool stripGap: active && owner !== "lock" && cardWidth > originW(owner) + 1
+    // Filled bar stays solid and uncut now that overlays float cleanly clear of it.
+    readonly property bool stripGap: false
     property real pillHeight: 30
     // where the bar clock's centre is across the screen, written by the origin bar: the lock
     // screen's clock leaves from there and lands there
