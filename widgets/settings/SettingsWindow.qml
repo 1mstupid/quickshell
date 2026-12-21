@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -156,6 +157,21 @@ PanelWindow {
         root.group = id
         root.selectedRow = 0
         content.contentY = 0
+        ensurePageVisible(id)
+    }
+
+    // Scrolls the sidebar so the active page button always stays cleanly inside its margins.
+    function ensurePageVisible(id) {
+        const idx = Schema.GROUPS.findIndex(g => g.id === id)
+        if (idx < 0)
+            return
+        const top = idx * 44
+        const bottom = top + 40
+        if (top < sideFlick.contentY)
+            sideFlick.contentY = top
+        else if (bottom > sideFlick.contentY + sideFlick.height)
+            sideFlick.contentY = Math.min(Math.max(0, sideFlick.contentHeight - sideFlick.height),
+                bottom - sideFlick.height)
     }
 
     // the next or previous page, round from either end
@@ -200,8 +216,9 @@ PanelWindow {
         onClicked: root.close()
     }
 
+    // Backdrop silhouette rendered once by MultiEffect so UI hover/scroll never re-blurs.
     Rectangle {
-        id: panel
+        id: panelBg
         anchors.centerIn: parent
         width: root.panelW
         height: root.panelH
@@ -209,6 +226,35 @@ PanelWindow {
         color: Qt.alpha(Theme.notchBg, Theme.barAlpha)
         border.width: Theme.outlined ? Theme.outlineWidth : Theme.bw(1)
         border.color: Theme.outlined ? Theme.outlineColor : Theme.glass ? Qt.alpha("#ffffff", Theme.light ? 0.55 : 0.22) : Theme.surfaceBorder
+        visible: root.t > 0.001 && !panelShadow.active
+        opacity: panelShadow.active ? 1 : root.t
+        scale: panelShadow.active ? 1 : 0.97 + 0.03 * root.t
+    }
+
+    MultiEffect {
+        id: panelShadow
+        readonly property bool active: Theme.shadow && root.t > 0.001
+        visible: active
+        source: active ? panelBg : null
+        anchors.centerIn: parent
+        width: root.panelW
+        height: root.panelH
+        opacity: root.t
+        scale: 0.97 + 0.03 * root.t
+        autoPaddingEnabled: true
+        shadowEnabled: true
+        shadowColor: "#000000"
+        shadowOpacity: Theme.shadowOpacity
+        shadowBlur: Theme.shadowBlur
+        blurMax: 32
+        shadowVerticalOffset: Theme.shadowOffset
+    }
+
+    Item {
+        id: panel
+        anchors.centerIn: parent
+        width: root.panelW
+        height: root.panelH
         opacity: root.t
         scale: 0.97 + 0.03 * root.t
 
@@ -256,71 +302,82 @@ PanelWindow {
             }
         }
 
-        // the pages
-        Column {
+        // the pages (scrollable so 10+ groups never clip against the bottom corner)
+        Flickable {
+            id: sideFlick
             x: 14
             y: 18
             width: root.sideW - 28
-            spacing: 4
+            height: parent.height - 36
+            contentWidth: width
+            contentHeight: sideCol.implicitHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
 
-            Repeater {
-                model: Schema.GROUPS
+            Column {
+                id: sideCol
+                width: sideFlick.width
+                spacing: 4
 
-                Rectangle {
-                    id: page
-                    required property var modelData
-                    readonly property bool on: root.group === modelData.id
-
-                    width: parent.width
-                    height: 40
-                    radius: Theme.softSkin ? Theme.r(12) : Theme.full(height)
-                    color: Theme.softSkin
-                         ? (on ? Theme.surfaceElevated : pageMouse.containsMouse ? Qt.alpha(Theme.fg, 0.05) : "transparent")
-                         : (on ? Qt.alpha(Theme.fg, 0.10) : pageMouse.containsMouse ? Qt.alpha(Theme.fg, 0.05) : "transparent")
-                    border.width: Theme.softSkin && on ? Theme.bw(1) : 0
-                    border.color: Theme.surfaceBorder
-                    Behavior on color { ColorAnimation { duration: 120 } }
-
-                    // keyboard hint tools find a target by its role
-                    Accessible.role: Accessible.Button
-                    Accessible.name: page.modelData.title
+                Repeater {
+                    model: Schema.GROUPS
 
                     Rectangle {
-                        id: badge
-                        x: 6
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 28
-                        height: 28
-                        radius: Theme.r(14)
-                        color: page.on ? Theme.accent : Qt.alpha(Theme.fg, 0.10)
+                        id: page
+                        required property var modelData
+                        readonly property bool on: root.group === modelData.id
+
+                        width: parent.width
+                        height: 40
+                        radius: Theme.softSkin ? Theme.r(12) : Theme.full(height)
+                        color: Theme.softSkin
+                             ? (on ? Theme.surfaceElevated : pageMouse.containsMouse ? Qt.alpha(Theme.fg, 0.05) : "transparent")
+                             : (on ? Qt.alpha(Theme.fg, 0.10) : pageMouse.containsMouse ? Qt.alpha(Theme.fg, 0.05) : "transparent")
+                        border.width: Theme.softSkin && on ? Theme.bw(1) : 0
+                        border.color: Theme.surfaceBorder
                         Behavior on color { ColorAnimation { duration: 120 } }
 
-                        Text {
-                            anchors.centerIn: parent
-                            text: page.modelData.glyph
-                            color: page.on ? Theme.bg : Theme.fg
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.iconMd
+                        // keyboard hint tools find a target by its role
+                        Accessible.role: Accessible.Button
+                        Accessible.name: page.modelData.title
+
+                        Rectangle {
+                            id: badge
+                            x: 6
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 28
+                            height: 28
+                            radius: Theme.r(14)
+                            color: page.on ? Theme.accent : Qt.alpha(Theme.fg, 0.10)
+                            Behavior on color { ColorAnimation { duration: 120 } }
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: page.modelData.glyph
+                                color: page.on ? Theme.bg : Theme.fg
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.iconMd
+                            }
                         }
-                    }
-                    Text {
-                        anchors.left: badge.right
-                        anchors.leftMargin: 10
-                        anchors.right: parent.right
-                        anchors.rightMargin: 10
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: page.modelData.title
-                        elide: Text.ElideRight
-                        color: Theme.fg
-                        font.family: Theme.fontFamilySans
-                        font.pixelSize: Theme.fs(13)
-                    }
-                    MouseArea {
-                        id: pageMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.showPage(page.modelData.id)
+                        Text {
+                            anchors.left: badge.right
+                            anchors.leftMargin: 10
+                            anchors.right: parent.right
+                            anchors.rightMargin: 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: page.modelData.title
+                            elide: Text.ElideRight
+                            color: Theme.fg
+                            font.family: Theme.fontFamilySans
+                            font.pixelSize: Theme.fs(13)
+                        }
+                        MouseArea {
+                            id: pageMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.showPage(page.modelData.id)
+                        }
                     }
                 }
             }

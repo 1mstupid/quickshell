@@ -67,31 +67,32 @@ Canvas {
     onSoftEdgeChanged: requestPaint()
     onHighlightOnChanged: requestPaint()
     onHairlineColorChanged: requestPaint()
-    // a pill has no shoulders, so its body starts at x = 0
-    readonly property real bodyX: leftShoulder && !asPill ? shoulder : 0
-
-    // a soft shadow falls below the body, so the canvas has room for it under the body
+    // a soft shadow falls around the body, so the canvas reserves padding on left, right, and bottom
     property bool shadow: false
     // The shadow is a GPU effect on the layer: it follows the morph without a blur on each frame.
     // Not on the filled strip: there it would fall on the strip beside the panel, and show through
     // a see-through body.
-    readonly property bool casts: shadow && !atBottom && !asBar
-    readonly property int shadowRoom: casts ? Math.round(18 * Theme.barScale) : 0
+    readonly property bool casts: shadow && Theme.shadow && !atBottom && !asBar
+    readonly property int shadowRoom: casts ? Theme.shadowRoom : 0
+    // a pill has no shoulders, so its body starts right after the left shadow margin
+    readonly property real bodyX: (leftShoulder && !asPill ? shoulder : 0) + shadowRoom
 
-    width: bodyWidth + bodyX + (rightShoulder && !asPill ? shoulder : 0)
+    width: bodyWidth + bodyX + (rightShoulder && !asPill ? shoulder : 0) + shadowRoom
     height: bodyHeight + shadowRoom
 
     layer.enabled: casts
     layer.effect: MultiEffect {
         shadowEnabled: true
         shadowColor: "#000000"
-        shadowOpacity: 0.45
-        shadowBlur: 0.6
-        shadowVerticalOffset: Math.round(4 * Theme.barScale)
+        shadowOpacity: Theme.shadowOpacity
+        shadowBlur: Theme.shadowBlur
+        blurMax: 32
+        shadowVerticalOffset: Theme.shadowOffset
     }
 
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()
+    onShadowRoomChanged: requestPaint()
     onFillColorChanged: requestPaint()
     onAsPillChanged: requestPaint()
     onAsBarChanged: requestPaint()
@@ -123,6 +124,7 @@ Canvas {
         const ctx = getContext("2d")
         const w = bodyWidth, h = bodyHeight
         ctx.reset()
+        ctx.clearRect(0, 0, width, height)
         if (atBottom) {
             ctx.translate(0, h)
             ctx.scale(1, -1)

@@ -85,7 +85,7 @@ Item {
     }
 
     // Keyboard controls for Home page:
-    //   player: Space play/pause, n/Right next, p/Left prev, q/s queue, o output, a add task, f focus next, c clear notifs
+    //   player: Space play/pause, n/Right next, p/Left prev, Shift+. (>)/Shift+, (<) seek ±10s, q/s queue, o output, a add task, f focus next, c clear notifs
     //   queue:  j/k move, J/K reorder, g/G top/bottom, . current, Enter play, Space toggle, d/x remove, r/z/y modes, Backspace/Esc back
     //   output: j/k select, Enter/Space apply, h/l volume, Backspace/Esc back
     function handleKey(event): bool {
@@ -204,6 +204,17 @@ Item {
             media.player.togglePlaying()
             return true
         }
+        // Shift+. (>) advances 10s, Shift+, (<) backtracks 10s (handles both symbol keys and shifted period/comma).
+        if (k === Qt.Key_Greater || (shift && k === Qt.Key_Period)) {
+            if (media.seekBy(10))
+                Sounds.play("slide")
+            return true
+        }
+        if (k === Qt.Key_Less || (shift && k === Qt.Key_Comma)) {
+            if (media.seekBy(-10))
+                Sounds.play("slide")
+            return true
+        }
         if ((k === Qt.Key_N || k === Qt.Key_Right) && (media.player?.canGoNext ?? false)) {
             media.player.next()
             return true
@@ -239,8 +250,8 @@ Item {
         width: page.width - 36 - 200
         height: parent.height - 12
 
-        // the same MPRIS state the bar's media wave reads
-        MediaState { id: media }
+        // the same MPRIS state the bar's media wave reads; poll position only while Home is shown
+        MediaState { id: media; active: page.visible }
 
         Row {
             id: mediaTop

@@ -993,7 +993,7 @@ Item {
                     model: dotWm.workspaces
                         .slice()
                         .sort((a, b) => a.index - b.index)
-                        .slice(0, 5)
+                        .slice(0, Math.max(1, Math.min(10, Math.round(UserSettings.workspaceCount))))
 
                     Rectangle {
                         id: dot

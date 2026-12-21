@@ -55,9 +55,11 @@ PanelWindow {
     readonly property bool willFiles: UserSettings.lumaFileTree && LumaParse.needsFiles(draft)
     readonly property bool willWindows: LumaParse.needsWindows(draft)
     readonly property bool willScreen: UserSettings.lumaScreenVision && LumaParse.needsScreen(draft)
+    // Always included when enabled (in-memory & compact, no brittle keyword guessing).
+    readonly property bool willStudy: UserSettings.lumaStudyContext && Luma.studyContextTokens > 0
 
     // Reactive live context-window budget breakdown
-    readonly property var ctx: Luma.contextStats(draft, willClip, willFiles, willWindows, willScreen)
+    readonly property var ctx: Luma.contextStats(draft, willClip, willFiles, willWindows, willScreen, willStudy)
     readonly property color budgetTint: ctx.ratio >= 0.85 ? Theme.alert : Theme.primary
 
     function flash(msg) {
@@ -465,6 +467,13 @@ PanelWindow {
                                 color: Theme.accent
                             }
                             Text {
+                                visible: root.willStudy
+                                text: "· Todo/Sched " + LumaParse.fmtTokens(Luma.studyContextTokens)
+                                font.family: Theme.fontFamilyNum
+                                font.pixelSize: Theme.fs(10)
+                                color: Qt.alpha(Theme.fg, 0.55)
+                            }
+                            Text {
                                 visible: Luma.lastUsage !== null && Luma.lastUsage.total > 0
                                 text: "· Last API " + LumaParse.fmtTokens(Luma.lastUsage?.input) + "↑ " + LumaParse.fmtTokens(Luma.lastUsage?.output) + "↓"
                                 font.family: Theme.fontFamilyNum
@@ -797,16 +806,25 @@ PanelWindow {
 
                                     LumaSpark {
                                         size: 14
-                                        thinking: true
+                                        watching: Luma.watching
+                                        thinking: !Luma.watching
                                     }
                                     Text {
-                                        text: "Thinking" + (Luma.elapsedSec > 0 ? (" · " + Luma.elapsedSec + "s") : "…")
+                                        text: Luma.watching
+                                            ? ("Watching · " + Luma.watchLeftSec + "s left")
+                                            : ("Thinking" + (Luma.elapsedSec > 0 ? (" · " + Luma.elapsedSec + "s") : "…"))
                                         font.family: Theme.fontFamilySans
                                         font.pixelSize: Theme.fs(12)
                                         font.weight: Font.Medium
-                                        color: Theme.fg
+                                        color: Luma.watching ? Theme.alert : Theme.fg
                                     }
                                     Item { Layout.fillWidth: true }
+                                    Chip {
+                                        visible: Luma.watching
+                                        label: "Send now"
+                                        primary: true
+                                        onClicked: Luma.stopWatchEarly()
+                                    }
                                     Chip {
                                         label: "^x Cancel"
                                         onClicked: Luma.cancel()

@@ -26,6 +26,12 @@ Item {
     readonly property bool flush: UserSettings.barStyle === "notch" && position !== "center"
     readonly property bool isHorizontalEdge: position === "top" || position === "bottom"
     readonly property bool isVerticalEdge: position === "left" || position === "right"
+    // True when flush on the same horizontal edge as the center bar pill (expands directly out of the pill like FocusNotch).
+    readonly property bool onBarEdge: flush
+        && ((position === "top" && !UserSettings.atBottom) || (position === "bottom" && UserSettings.atBottom))
+    readonly property bool activeFlush: flush && pGrow > 0.01
+    // Immutable unique key for publishing this panel's live screen-edge cut to ScreenBorder.
+    readonly property string _cutKey: String(frame)
     // Unified obsidian/paper base matching the bar across both flush and floating panels.
     readonly property color fillColor: Qt.alpha(Theme.notchBg, Theme.barAlpha)
 
@@ -40,9 +46,49 @@ Item {
     readonly property real topClear: !UserSettings.atBottom ? barClear : edgeMargin
     readonly property real bottomClear: UserSettings.atBottom ? barClear : edgeMargin
 
-    // Dynamic body dimensions: flush panels expand along their outward axis from the edge.
-    readonly property real curW: flush && isVerticalEdge ? Math.max(1, contentW * pGrow) : contentW
-    readonly property real curH: flush && isHorizontalEdge ? Math.max(1, contentH * pGrow) : contentH
+    // Dynamic body dimensions:
+    //   - On the bar edge in notch mode: expands smoothly out of the center pill (pillW x pillH -> contentW x contentH) like FocusNotch.
+    //   - On other flush edges (left/right/opposite): expands elastically along BOTH axes from a compact edge tab.
+    //   - Floating/centered: keeps full target size and fades/slides in.
+    readonly property real curW: {
+        if (!flush)
+            return contentW
+        if (onBarEdge)
+            return Math.max(1, PillState.pillWidth + (contentW - PillState.pillWidth) * pGrow)
+        if (isHorizontalEdge)
+            return Math.max(48, contentW * (0.35 + 0.65 * pGrow))
+        return Math.max(1, contentW * pGrow)
+    }
+    readonly property real curH: {
+        if (!flush)
+            return contentH
+        if (onBarEdge)
+            return Math.max(1, PillState.pillHeight + (contentH - PillState.pillHeight) * pGrow)
+        if (isVerticalEdge)
+            return Math.max(48, contentH * (0.30 + 0.70 * pGrow))
+        return Math.max(1, contentH * pGrow)
+    }
+
+    // Publish live screen-edge cut for any flush edge panel (top, bottom, left, right)
+    // so ScreenBorder opens its frame cleanly around the panel while it grows and settles,
+    // and PillState automatically derives `barEdgePanel` / `barEdgePanelW` without Binding races.
+    function syncEdgeCut() {
+        if (!activeFlush) {
+            PillState.setPanelCut(_cutKey, "", 0, 0)
+            return
+        }
+        if (isHorizontalEdge)
+            PillState.setPanelCut(_cutKey, position, bodyX, curW)
+        else
+            PillState.setPanelCut(_cutKey, position, bodyY, curH)
+    }
+    onActiveFlushChanged: syncEdgeCut()
+    onPositionChanged: syncEdgeCut()
+    onBodyXChanged: if (activeFlush) syncEdgeCut()
+    onBodyYChanged: if (activeFlush) syncEdgeCut()
+    onCurWChanged: if (activeFlush) syncEdgeCut()
+    onCurHChanged: if (activeFlush) syncEdgeCut()
+    Component.onDestruction: PillState.setPanelCut(_cutKey, "", 0, 0)
 
     // Resting position of the body on screen (before floating slide offset).
     readonly property real baseX: {
@@ -93,16 +139,38 @@ Item {
         readonly property color hairlineCol: glassEdge
             ? Qt.alpha("#ffffff", Theme.light ? 0.65 : 0.24)
             : softEdge ? Theme.surfaceBorder : Qt.alpha(fgCol, 0.14)
+        readonly property bool casts: Theme.shadow
+        readonly property int shadowPad: casts ? Theme.shadowRoom : 0
 
         visible: frame.flush && frame.pGrow > 0.01
-        // Extra margin on the two cross-axis sides to accommodate concave notch shoulders.
-        readonly property real padX: frame.isHorizontalEdge ? shoulder : 0
-        readonly property real padY: frame.isVerticalEdge ? shoulder : 0
+        // Extra margin on non-attached edges for concave notch shoulders and unclipped GPU shadow blur.
+        readonly property real padLeft: frame.position === "left" ? 0
+            : (frame.isHorizontalEdge ? shoulder + shadowPad : shadowPad)
+        readonly property real padRight: frame.position === "right" ? 0
+            : (frame.isHorizontalEdge ? shoulder + shadowPad : shadowPad)
+        readonly property real padTop: frame.position === "top" ? 0
+            : (frame.isVerticalEdge ? shoulder + shadowPad : shadowPad)
+        readonly property real padBottom: frame.position === "bottom" ? 0
+            : (frame.isVerticalEdge ? shoulder + shadowPad : shadowPad)
 
-        x: frame.bodyX - padX
-        y: frame.bodyY - padY
-        width: frame.curW + 2 * padX
-        height: frame.curH + 2 * padY
+        x: frame.bodyX - padLeft
+        y: frame.bodyY - padTop
+        width: frame.curW + padLeft + padRight
+        height: frame.curH + padTop + padBottom
+
+        // GPU shadow on the flush Canvas silhouette only (never includes panel children).
+        layer.enabled: casts
+        layer.effect: MultiEffect {
+            shadowEnabled: true
+            shadowColor: "#000000"
+            shadowOpacity: Theme.shadowOpacity
+            shadowBlur: Theme.shadowBlur
+            blurMax: 32
+            shadowHorizontalOffset: frame.position === "left" ? Theme.shadowOffset
+                : frame.position === "right" ? -Theme.shadowOffset : 0
+            shadowVerticalOffset: frame.position === "top" ? Theme.shadowOffset
+                : frame.position === "bottom" ? -Theme.shadowOffset : 0
+        }
 
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
@@ -119,6 +187,7 @@ Item {
         onHairlineColChanged: requestPaint()
         onCornerChanged: requestPaint()
         onShoulderChanged: requestPaint()
+        onShadowPadChanged: requestPaint()
         onVisibleChanged: if (visible) requestPaint()
 
         // Draws one canonical top-attached notch silhouette rotated/mirrored to whichever
@@ -126,11 +195,13 @@ Item {
         onPaint: {
             const ctx = getContext("2d")
             ctx.reset()
+            ctx.clearRect(0, 0, width, height)
             if (width <= 0 || height <= 0)
                 return
 
             const pos = frame.position
             const s = shoulder
+            const sr = shadowPad
             // Canonical dimensions: `bw` runs along the attached edge, `bh` reaches inward.
             const bw = frame.isHorizontalEdge ? frame.curW : frame.curH
             const bh = frame.isHorizontalEdge ? frame.curH : frame.curW
@@ -138,18 +209,19 @@ Item {
                 return
 
             ctx.save()
-            // Map canonical (0..bw along attached edge, 0..bh inward) into canvas coordinates.
+            // Map canonical (0..bw along attached edge, 0..bh inward) into canvas coordinates,
+            // offset past `shadowPad` on the non-attached sides so the GPU shadow never clips.
             if (pos === "top") {
-                ctx.translate(s, 0)
+                ctx.translate(s + sr, 0)
             } else if (pos === "bottom") {
-                ctx.translate(s, height)
+                ctx.translate(s + sr, height)
                 ctx.scale(1, -1)
             } else if (pos === "left") {
-                ctx.translate(0, s)
+                ctx.translate(0, s + sr)
                 ctx.rotate(Math.PI / 2)
                 ctx.scale(1, -1)
             } else if (pos === "right") {
-                ctx.translate(width, s)
+                ctx.translate(width, s + sr)
                 ctx.rotate(Math.PI / 2)
             }
 
@@ -223,37 +295,68 @@ Item {
     }
 
     // ── Floating card surface (bar/pill styles or centered position) ──
+    // Pure Rectangle silhouette (no Canvas children) so MultiEffect can render it offscreen
+    // once at full size while x/y/scale/opacity animate as a single GPU quad.
     Rectangle {
         id: floatingSurface
-        visible: !frame.flush && frame.p > 0.001
+        visible: !frame.flush && frame.p > 0.001 && !floatingShadow.active
         x: frame.bodyX
         y: frame.bodyY
         width: frame.curW
         height: frame.curH
         radius: Theme.r(UserSettings.cornerRadius)
         color: frame.fillColor
-        opacity: frame.p
-        scale: frame.position === "center" ? 0.95 + 0.05 * frame.p : 1
-
-        // Routes border/glow/Soft-rim through GlowRing so every skin styles floating panels consistently.
-        GlowRing {
-            topLeft: floatingSurface.radius
-            topRight: floatingSurface.radius
-            bottomLeft: floatingSurface.radius
-            bottomRight: floatingSurface.radius
-            strength: 0.24
-            spread: 7
-        }
+        opacity: floatingShadow.active ? 1 : frame.p
+        scale: floatingShadow.active ? 1 : (frame.position === "center" ? 0.95 + 0.05 * frame.p : 1)
     }
 
-    // ── Panel content host ──
-    Item {
-        id: body
+    MultiEffect {
+        id: floatingShadow
+        readonly property bool active: Theme.shadow && !frame.flush && frame.p > 0.001
+        visible: active
+        source: active ? floatingSurface : null
         x: frame.bodyX
         y: frame.bodyY
         width: frame.curW
         height: frame.curH
-        clip: frame.flush ? frame.p < 0.99 : false
+        opacity: frame.p
+        scale: frame.position === "center" ? 0.95 + 0.05 * frame.p : 1
+        autoPaddingEnabled: true
+        shadowEnabled: true
+        shadowColor: "#000000"
+        shadowOpacity: Theme.shadowOpacity
+        shadowBlur: Theme.shadowBlur
+        blurMax: 32
+        shadowVerticalOffset: Theme.shadowOffset
+    }
+
+    // Sibling above floatingShadow so the GlowRing Canvas stays visible and paints crisp
+    // hairlines/glass rims without being hidden by MultiEffect or softened by FBO sampling.
+    GlowRing {
+        anchors.fill: undefined
+        visible: !frame.flush && frame.p > 0.001 && (glowOn || outlined || softEdge || glassEdge)
+        x: frame.bodyX
+        y: frame.bodyY
+        width: frame.curW
+        height: frame.curH
+        opacity: frame.p
+        scale: frame.position === "center" ? 0.95 + 0.05 * frame.p : 1
+        topLeft: floatingSurface.radius
+        topRight: floatingSurface.radius
+        bottomLeft: floatingSurface.radius
+        bottomRight: floatingSurface.radius
+        strength: 0.24
+        spread: 7
+    }
+
+    // ── Panel content host (clips smoothly during elastic flush expansion without re-wrapping children) ──
+    Item {
+        id: clipHost
+        x: frame.bodyX
+        y: frame.bodyY
+        width: frame.curW
+        height: frame.curH
+        clip: frame.flush && frame.p < 0.99
         opacity: frame.flush ? Math.max(0, (frame.p - 0.25) / 0.75) : frame.p
         scale: !frame.flush && frame.position === "center" ? 0.95 + 0.05 * frame.p : 1
 
@@ -261,6 +364,20 @@ Item {
         MouseArea {
             anchors.fill: parent
             z: -1
+        }
+
+        Item {
+            id: body
+            width: frame.contentW
+            height: frame.contentH
+            x: !frame.flush ? 0
+                : frame.position === "left" ? 0
+                : frame.position === "right" ? Math.round(clipHost.width - width)
+                : Math.round((clipHost.width - width) / 2)
+            y: !frame.flush ? 0
+                : frame.position === "top" ? 0
+                : frame.position === "bottom" ? Math.round(clipHost.height - height)
+                : Math.round((clipHost.height - height) / 2)
         }
     }
 }

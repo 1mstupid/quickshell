@@ -10,9 +10,10 @@ Item {
 
     property real size: 12
     property bool thinking: false
+    property bool watching: false
     property bool ready: false
     property bool errored: false
-    property color tint: errored ? Theme.alert : Theme.accent
+    property color tint: (errored || watching) ? Theme.alert : Theme.accent
 
     implicitWidth: size
     implicitHeight: size
@@ -51,7 +52,7 @@ Item {
     ]
 
     readonly property var weights: errored ? errorFrame
-        : thinking ? frames[phase % frames.length]
+        : (thinking || watching) ? frames[phase % frames.length]
         : ready ? readyFrame
         : idleFrame
 
@@ -60,14 +61,14 @@ Item {
     Timer {
         interval: 130
         repeat: true
-        running: root.thinking && root.visible
+        running: (root.thinking || root.watching) && root.visible
         onTriggered: root.phase = (root.phase + 1) % root.frames.length
     }
 
     // Feathered radial light bloom fading smoothly to zero alpha (no visible circular edge).
     Canvas {
         id: bloom
-        visible: Theme.skin.glow && (root.thinking || root.ready || root.errored)
+        visible: Theme.skin.glow && (root.thinking || root.watching || root.ready || root.errored)
         anchors.centerIn: parent
         width: Math.round(root.size * 2.8)
         height: Math.round(root.size * 2.8)
@@ -93,7 +94,7 @@ Item {
         }
 
         SequentialAnimation on opacity {
-            running: bloom.visible && (root.thinking || root.ready)
+            running: bloom.visible && (root.thinking || root.watching || root.ready)
             loops: Animation.Infinite
             NumberAnimation { from: 0.65; to: 1.0; duration: 950; easing.type: Easing.InOutSine }
             NumberAnimation { from: 1.0; to: 0.65; duration: 950; easing.type: Easing.InOutSine }

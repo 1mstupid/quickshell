@@ -165,7 +165,10 @@ Item {
         const step = 0.05 * delta
         if (k === "brightness") {
             Sounds.play("slide")
-            Power.setBrightness(Math.max(1, Math.min(100, Power.brightness + delta * 5)))
+            // Respect DDC/CI's step size so keyboard steps aren't rounded back to the current value.
+            const bStep = Math.max(5, Power.brightnessStep)
+            const minB = Power.hasBacklight ? 1 : 0
+            Power.setBrightness(Math.max(minB, Math.min(100, Power.brightness + delta * bStep)))
             return true
         }
         if (k === "sound" && Volume.audio) {

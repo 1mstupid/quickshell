@@ -9,6 +9,7 @@ import "../notch"
 import "../../services/data"
 import "../focus_notch"
 import "../common"
+import "../border"
 import "../../services/BarLayout.js" as BarLayout
 
 PanelWindow {
@@ -43,9 +44,11 @@ PanelWindow {
 
     // the pointer area of the pill also takes a margin below and around it (hoverZone)
     readonly property int hoverPad: 10
-    // the origin bar spans the screen, so the wallpaper picker can drop from the pill inside it;
-    // its input is masked to the pill, or to the picker's band, so the rest passes through
-    implicitHeight: root.isOrigin ? (modelData ? modelData.height : 0) : topGap + pill.height + hoverPad
+    // the origin bar (and any screen in notch style for ScreenBorder) spans the screen;
+    // its input is masked strictly to the pill, ends, or open FocusNotch so the rest passes through
+    implicitHeight: (root.isOrigin || UserSettings.barStyle === "notch")
+        ? (modelData ? modelData.height : 0)
+        : topGap + pill.height + hoverPad
 
     // hidden bar gives its space back to windows
     readonly property bool showBar: shown && !Overview.open
@@ -91,7 +94,7 @@ PanelWindow {
         clock: UserSettings.pill || UserSettings.clockModule
     })
     readonly property var widths: ({
-        workspaces: has.workspaces ? workspaces.width : 0,
+        workspaces: has.workspaces ? workspaces.implicitWidth : 0,
         wave: has.wave ? wave.width : 0,
         waveArt: has.waveArt ? waveArt.width : 0,
         recording: has.recording ? recording.width : 0,
@@ -217,6 +220,15 @@ PanelWindow {
         value: !pill.islands ? UserSettings.barInset : Math.round((root.width - root.plan.pill) / 2) - pill.islandGap
             - root.clockEnd.width
         when: root.isOrigin
+    }
+
+    // Desktop screen border painted strictly behind the bar, islands, and FocusNotch
+    // inside the same PanelWindow so Hyprland can never stack it above the notch.
+    ScreenBorder {
+        anchors.fill: parent
+        z: -10
+        isOrigin: root.isOrigin
+        barSpans: root.notchSpans
     }
 
     // notch and bar: the filled strip, and the two ends in the top corners. They stay put
@@ -368,8 +380,9 @@ PanelWindow {
         readonly property real rightIsland: islands ? rightEnd.width : 0
         // a center panel's card grows past the pill, and each island is pushed out by half of that
         // so it stays in view beside the card. It stops at the screen's margin: no further.
+        readonly property real activeCardW: PillState.owner === "focus" ? PillState.cardWidth : PillState.barEdgePanelW
         readonly property real grown: islands && PillState.centreOwned
-            ? Math.max(0, (PillState.cardWidth - width) / 2) : 0
+            ? Math.max(0, (activeCardW - width) / 2) : 0
         readonly property real pushLeft: Math.min(grown,
             Math.max(0, x - islandGap - leftIsland - root.topGap))
         readonly property real pushRight: Math.min(grown,
@@ -646,7 +659,8 @@ PanelWindow {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: Math.min(260, implicitWidth)
                     horizontalAlignment: Text.AlignHCenter
-                    text: Luma.busy ? Luma.prompt
+                    text: Luma.watching ? "Click to send · right-click cancel"
+                        : Luma.busy ? Luma.prompt
                         : (Luma.error !== "" ? Luma.error : (Luma.result?.summary || Luma.prompt))
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
@@ -663,18 +677,22 @@ PanelWindow {
                     LumaSpark {
                         anchors.verticalCenter: parent.verticalCenter
                         size: Math.round(12 * Theme.barScale / 0.95)
-                        thinking: Luma.busy
+                        watching: Luma.watching
+                        thinking: Luma.busy && !Luma.watching
                         ready: !Luma.busy && Luma.unread && Luma.error === ""
                         errored: !Luma.busy && Luma.error !== ""
                     }
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: Luma.busy ? "Thinking" : (Luma.error !== "" ? "Error" : "Ready")
+                        text: Luma.watching ? ("Watching · " + Luma.watchLeftSec + "s")
+                            : Luma.busy ? "Thinking"
+                            : (Luma.error !== "" ? "Error" : "Ready")
                         font.family: Theme.fontFamilySans
                         font.pixelSize: Theme.fs(Math.round(13 * Theme.barScale / 0.95))
                         font.weight: Font.Medium
-                        color: Luma.busy ? Theme.fg
+                        color: Luma.watching ? Theme.alert
+                            : Luma.busy ? Theme.fg
                             : (Luma.error !== "" ? Theme.alert : Theme.primary)
                     }
                 }
@@ -688,6 +706,8 @@ PanelWindow {
                 onClicked: mouse => {
                     if (mouse.button === Qt.RightButton && Luma.busy)
                         Luma.cancel()
+                    else if (Luma.watching)
+                        Luma.stopWatchEarly()
                     else
                         Luma.openInLauncher()
                 }
@@ -735,19 +755,30 @@ PanelWindow {
         }
     }
 
-    // screen-edge spans covered by notch islands and open panels, so ScreenBorder leaves their tops open
+    // screen-edge spans covered by notch islands and open bar-edge panels, so ScreenBorder
+    // updates its gaps immediately whenever left, center, or right notch dimensions change.
     readonly property var notchSpans: {
         if (UserSettings.barStyle !== "notch" || Overview.open)
             return []
         const spans = []
-        if (leftEnd.width > 0 && leftEnd.opacity > 0)
-            spans.push([leftEnd.parent === pill ? pill.x + leftEnd.x : corners.x + leftEnd.x, leftEnd.width])
-        if (pill.width > 0)
-            spans.push([pill.x, pill.width])
-        if (rightEnd.width > 0 && rightEnd.opacity > 0)
-            spans.push([rightEnd.parent === pill ? pill.x + rightEnd.x : corners.x + rightEnd.x, rightEnd.width])
-        if (root.isOrigin && PillState.active && PillState.owner !== "lock" && PillState.cardWidth > 0)
-            spans.push([PillState.cardX(PillState.owner, PillState.cardWidth, root.width), PillState.cardWidth])
+        const pillX = Math.round(pill.x)
+        const pillW = Math.round(pill.width)
+        if (leftEnd.width > 0 && leftEnd.opacity > 0) {
+            const lw = Math.round(leftEnd.width)
+            const lx = Math.round(root.endsInPill ? pill.x + leftEnd.x : corners.x + leftEnd.x)
+            spans.push([lx, lw])
+        }
+        if (pillW > 0)
+            spans.push([pillX, pillW])
+        if (rightEnd.width > 0 && rightEnd.opacity > 0) {
+            const rw = Math.round(rightEnd.width)
+            const rx = Math.round(root.endsInPill ? pill.x + rightEnd.x : corners.x + rightEnd.x)
+            spans.push([rx, rw])
+        }
+        if (root.isOrigin && PillState.centreOwned && pill.activeCardW > 0) {
+            const cw = Math.round(pill.activeCardW)
+            spans.push([Math.round((root.width - cw) / 2), cw])
+        }
         return spans
     }
     onNotchSpansChanged: if (root.modelData) PillState.setBarCuts(root.modelData.name, notchSpans)

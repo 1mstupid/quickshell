@@ -26,18 +26,22 @@ Item {
         LumaSpark {
             anchors.verticalCenter: parent.verticalCenter
             size: Math.round(12 * Theme.barScale / 0.95)
-            thinking: Luma.busy
+            watching: Luma.watching
+            thinking: Luma.busy && !Luma.watching
             ready: !Luma.busy && Luma.unread && Luma.error === ""
             errored: !Luma.busy && Luma.error !== ""
         }
 
         Text {
             anchors.verticalCenter: parent.verticalCenter
-            text: Luma.busy ? "Thinking" : (Luma.error !== "" ? "Luma !" : "Ready")
+            text: Luma.watching ? ("Watching · " + Luma.watchLeftSec + "s")
+                : Luma.busy ? "Thinking"
+                : (Luma.error !== "" ? "Luma !" : "Ready")
             font.family: Theme.fontFamilyAlt
             font.pixelSize: Theme.fs(Math.round(11 * Theme.barScale / 0.95))
             font.weight: Font.Medium
-            color: Luma.busy ? Theme.fg
+            color: Luma.watching ? Theme.alert
+                : Luma.busy ? Theme.fg
                 : (Luma.error !== "" ? Theme.alert : Theme.primary)
         }
     }
@@ -50,6 +54,8 @@ Item {
         onClicked: mouse => {
             if (mouse.button === Qt.RightButton && Luma.busy)
                 Luma.cancel()
+            else if (Luma.watching)
+                Luma.stopWatchEarly()
             else
                 Luma.openInLauncher()
         }
