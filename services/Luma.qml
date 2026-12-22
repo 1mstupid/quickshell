@@ -29,8 +29,11 @@ Singleton {
     property bool unread: false
     // True once the latest action card's mutation (todo/workspaces/action) was applied.
     property bool applied: false
-    // Controls visibility of the dedicated `LumaPanel`.
+    // Controls visibility of the dedicated `LumaPanel` overlay and detached `FloatingWindow`.
     property bool panelOpen: false
+    property bool detached: false
+    // Shared unsent prompt text preserved when popping out to a window or docking back.
+    property string draftText: ""
 
     // Session conversation feed (newest last, capped to 20 entries):
     //   [{ id, prompt, imagePath, mode, result, error, applied, autoCopied, pinned, muted, time }]
@@ -737,6 +740,7 @@ Singleton {
 
     function openPanel() {
         markRead()
+        detached = false
         panelOpen = true
     }
 
@@ -749,9 +753,42 @@ Singleton {
         else openPanel()
     }
 
+    function openWindow() {
+        markRead()
+        panelOpen = false
+        detached = true
+    }
+
+    function closeWindow() {
+        detached = false
+    }
+
+    function toggleWindow() {
+        if (detached) closeWindow()
+        else openWindow()
+    }
+
+    function detach() {
+        markRead()
+        panelOpen = false
+        detached = true
+        Sounds.play("open")
+    }
+
+    function dock() {
+        detached = false
+        openPanel()
+    }
+
+    function toggleDetach() {
+        if (detached) dock()
+        else detach()
+    }
+
     // Called by Bar.qml / LumaModule.qml when clicking the center notch takeover.
     function openInLauncher() {
-        openPanel()
+        if (detached) markRead()
+        else openPanel()
     }
 
     // Closes LumaPanel and waits for its exit morph before freezing the screen with grim.
@@ -1396,12 +1433,15 @@ Singleton {
         modelProbe.running = true
     }
 
-    // qs ipc call luma toggle | open | close | ask "<prompt>" | stopWatch | cancel | undo | compact
+    // qs ipc call luma toggle | open | close | detach | dock | toggleWindow | ask "<prompt>" | stopWatch | cancel | undo | compact
     IpcHandler {
         target: "luma"
         function toggle(): void { root.togglePanel() }
         function open(): void { root.openPanel() }
         function close(): void { root.closePanel() }
+        function detach(): void { root.detach() }
+        function dock(): void { root.dock() }
+        function toggleWindow(): void { root.toggleWindow() }
         function ask(prompt: string): void { root.ask(prompt) }
         function stopWatch(): void { root.stopWatchEarly() }
         function cancel(): void { root.cancel() }
