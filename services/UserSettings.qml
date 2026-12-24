@@ -51,6 +51,8 @@ Singleton {
     property bool nightLight: Schema.defaultOf("nightLight")
     property bool keepAwake: Schema.defaultOf("keepAwake")
     property bool screenshot: Schema.defaultOf("screenshot")
+    property real dnsLockMinutes: Schema.defaultOf("dnsLockMinutes")
+    property real dnsBreakMinutes: Schema.defaultOf("dnsBreakMinutes")
     property bool workspaces: Schema.defaultOf("workspaces")
 
     property bool battery: Schema.defaultOf("battery")

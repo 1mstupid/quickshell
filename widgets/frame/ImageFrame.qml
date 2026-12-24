@@ -16,7 +16,7 @@ PanelWindow {
     // the layout id, frame-N, from the Variants in shell.qml
     required property string modelData
 
-    screen: PillState.originScreen
+    screen: PillState.primaryScreen
     anchors {
         left: WidgetLayout.hasLeft(root.modelData)
         right: WidgetLayout.hasRight(root.modelData)

@@ -6,12 +6,16 @@ import QtQuick.Effects
 import "../../services"
 
 // The notification cards: the newest toasts as pill cards under the notch, three at most, and a
-// count for the rest. A card shows the notification's summary and body, a glyph for its urgency,
-// and its first action as a button. Click a card to end its toast; the notification stays on the
-// Home list until it is dismissed there. The toasts end together after the toast lifetime, as
-// they did with the bell, and a critical one stays until it is clicked.
+// count for the rest. A card shows the notification's image (or app icon, falling back to a bell),
+// summary and body as plain single-line text, and buttons for any non-default actions. Clicking the
+// card runs the `default` action (when present) and ends the toast; the notification stays on the
+// Home list until it is dismissed there. Critical toasts stay until clicked.
 PanelWindow {
     id: root
+
+    function oneLine(s) {
+        return String(s ?? "").replace(/\s*\n+\s*/g, " ").trim()
+    }
 
     readonly property int maxCards: 3
     readonly property var toasts: Notifications.notifications.values
@@ -113,7 +117,35 @@ PanelWindow {
                     id: card
                     readonly property var modelData: slot.modelData
                     readonly property bool critical: modelData.urgency === NotificationUrgency.Critical
-                    readonly property var action: modelData.actions.length > 0 ? modelData.actions[0] : null
+                    readonly property var defaultAction: {
+                        const acts = modelData.actions
+                        if (!acts) return null
+                        for (let i = 0; i < acts.length; i++)
+                            if (acts[i].identifier === "default")
+                                return acts[i]
+                        return null
+                    }
+                    readonly property var extraActions: {
+                        const acts = modelData.actions
+                        const out = []
+                        if (!acts) return out
+                        for (let i = 0; i < acts.length; i++)
+                            if (acts[i].identifier !== "default" && acts[i].text !== "")
+                                out.push(acts[i])
+                        return out
+                    }
+                    readonly property string imageSource: {
+                        const img = modelData.image ?? ""
+                        if (img !== "")
+                            return img.startsWith("/") ? ("file://" + img) : img
+                        const icon = modelData.appIcon ?? ""
+                        if (icon !== "") {
+                            if (icon.startsWith("/") || icon.startsWith("file://") || icon.startsWith("image://"))
+                                return icon.startsWith("/") ? ("file://" + icon) : icon
+                            return "image://icon/" + icon
+                        }
+                        return ""
+                    }
                     // born at the notch: a bead swells out of its lower edge, falls, then stretches
                     // into the pill while the content fades in
                     property bool open: false
@@ -168,11 +200,16 @@ PanelWindow {
                         ScriptAction { script: card.open = true }
                     }
 
-                    // the card's own click ends its toast; the button sits above it and takes its own
+                    // Clicking the card invokes the `default` action (if any) and ends the toast;
+                    // extra action buttons sit above this MouseArea and handle their own clicks.
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: card.dismiss()
+                        onClicked: {
+                            if (card.defaultAction)
+                                card.defaultAction.invoke()
+                            card.dismiss()
+                        }
                     }
 
                     // the content fades in once the card is open, so the droplet stays empty
@@ -181,28 +218,64 @@ PanelWindow {
                         anchors.fill: parent
                         opacity: 0
 
-                        Text {
-                            id: glyph
+                        Item {
+                            id: leadSlot
                             anchors.left: parent.left
-                            anchors.leftMargin: 18
+                            anchors.leftMargin: 11
                             anchors.verticalCenter: parent.verticalCenter
-                            // nf-md-bell, as the bar used
-                            text: "󰂚"
-                            color: card.critical ? Theme.red : Theme.accent
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.iconLg
+                            width: 30
+                            height: 30
+
+                            Image {
+                                id: toastImg
+                                anchors.fill: parent
+                                visible: status === Image.Ready
+                                source: card.imageSource
+                                fillMode: Image.PreserveAspectCrop
+                                smooth: true
+                                mipmap: true
+                                sourceSize.width: 60
+                                sourceSize.height: 60
+                                layer.enabled: visible
+                                layer.effect: MultiEffect {
+                                    maskEnabled: true
+                                    maskSource: toastImgMask
+                                }
+                            }
+
+                            Item {
+                                id: toastImgMask
+                                anchors.fill: parent
+                                visible: false
+                                layer.enabled: true
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: Theme.r(8)
+                                }
+                            }
+
+                            Text {
+                                anchors.centerIn: parent
+                                visible: toastImg.status !== Image.Ready
+                                // nf-md-bell, as the bar used
+                                text: "󰂚"
+                                color: card.critical ? Theme.red : Theme.accent
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.iconLg
+                            }
                         }
 
                         Column {
-                            anchors.left: glyph.right
-                            anchors.leftMargin: 12
-                            anchors.right: card.action ? actionButton.left : parent.right
+                            anchors.left: leadSlot.right
+                            anchors.leftMargin: 10
+                            anchors.right: actionRow.visible ? actionRow.left : parent.right
                             anchors.rightMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
 
                             Text {
                                 width: parent.width
-                                text: card.modelData.summary
+                                text: root.oneLine(card.modelData.summary)
+                                textFormat: Text.PlainText
                                 elide: Text.ElideRight
                                 color: Theme.fg
                                 font.family: Theme.fontFamily
@@ -212,44 +285,56 @@ PanelWindow {
                             Text {
                                 width: parent.width
                                 visible: text !== ""
-                                text: card.modelData.body
+                                text: root.oneLine(card.modelData.body)
+                                textFormat: Text.PlainText
                                 elide: Text.ElideRight
-                                color: Qt.alpha(Theme.fg, 0.5)
+                                color: Theme.fgMuted
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fs(11)
                             }
                         }
 
-                        // the first action the app offered, as a button; it runs the action and ends the toast
-                        Rectangle {
-                            id: actionButton
-                            visible: card.action !== null
+                        // Buttons for non-default actions; each invokes its action and ends the toast.
+                        Row {
+                            id: actionRow
+                            visible: card.extraActions.length > 0
                             anchors.right: parent.right
                             anchors.rightMargin: 10
                             anchors.verticalCenter: parent.verticalCenter
-                            width: visible ? actionLabel.implicitWidth + 24 : 0
-                            height: 30
-                            radius: Theme.full(height)
-                            color: actionMouse.containsMouse ? Qt.alpha(Theme.accent, 0.9) : Qt.alpha(Theme.accent, 0.75)
+                            spacing: 6
 
-                            Text {
-                                id: actionLabel
-                                anchors.centerIn: parent
-                                text: card.action ? card.action.text : ""
-                                color: Theme.bg
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(12)
-                                font.weight: Font.Medium
-                            }
-                            MouseArea {
-                                id: actionMouse
-                                anchors.fill: parent
-                                enabled: card.open && !card.closing
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    card.action.invoke()
-                                    card.dismiss()
+                            Repeater {
+                                model: card.extraActions
+
+                                Rectangle {
+                                    id: actionButton
+                                    required property var modelData
+                                    width: actionLabel.implicitWidth + 20
+                                    height: 28
+                                    radius: Theme.full(height)
+                                    color: actionMouse.containsMouse ? Qt.alpha(Theme.accent, 0.9) : Qt.alpha(Theme.accent, 0.75)
+
+                                    Text {
+                                        id: actionLabel
+                                        anchors.centerIn: parent
+                                        text: actionButton.modelData.text
+                                        textFormat: Text.PlainText
+                                        color: Theme.bg
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Theme.fs(11)
+                                        font.weight: Font.Medium
+                                    }
+                                    MouseArea {
+                                        id: actionMouse
+                                        anchors.fill: parent
+                                        enabled: card.open && !card.closing
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            actionButton.modelData.invoke()
+                                            card.dismiss()
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -307,6 +392,7 @@ PanelWindow {
             color: Theme.fg
             font.family: Theme.fontFamilyNum
             font.pixelSize: Theme.fs(11)
+            font.features: ({ "tnum": 1 })
         }
     }
 }

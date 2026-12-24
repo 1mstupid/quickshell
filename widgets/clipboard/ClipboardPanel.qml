@@ -37,6 +37,7 @@ PanelWindow {
     readonly property int panelW: 400
     // 12 top + 34 search + 8 gap + 8 gap + 14 hint + 14 bottom, plus the rows
     readonly property int chromeH: 90
+    readonly property int maxPanelH: chromeH + maxVisible * itemH
 
     property real t: 0
 
@@ -95,8 +96,8 @@ PanelWindow {
         id: morph
         target: root
         property: "t"
-        duration: PillState.morphMs
-        easing.type: frame.flush ? PillState.openEase : Easing.OutCubic
+        duration: to > 0.5 ? PillState.morphMs : PillState.closeMs
+        easing.type: to > 0.5 ? (frame.flush ? PillState.openEase : Easing.OutCubic) : PillState.closeEase
         easing.period: PillState.easePeriod
         onFinished: {
             if (root.t < 0.5) {
@@ -134,6 +135,7 @@ PanelWindow {
     function copyEntry(entry) {
         if (!entry) return
         ClipboardHistory.copy(entry)
+        PillState.flash("Copied")
         ClipboardHistory.hide()
     }
 
@@ -165,6 +167,7 @@ PanelWindow {
         position: UserSettings.clipboardPos
         contentW: root.panelW
         contentH: root.panelH
+        anchorH: root.maxPanelH
         progress: root.t
 
         Column {
@@ -212,9 +215,11 @@ PanelWindow {
                     Keys.onPressed: function (event) {
                         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
 
-                        if (event.key === Qt.Key_Up || event.key === Qt.Key_Backtab) {
+                        if (event.key === Qt.Key_Up || event.key === Qt.Key_Backtab
+                                || (ctrl && (event.key === Qt.Key_P || event.key === Qt.Key_K))) {
                             root.navigate(-1)
-                        } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Tab) {
+                        } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Tab
+                                || (ctrl && (event.key === Qt.Key_N || event.key === Qt.Key_J))) {
                             root.navigate(1)
                         } else if (ctrl && event.key === Qt.Key_U) {
                             root.navigate(-root.maxVisible)
@@ -226,7 +231,8 @@ PanelWindow {
                             root.navigate(root.shown.length)
                         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                             root.copyEntry(root.shown[root.selectedIndex])
-                        } else if (ctrl && event.key === Qt.Key_Delete) {
+                        } else if (ctrl && (event.key === Qt.Key_Delete
+                                || (event.key === Qt.Key_Backspace && searchInput.text === ""))) {
                             root.forgetEntry(root.shown[root.selectedIndex])
                         } else if (event.key === Qt.Key_Escape) {
                             ClipboardHistory.hide()
@@ -243,10 +249,10 @@ PanelWindow {
                     anchors.rightMargin: 14
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.shown.length + " / " + ClipboardHistory.entries.length
-                    color: Theme.fg
-                    opacity: 0.35
+                    color: Theme.fgFaint
                     font.family: Theme.fontFamilyAlt
                     font.pixelSize: Theme.fs(11)
+                    font.features: ({ "tnum": 1 })
                 }
             }
 
@@ -263,15 +269,21 @@ PanelWindow {
                     anchors.centerIn: parent
                     visible: root.shown.length === 0
                     text: ClipboardHistory.entries.length === 0 ? "Nothing copied yet" : "No matches"
-                    color: Theme.fg
-                    opacity: 0.28
+                    color: Theme.fgFaint
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fs(13)
                 }
 
                 MouseArea {
                     anchors.fill: parent
-                    onWheel: wheel => root.navigate(wheel.angleDelta.y < 0 ? 1 : -1)
+                    property real wheelSum: 0
+                    onWheel: wheel => {
+                        wheelSum += wheel.angleDelta.y
+                        while (Math.abs(wheelSum) >= 120) {
+                            root.navigate(wheelSum < 0 ? 1 : -1)
+                            wheelSum += wheelSum < 0 ? 120 : -120
+                        }
+                    }
                 }
 
                 delegate: Rectangle {
@@ -284,7 +296,6 @@ PanelWindow {
                     height: root.itemH
                     radius: Theme.r(10)
                     color: sel ? root.accentFill : "transparent"
-                    Behavior on color { ColorAnimation { duration: 100 } }
 
                     Text {
                         anchors.left: parent.left
@@ -334,8 +345,7 @@ PanelWindow {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 text: "↵ copy    ^⌫ delete    esc close"
-                color: Theme.fg
-                opacity: 0.25
+                color: Theme.fgFaint
                 font.family: Theme.fontFamilyAlt
                 font.pixelSize: Theme.fs(10)
             }

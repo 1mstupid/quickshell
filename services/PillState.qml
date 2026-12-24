@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import "BarLayout.js" as BarLayout
 
 // Shared state for the bar pill and the morphing panels (wallpaper and colorscheme pickers,
@@ -66,8 +67,9 @@ QtObject {
     // back into the pill, so the bar's content returns with it instead of after the morph
     property bool returning: false
 
-    // how long a panel takes to grow out of the pill, and to go back: the same for all of them
+    // how long a panel takes to grow out of the pill (and a shorter, non-elastic close)
     readonly property int morphMs: Math.round(UserSettings.morphMs)
+    readonly property int closeMs: Math.max(80, Math.round(morphMs * 0.7))
     // the lock screen's fade-in and reversed unlock: longer, so the elastic bounce reads
     readonly property int lockMs: 420
     // how far the pill drops in the lock state; the bar's pill drops by the same amount while locked.
@@ -80,19 +82,41 @@ QtObject {
     // the bar pill's landing bounce: an amplitude of 2 overshoots about 17 px on the 20 px drop
     readonly property real pillAmplitude: 2.0
 
-    // The morph overshoots and settles like a spring, both ways. On the close the overshoot dips
-    // below the pill, so the panels clamp their size at 0 (the card holds at pill size and springs
-    // back). The period is the bounce (Qt ignores an amplitude below 1, so it is the only knob).
+    // Elastic spring on open only; close uses a shorter OutCubic so panels dismiss crisply.
     readonly property int openEase: Easing.OutElastic
+    readonly property int closeEase: Easing.OutCubic
     readonly property real easeAmplitude: 0.3
     readonly property real easePeriod: UserSettings.morphPeriod
+
+    // Brief status text shown inside the center pill (e.g. "Copied" for 1 s).
+    property string flashText: ""
+    readonly property bool flashShown: flashText !== ""
+    property Timer _flashTimer: Timer {
+        interval: 1000
+        onTriggered: root.flashText = ""
+    }
+    function flash(text, ms) {
+        flashText = text
+        _flashTimer.interval = ms ?? 1000
+        _flashTimer.restart()
+    }
 
     // The card a panel gave up when another panel took the pill. The next panel grows out of
     // it instead of out of the pill, so the two hand over without a pill-sized step. Cleared
     // once nothing owns the pill, so a stale card never starts a later panel.
     property real takeoverW: 0
     property real takeoverH: 0
-    onOwnerChanged: if (owner === "") { takeoverW = 0; takeoverH = 0; returning = false }
+    property var _lockedScreen: null
+    onOwnerChanged: {
+        if (owner === "") {
+            takeoverW = 0
+            takeoverH = 0
+            returning = false
+            _lockedScreen = null
+        } else if (!_lockedScreen) {
+            _lockedScreen = focusedScreen
+        }
+    }
 
     // A panel asks for the pill with its name. A switch always goes through at once: the
     // panel giving way hands its card over (giveWay), so a quick switch does not cut a morph
@@ -116,8 +140,22 @@ QtObject {
         return from
     }
 
-    // the screen the morphing panels live on (first screen for now)
-    readonly property var originScreen: Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
+    // Primary screen for desktop wallpaper widgets (stays fixed on screens[0]).
+    readonly property var primaryScreen: Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
+    // Monitor currently focused in Hyprland, falling back to primaryScreen.
+    readonly property var focusedScreen: {
+        const name = Hyprland.focusedMonitor?.name ?? ""
+        if (name !== "") {
+            for (let i = 0; i < Quickshell.screens.length; i++) {
+                if (Quickshell.screens[i].name === name)
+                    return Quickshell.screens[i]
+            }
+        }
+        return primaryScreen
+    }
+    // Screen for interactive panels, toasts, and the active bar pill: follows the focused
+    // monitor, held steady while a panel owns the pill so open overlays never jump screens.
+    readonly property var originScreen: _lockedScreen ?? focusedScreen
     readonly property string originName: originScreen ? originScreen.name : ""
 
     // pill geometry, written by the origin bar through Bindings

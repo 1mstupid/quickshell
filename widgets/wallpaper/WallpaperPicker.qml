@@ -10,11 +10,99 @@ import "../common"
 import "Fuzzy.js" as Fuzzy
 
 // The wallpaper picker: standalone Overlay window positioned dynamically by
-// `UserSettings.wallpaperPos` (default: center). Shows a horizontal carousel on
-// top/bottom/center (Left/Right keys) and switches to a vertical carousel on
-// left/right sidebars (Up/Down keys). Type to fuzzy-search, Enter applies, Escape clears/closes.
-PanelWindow {
-    id: root
+// `UserSettings.wallpaperPos` (default: center), paired with a Background-layer
+// live-preview window that shows the highlighted image ~120 ms after selection settles
+// and holds the chosen image after Enter until `wallpaper-theme` finishes setting it.
+Scope {
+    id: wallpaperScope
+
+    // ── Background-layer live wallpaper preview (stacks above wallpaper daemon, below widgets) ──
+    Variants {
+        model: Quickshell.screens
+
+        PanelWindow {
+            id: previewWin
+            required property var modelData
+
+            screen: modelData
+            visible: WallpaperPreview.activePath !== ""
+            anchors {
+                top: true
+                bottom: true
+                left: true
+                right: true
+            }
+            color: "transparent"
+            exclusionMode: ExclusionMode.Ignore
+            WlrLayershell.layer: WlrLayer.Background
+            WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+            WlrLayershell.namespace: "qs-wallpaper-preview"
+            mask: Region {}
+
+            readonly property string targetUrl: WallpaperPreview.activePath !== ""
+                ? ("file://" + WallpaperPreview.activePath) : ""
+
+            onTargetUrlChanged: {
+                if (targetUrl === "") {
+                    fadeIn.stop()
+                    prevImg.source = ""
+                    nextImg.source = ""
+                    nextImg.opacity = 0
+                    return
+                }
+                if (String(nextImg.source) === targetUrl && nextImg.status === Image.Ready) {
+                    nextImg.opacity = 1
+                    prevImg.source = targetUrl
+                    return
+                }
+                // Preserve the currently visible preview frame in `prevImg` before swapping `nextImg`.
+                if (nextImg.status === Image.Ready && String(nextImg.source) !== "" && nextImg.opacity > 0.01)
+                    prevImg.source = nextImg.source
+                fadeIn.stop()
+                nextImg.opacity = 0
+                nextImg.source = targetUrl
+            }
+
+            Image {
+                id: prevImg
+                anchors.fill: parent
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                smooth: true
+                source: ""
+            }
+
+            Image {
+                id: nextImg
+                anchors.fill: parent
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                smooth: true
+                opacity: 0
+                source: ""
+                onStatusChanged: {
+                    if (status === Image.Ready && previewWin.targetUrl !== "")
+                        fadeIn.restart()
+                }
+                NumberAnimation {
+                    id: fadeIn
+                    target: nextImg
+                    property: "opacity"
+                    from: 0
+                    to: 1
+                    duration: 160
+                    easing.type: Easing.OutCubic
+                    onFinished: {
+                        if (previewWin.targetUrl !== "")
+                            prevImg.source = nextImg.source
+                    }
+                }
+            }
+        }
+    }
+
+    PanelWindow {
+        id: root
 
     screen: PillState.originScreen
     visible: false
@@ -94,6 +182,63 @@ PanelWindow {
     // an index into `shown`
     property int currentIndex: 0
     onQueryChanged: currentIndex = 0
+    onCurrentIndexChanged: if (visible && !committed) previewTimer.restart()
+    onShownChanged: if (visible && !committed) previewTimer.restart()
+
+    // Live preview state: debounced ~120 ms while browsing; delegated to WallpaperPreview.
+    property string _previewPath: ""
+    property var themeSnap: null
+    property bool committed: false
+    property string _previewSamplePath: ""
+    property var _derivedCache: ({})
+
+    Timer {
+        id: previewTimer
+        interval: 120
+        onTriggered: root.updatePreview()
+    }
+
+    function updatePreview() {
+        if (!visible || committed)
+            return
+        const path = shown[currentIndex] ?? ""
+        if (path === "")
+            return
+        // Avoid mapping the preview window before the user actually browses away from currentPath.
+        if (path === currentPath && _previewPath === "")
+            return
+        _previewPath = path
+        WallpaperPreview.show(path)
+        previewColorsFor(path)
+    }
+
+    // Previews colors using the exact same scheme resolution logic as `finish()`.
+    function previewColorsFor(path) {
+        let targetScheme = isSystemScheme ? "system" : schemeOf(path)
+        let result = null
+        if (targetScheme !== "wallpaper") {
+            const idx = Schemes.indexOfId(targetScheme)
+            if (idx >= 0) {
+                result = Schemes.variantFor(Schemes.SCHEMES[idx], lightMode)
+            } else {
+                targetScheme = "wallpaper"
+            }
+        }
+        if (result) {
+            _previewSamplePath = ""
+            const isLight = lightMode && targetScheme !== "wallpaper"
+            Theme.applyPreview(result.palette, isLight)
+            return
+        }
+        const cached = _derivedCache[path]
+        if (cached) {
+            _previewSamplePath = ""
+            Theme.applyPreview(cached.palette, false)
+            return
+        }
+        _previewSamplePath = path
+        previewCanvas.loadImage("file://" + path)
+    }
 
     // the wallpaper in use. It is written to a file when one is applied, so that it
     // survives a reboot and the picker opens on it and not on the first of the list.
@@ -225,9 +370,17 @@ PanelWindow {
     function openPicker() {
         if (FocusMode.active)
             return
+        previewTimer.stop()
+        WallpaperPreview.clearAll()
+        _previewPath = ""
+        _previewSamplePath = ""
+        themeSnap = Theme.snapshot()
+        committed = false
         focusCurrent()
-        if (!PillState.claim("wallpapers"))
+        if (!PillState.claim("wallpapers")) {
+            themeSnap = null
             return
+        }
         Sounds.play("open")
         visible = true
         morph.stop()
@@ -239,6 +392,16 @@ PanelWindow {
     function close() {
         if (!visible)
             return
+        previewTimer.stop()
+        _previewSamplePath = ""
+        _previewPath = ""
+        if (!committed) {
+            if (themeSnap !== null)
+                Theme.restore(themeSnap)
+            WallpaperPreview.clearPreview()
+        }
+        themeSnap = null
+        committed = false
         Sounds.play("close")
         morph.stop()
         morph.from = root.t
@@ -288,8 +451,8 @@ PanelWindow {
         id: morph
         target: root
         property: "t"
-        duration: PillState.morphMs
-        easing.type: frame.flush ? PillState.openEase : Easing.OutCubic
+        duration: to > 0.5 ? PillState.morphMs : PillState.closeMs
+        easing.type: to > 0.5 ? (frame.flush ? PillState.openEase : Easing.OutCubic) : PillState.closeEase
         easing.period: PillState.easePeriod
         onFinished: {
             if (root.t < 0.5) {
@@ -386,7 +549,9 @@ PanelWindow {
                 root.currentIndex = root.shown.length - 1
                 Sounds.play("slide")
             } else if (event.key === Qt.Key_Backspace) {
-                root.query = root.query.slice(0, -1)
+                root.query = ctrl
+                    ? root.query.replace(/[\s\-_\/]+$/, "").replace(/[^\s\-_\/]+$/, "")
+                    : root.query.slice(0, -1)
             } else if ((!root.vertical && event.key === Qt.Key_Left) || (root.vertical && event.key === Qt.Key_Up)) {
                 root.moveBy(-1, event.isAutoRepeat)
             } else if ((!root.vertical && event.key === Qt.Key_Right) || (root.vertical && event.key === Qt.Key_Down)) {
@@ -428,7 +593,7 @@ PanelWindow {
                 id: glass
                 anchors.verticalCenter: parent.verticalCenter
                 text: "󰍉"
-                color: Qt.alpha(Theme.fg, 0.5)
+                color: Theme.fgFaint
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.iconLg
             }
@@ -441,7 +606,7 @@ PanelWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.query !== "" ? root.query : "Search wallpapers…"
                 elide: Text.ElideRight
-                color: root.query !== "" ? Theme.fg : Qt.alpha(Theme.fg, 0.4)
+                color: root.query !== "" ? Theme.fg : Theme.fgFaint
                 font.family: Theme.fontFamilySans
                 font.pixelSize: Theme.fs(13)
             }
@@ -464,13 +629,13 @@ PanelWindow {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.query !== "" ? "all" : root.inFolder ? root.group : ""
-                    color: Qt.alpha(Theme.fg, 0.5)
+                    color: Theme.fgFaint
                     font.family: Theme.fontFamilySans
                     font.pixelSize: Theme.fs(12)
                 }
                 Text {
                     text: "󰒝"
-                    color: shuffleMa.containsMouse ? Theme.accent : Qt.alpha(Theme.fg, 0.6)
+                    color: shuffleMa.containsMouse ? Theme.accent : Theme.fgMuted
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.iconLg
                     Behavior on color { ColorAnimation { duration: 120 } }
@@ -693,9 +858,10 @@ PanelWindow {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 text: (root.shown.length > 0 ? root.currentIndex + 1 : 0) + "/" + root.shown.length
-                color: Qt.alpha(Theme.fg, 0.4)
+                color: Theme.fgFaint
                 font.family: Theme.fontFamilySans
                 font.pixelSize: Theme.fs(11)
+                font.features: ({ "tnum": 1 })
             }
         }
     }
@@ -733,6 +899,47 @@ PanelWindow {
         }
     }
 
+    // Separate pixel sampler for live-previewing uncategorized wallpapers without interfering with apply().
+    Canvas {
+        id: previewCanvas
+        x: 0
+        y: 0
+        width: 100
+        height: 50
+        visible: false
+
+        onImageLoaded: {
+            if (root._previewSamplePath === "")
+                return
+            const url = "file://" + root._previewSamplePath
+            if (isImageError(url))
+                root._previewSamplePath = ""
+            else
+                requestPaint()
+        }
+
+        onPaint: {
+            if (root._previewSamplePath === "")
+                return
+            const path = root._previewSamplePath
+            const url = "file://" + path
+            if (!isImageLoaded(url))
+                return
+            const ctx = getContext("2d")
+            ctx.clearRect(0, 0, width, height)
+            ctx.drawImage(url, 0, 0, width, height)
+            const data = ctx.getImageData(0, 0, width, height).data
+            unloadImage(url)
+            root._previewSamplePath = ""
+            const derived = Palette.derive(data)
+            if (!derived)
+                return
+            root._derivedCache[path] = derived
+            if (root.visible && !root.committed && root._previewPath === path)
+                Theme.applyPreview(derived.palette, false)
+        }
+    }
+
     function finish(d) {
         // Stay on "system" regardless of which scheme folder the chosen wallpaper lives in.
         let targetScheme = root.isSystemScheme ? "system" : root.schemeOf(root.applyingPath)
@@ -762,14 +969,25 @@ PanelWindow {
         }
 
         const isLight = root.lightMode && targetScheme !== "wallpaper"
-        Quickshell.execDetached(
-            ["wallpaper-theme", isLight ? "--light" : "--dark", root.applyingPath]
-                .concat(result.palette).concat(result.ansi))
+        const chosenPath = root.applyingPath
+
+        // Commit preview state: apply colors immediately and hold the image on the Background
+        // layer until `wallpaper-theme` exits and awww-daemon's fade finishes.
+        previewTimer.stop()
+        root.committed = true
+        root.themeSnap = null
+        Theme.applyPreview(result.palette, isLight)
+        WallpaperPreview.commit(
+            chosenPath,
+            ["wallpaper-theme", isLight ? "--light" : "--dark", chosenPath]
+                .concat(result.palette).concat(result.ansi)
+        )
+
         Sounds.play("apply")
         // Remember current wallpaper for next boot
-        root.currentPath = root.applyingPath
+        root.currentPath = chosenPath
         Quickshell.execDetached(["sh", "-c", "printf '%s\\n' \"$1\" >| \"$2\"",
-                                   "sh", root.applyingPath, root.stateFile])
+                                   "sh", chosenPath, root.stateFile])
 
         // Write out the active scheme ID (e.g. "gruvbox", "nord", or "wallpaper")
         Quickshell.execDetached(["sh", "-c", "printf '%s\\n' \"$1\" >| \"$2\"",
@@ -777,5 +995,6 @@ PanelWindow {
 
         root.applyingPath = ""
         root.close()
+    }
     }
 }

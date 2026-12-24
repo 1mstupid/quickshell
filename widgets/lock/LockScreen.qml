@@ -123,6 +123,7 @@ Item {
         font.family: Theme.fontFamilyRounded
         font.bold: true
         font.pixelSize: Math.round(root.height * 0.28)
+        font.features: ({ "tnum": 1 })
         // over the notch: it lands on the pill's clock, not under it
         z: 2
         
@@ -131,7 +132,7 @@ Item {
         scale: endScale + (1 - endScale) * root.tClamped
         // fades in on lock, and stays solid on unlock so it lands over the pill, not into it
         // with the bar clock turned off there is nothing to land on, so it fades out too
-        opacity: root.lock.unlocking && (UserSettings.pill || UserSettings.clockModule)
+        opacity: root.lock.unlocking && UserSettings.clockModule
             ? 1 : Math.min(1, root.tClamped * 1.5)
 
         // Screen center vs Exact Notch body center (accounting for shoulders via bodyX)

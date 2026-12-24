@@ -11,7 +11,7 @@ import "../common"
 PanelWindow {
     id: root
 
-    screen: PillState.originScreen
+    screen: PillState.primaryScreen
     anchors {
         left: WidgetLayout.hasLeft("usage")
         right: WidgetLayout.hasRight("usage")
@@ -79,6 +79,7 @@ PanelWindow {
             font.family: Theme.fontFamilyDisplay
             font.pixelSize: Theme.fs(28)
             font.bold: true
+            font.features: ({ "tnum": 1 })
         }
 
         // the slots are fixed, here and in the rows, so a tick that changes the

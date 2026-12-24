@@ -83,6 +83,7 @@ Row {
         font.family: Theme.fontFamilyAlt
         font.pixelSize: Theme.fs(Math.round(11 * Theme.barScale / 0.95))
         font.bold: true
+        font.features: ({ "tnum": 1 })
         color: root.low ? Theme.red : (root.charging ? Theme.accent : Theme.fg)
     }
 }

@@ -17,15 +17,10 @@ Canvas {
 
     visible: UserSettings.barStyle === "notch" && !Overview.open && !FocusMode.active
 
-    readonly property int thickness: 2
-    // the inner corners' radius (squared by a skin with radiusScale 0, e.g. 16-bit)
     readonly property real corner: Theme.r(12)
-    readonly property real t: thickness
     readonly property real r: corner
-    readonly property real inset: r > 0 ? t : 0
-    // On square outlined skins (16-bit), match the dark backing strip to the outline width
-    // so no stray black strip peeks inside a thin border and thicker borders stay evenly backed.
-    readonly property real frameT: (outlined && r === 0) ? bw : t
+    // Shared with Notch and PanelFrame so concave shoulders & outlines meet on the exact same pixel.
+    readonly property real frameT: Theme.notchFrameT
     readonly property color fillCol: Qt.alpha(Theme.notchBg, Theme.barAlpha)
     readonly property bool outlined: Theme.outlined
     readonly property real bw: Theme.outlineWidth
@@ -35,7 +30,6 @@ Canvas {
 
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()
-    onTChanged: requestPaint()
     onRChanged: requestPaint()
     onFrameTChanged: requestPaint()
     onFillColChanged: requestPaint()
@@ -54,7 +48,7 @@ Canvas {
         const w = width, h = height
         ctx.reset()
         ctx.clearRect(0, 0, w, h)
-        if (w <= 0 || h <= 0)
+        if (w <= 0 || h <= 0 || frameT <= 0)
             return
 
         const traceInner = (ix, iy, iw, ih, ir) => {
@@ -75,20 +69,29 @@ Canvas {
             ctx.closePath()
         }
 
-        // 1. Filled screen frame (with rounded inner corners when r > 0)
-        if (frameT > 0) {
-            ctx.fillStyle = String(fillCol)
-            ctx.fillRect(0, 0, w, h)
-            ctx.save()
-            ctx.globalCompositeOperation = "destination-out"
+        // 1. Fill full screen with the notch surface, paint the optional outline along the inner
+        // edge (`frameT - bw .. frameT` to match Notch/PanelFrame's clipped stroke), then punch
+        // out the desktop interior in one pass.
+        ctx.fillStyle = String(fillCol)
+        ctx.fillRect(0, 0, w, h)
+
+        if (outlined && bw > 0) {
             ctx.beginPath()
             traceInner(frameT, frameT, w - 2 * frameT, h - 2 * frameT, r)
-            ctx.fillStyle = "#000000"
-            ctx.fill()
-            ctx.restore()
+            ctx.lineWidth = 2 * bw
+            ctx.strokeStyle = String(col)
+            ctx.stroke()
         }
 
-        // Gather live bar-edge spans, corner notch side spans, and flush edge-panel cuts
+        ctx.save()
+        ctx.globalCompositeOperation = "destination-out"
+        ctx.beginPath()
+        traceInner(frameT, frameT, w - 2 * frameT, h - 2 * frameT, r)
+        ctx.fillStyle = "#000000"
+        ctx.fill()
+        ctx.restore()
+
+        // 2. Gather live bar-edge spans (including shoulders), corner side spans, and flush panel cuts.
         const edgeSpans = { top: [], bottom: [], left: [], right: [] }
         const barEdge = atBottom ? "bottom" : "top"
         const spans = Array.isArray(barSpans) ? barSpans : []
@@ -109,58 +112,39 @@ Canvas {
             }
         }
 
-        const spanBounds = (start, len) => {
-            const a = Math.round(start)
-            const b = Math.round(start + len)
+        const spanBounds = (start, len, limit) => {
+            // Pull inward by 1 px on non-edge ends so Notch/PanelFrame's anti-aliased / FBO
+            // shoulder tips never leave a 1 px slit against ScreenBorder.
+            const a = start <= 0 ? 0 : Math.max(0, Math.round(start) + 1)
+            const end = start + len
+            const b = end >= limit ? limit : Math.min(limit, Math.round(end) - 1)
             return [a, Math.max(0, b - a)]
         }
 
-        // Clear the filled frame across notch/panel spans so translucent notches never double-blend
+        // Open each attached notch/panel span:
+        // - When opaque, re-fill with `fillCol` instead of clearing to transparent so an
+        //   anti-aliased or MultiEffect FBO edge can never reveal a 1 px wallpaper slit.
+        // - When translucent, clear to transparent (inset 1 px) to avoid double-blending.
         const ft = Math.ceil(frameT)
-        if (ft > 0) {
-            for (const [cx, cw] of edgeSpans.top)    { const [a, l] = spanBounds(cx, cw); if (l > 0) ctx.clearRect(a, 0, l, ft) }
-            for (const [cx, cw] of edgeSpans.bottom) { const [a, l] = spanBounds(cx, cw); if (l > 0) ctx.clearRect(a, h - ft, l, ft) }
-            for (const [cy, ch] of edgeSpans.left)   { const [a, l] = spanBounds(cy, ch); if (l > 0) ctx.clearRect(0, a, ft, l) }
-            for (const [cy, ch] of edgeSpans.right)  { const [a, l] = spanBounds(cy, ch); if (l > 0) ctx.clearRect(w - ft, a, ft, l) }
+        const opaque = fillCol.a >= 0.999
+        const openRect = (rx, ry, rw, rh) => {
+            if (rw <= 0 || rh <= 0)
+                return
+            if (opaque) {
+                if (outlined) {
+                    ctx.fillStyle = String(fillCol)
+                    ctx.fillRect(rx, ry, rw, rh)
+                }
+            } else {
+                ctx.clearRect(rx, ry, rw, rh)
+            }
         }
+        for (const [cx, cw] of edgeSpans.top)    { const [a, l] = spanBounds(cx, cw, w); openRect(a, 0, l, ft) }
+        for (const [cx, cw] of edgeSpans.bottom) { const [a, l] = spanBounds(cx, cw, w); openRect(a, h - ft, l, ft) }
+        for (const [cy, ch] of edgeSpans.left)   { const [a, l] = spanBounds(cy, ch, h); openRect(0, a, ft, l) }
+        for (const [cy, ch] of edgeSpans.right)  { const [a, l] = spanBounds(cy, ch, h); openRect(w - ft, a, ft, l) }
         if (r > 0) {
             const cornerSize = Math.ceil(frameT + r)
-            const cornerY = atBottom ? h - cornerSize : 0
-            if (leftCornerHeight >= cornerSize)
-                ctx.clearRect(0, cornerY, cornerSize, cornerSize)
-            if (rightCornerHeight >= cornerSize)
-                ctx.clearRect(w - cornerSize, cornerY, cornerSize, cornerSize)
-        }
-
-        // 2. Optional crisp border outline (16-bit skin or Border setting)
-        if (!outlined)
-            return
-
-        const x = inset
-        const y = inset
-        const rw = w - 2 * inset
-        const rh = h - 2 * inset
-
-        ctx.save()
-        ctx.beginPath()
-        traceInner(x, y, rw, rh, r)
-        ctx.clip()
-        ctx.lineWidth = 2 * bw
-        ctx.strokeStyle = String(col)
-        ctx.beginPath()
-        traceInner(x, y, rw, rh, r)
-        ctx.stroke()
-        ctx.restore()
-
-        // Open the outline cleanly across every attached notch or flush panel span;
-        // Notch and PanelFrame paint their own perpendicular borders all the way to the screen edge.
-        const obw = Math.ceil(bw)
-        for (const [cx, cw] of edgeSpans.top)    { const [a, l] = spanBounds(cx, cw); if (l > 0) ctx.clearRect(a, inset, l, obw) }
-        for (const [cx, cw] of edgeSpans.bottom) { const [a, l] = spanBounds(cx, cw); if (l > 0) ctx.clearRect(a, h - inset - obw, l, obw) }
-        for (const [cy, ch] of edgeSpans.left)   { const [a, l] = spanBounds(cy, ch); if (l > 0) ctx.clearRect(inset, a, obw, l) }
-        for (const [cy, ch] of edgeSpans.right)  { const [a, l] = spanBounds(cy, ch); if (l > 0) ctx.clearRect(w - inset - obw, a, obw, l) }
-        if (r > 0) {
-            const cornerSize = Math.ceil(inset + r + obw)
             const cornerY = atBottom ? h - cornerSize : 0
             if (leftCornerHeight >= cornerSize)
                 ctx.clearRect(0, cornerY, cornerSize, cornerSize)

@@ -4,12 +4,10 @@ import Quickshell.Io
 import QtQuick
 import "../../services"
 import "../common"
-import "../focus_notch"
 
 // Power menu: standalone Overlay window positioned by `UserSettings.powerMenuPos`
-// (default: vertical left sidebar). Switches automatically between a vertical column
-// on left/right edges and a horizontal row on top/bottom/center.
-// Reboot, Suspend, and Power off require a hold (Enter or mouse press) to trigger.
+// (default: left). Uses the launcher's row grammar: every action is named upfront,
+// Lock triggers immediately, and Suspend/Reboot/Power off fill the row while held.
 // Toggled by `qs ipc call powermenu toggle`.
 PanelWindow {
     id: root
@@ -29,25 +27,31 @@ PanelWindow {
     WlrLayershell.keyboardFocus: root.visible && PillState.owner === "powermenu" ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     WlrLayershell.namespace: "qs-powermenu-noanim"
 
-    // Left/right sidebar uses a slim vertical layout; top/bottom/center stays horizontal.
-    readonly property bool vertical: UserSettings.powerMenuPos === "left" || UserSettings.powerMenuPos === "right"
-    readonly property int panelW: vertical ? 96 : 236
-    readonly property int panelH: vertical ? 276 : 104
+    readonly property int pad: 12
+    readonly property int rowH: 42
+    readonly property int rowGap: 4
+    readonly property int panelW: 248
+    // 4 rows + gaps + divider + footer + vertical padding
+    readonly property int panelH: pad * 2 + actions.length * rowH + (actions.length - 1) * rowGap + 8 + 1 + 8 + 16
 
     // 0 = closed, 1 = open
     property real t: 0
 
+    // Where the pointer was last seen so a still cursor never steals keyboard selection.
+    property var pointer: null
+
     // ── Actions ──────────────────────────────────────────────────────────────
     readonly property var actions: [
-        { label: "Suspend", icon: "󰒲", hold: true },
-        { label: "Lock", icon: "󰌾", hold: false },
-        { label: "Reboot", icon: "󰜉", hold: true },
-        { label: "Power off", icon: "󰐥", hold: true }
+        { label: "Suspend",   icon: "󰒲", hold: true,  danger: false },
+        { label: "Lock",      icon: "󰌾", hold: false, danger: false },
+        { label: "Reboot",    icon: "󰜉", hold: true,  danger: false },
+        { label: "Power off", icon: "󰐥", hold: true,  danger: true  }
     ]
     property int selectedIndex: 0
     readonly property int buttonCount: actions.length
+    readonly property var currentAction: actions[selectedIndex]
 
-    // Hold state for destructive actions: active button index and 0..1 fill progress.
+    // Hold state for destructive actions: active row index and 0..1 fill progress.
     property int holdIndex: -1
     property real holdProgress: 0
     readonly property int holdMs: 1000
@@ -76,6 +80,12 @@ PanelWindow {
         holdProgress = 0
     }
 
+    function moveSelection(delta) {
+        cancelHold()
+        selectedIndex = (selectedIndex + delta + buttonCount) % buttonCount
+        Sounds.play("slide")
+    }
+
     NumberAnimation {
         id: holdAnim
         target: root
@@ -100,6 +110,9 @@ PanelWindow {
         if (!PillState.claim("powermenu"))
             return
         Sounds.play("open")
+        selectedIndex = 0
+        pointer = null
+        cancelHold()
         visible = true
         uptimeProc.running = true
         morph.stop()
@@ -111,7 +124,6 @@ PanelWindow {
     function closeMenu() {
         if (root.visible)
             Sounds.play("close")
-        selectedIndex = 0
         cancelHold()
         morph.stop()
         morph.from = root.t
@@ -123,8 +135,8 @@ PanelWindow {
         id: morph
         target: root
         property: "t"
-        duration: PillState.morphMs
-        easing.type: frame.flush ? PillState.openEase : Easing.OutCubic
+        duration: to > 0.5 ? PillState.morphMs : PillState.closeMs
+        easing.type: to > 0.5 ? (frame.flush ? PillState.openEase : Easing.OutCubic) : PillState.closeEase
         easing.period: PillState.easePeriod
         onFinished: {
             if (root.t < 0.5) {
@@ -209,13 +221,11 @@ PanelWindow {
 
             Keys.onPressed: function (event) {
                 const k = event.key
-                if (k === Qt.Key_Left || k === Qt.Key_Up || k === Qt.Key_H || k === Qt.Key_K) {
-                    root.cancelHold()
-                    root.selectedIndex = (root.selectedIndex - 1 + root.buttonCount) % root.buttonCount
+                if (k === Qt.Key_Up || k === Qt.Key_Left || k === Qt.Key_K || k === Qt.Key_H || k === Qt.Key_Backtab) {
+                    root.moveSelection(-1)
                     event.accepted = true
-                } else if (k === Qt.Key_Right || k === Qt.Key_Down || k === Qt.Key_L || k === Qt.Key_J) {
-                    root.cancelHold()
-                    root.selectedIndex = (root.selectedIndex + 1) % root.buttonCount
+                } else if (k === Qt.Key_Down || k === Qt.Key_Right || k === Qt.Key_J || k === Qt.Key_L || k === Qt.Key_Tab) {
+                    root.moveSelection(1)
                     event.accepted = true
                 } else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
                     if (!event.isAutoRepeat && root.holdIndex < 0)
@@ -232,35 +242,35 @@ PanelWindow {
         }
 
         Column {
-            anchors.centerIn: parent
-            width: parent.width - 16
-            spacing: 10
-
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: "Up " + root.uptimeText
-                color: Qt.alpha(Theme.fg, 0.5)
-                font.family: Theme.fontFamilyNum
-                font.pixelSize: Theme.fs(10)
+            anchors {
+                fill: parent
+                margins: root.pad
             }
+            spacing: 0
 
-            // Flips automatically between 1 column (left/right sidebar) and 4 columns (horizontal).
-            Grid {
-                anchors.horizontalCenter: parent.horizontalCenter
-                columns: root.vertical ? 1 : root.buttonCount
-                spacing: 10
+            Column {
+                width: parent.width
+                spacing: root.rowGap
 
                 Repeater {
                     model: root.actions
 
-                    PowerButton {
+                    PowerRow {
                         required property var modelData
                         required property int index
+                        width: parent.width
+                        height: root.rowH
                         label: modelData.label
                         icon: modelData.icon
                         hold: modelData.hold
+                        danger: modelData.danger
                         selected: root.selectedIndex === index
+                        holding: root.holdIndex === index
                         progress: root.holdIndex === index ? root.holdProgress : 0
+                        onHoverMoved: {
+                            if (root.holdIndex < 0 && root.selectedIndex !== index)
+                                root.selectedIndex = index
+                        }
                         onPressStarted: {
                             root.selectedIndex = index
                             root.startHold(index)
@@ -270,76 +280,161 @@ PanelWindow {
                 }
             }
 
-            Text {
+            Item { width: 1; height: 8 }
+
+            Rectangle {
                 width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                elide: Text.ElideRight
-                text: root.holdIndex >= 0
-                    ? (root.vertical ? "Hold…" : "Hold to " + root.actions[root.holdIndex].label.toLowerCase())
-                    : root.actions[root.selectedIndex].label
-                color: Theme.fg
-                font.family: Theme.fontFamilySans
-                font.pixelSize: Theme.fs(11)
-                font.weight: Font.DemiBold
+                height: 1
+                color: Theme.surfaceBorder
+            }
+
+            Item { width: 1; height: 8 }
+
+            Item {
+                width: parent.width
+                height: 16
+
+                Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: root.uptimeText !== ""
+                    text: "up " + root.uptimeText
+                    color: Theme.fgFaint
+                    font.family: Theme.fontFamilyNum
+                    font.pixelSize: Theme.fs(11)
+                    font.features: ({ "tnum": 1 })
+                }
+
+                Text {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.currentAction.hold ? "hold ↵" : "↵"
+                    color: Theme.fgFaint
+                    font.family: Theme.fontFamilyAlt
+                    font.pixelSize: Theme.fs(11)
+                }
             }
         }
     }
 
-    // ── Inner component: one round button ────────────────────────────────────
-    component PowerButton: Item {
-        id: btn
+    // ── Inner component: one action row with left-to-right hold fill ─────────
+    component PowerRow: Item {
+        id: row
         required property string label
         required property string icon
         required property bool hold
+        required property bool danger
         property bool selected: false
+        property bool holding: false
         property real progress: 0
 
+        signal hoverMoved()
         signal pressStarted()
         signal pressEnded()
 
-        width: 40
-        height: 40
+        readonly property color tintColor: row.danger ? Theme.alert : Theme.primary
+        readonly property color selectedBg: Qt.alpha(tintColor, Theme.light ? 0.16 : 0.18)
+        readonly property color progressBg: Qt.alpha(tintColor, Theme.light ? 0.28 : 0.36)
 
         Rectangle {
+            id: rowBg
             anchors.fill: parent
-            radius: Theme.r(20)
-            color: btn.selected ? Theme.primary
-                 : Theme.softSkin ? (ma.containsMouse ? Theme.surfaceHover : Theme.surfaceElevated)
-                 : (ma.containsMouse ? Qt.alpha(Theme.fg, 0.16) : Qt.alpha(Theme.fg, 0.1))
-            border.width: Theme.softSkin && !btn.selected ? Theme.bw(1) : 0
-            border.color: Theme.surfaceBorderStrong
-            Behavior on color { ColorAnimation { duration: 140 } }
+            radius: Theme.r(10)
+            color: row.selected ? row.selectedBg : "transparent"
+            Behavior on color { ColorAnimation { duration: 100 } }
+        }
 
-            Text {
-                anchors.centerIn: parent
-                text: btn.icon
-                color: btn.selected ? Theme.bg : Theme.fg
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fs(17)
+        // Clipped rounded progress fill sweeping left-to-right across the row while held.
+        Item {
+            anchors.left: rowBg.left
+            anchors.top: rowBg.top
+            anchors.bottom: rowBg.bottom
+            width: Math.round(rowBg.width * row.progress)
+            clip: true
+            visible: row.progress > 0
+
+            Rectangle {
+                width: rowBg.width
+                height: rowBg.height
+                radius: rowBg.radius
+                color: row.progressBg
             }
         }
 
-        Ring {
-            anchors.centerIn: parent
-            size: 46
-            fraction: btn.progress
-            tint: Theme.alert
-            visible: btn.progress > 0
+        Item {
+            id: iconBox
+            anchors.left: parent.left
+            anchors.leftMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            width: 20
+            height: 20
+
+            Text {
+                anchors.centerIn: parent
+                text: row.icon
+                color: row.selected ? row.tintColor : Qt.alpha(Theme.fg, 0.72)
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fs(15)
+                Behavior on color { ColorAnimation { duration: 100 } }
+            }
+        }
+
+        Text {
+            anchors.left: iconBox.right
+            anchors.leftMargin: 10
+            anchors.right: holdHint.visible ? holdHint.left : parent.right
+            anchors.rightMargin: holdHint.visible ? 8 : 12
+            anchors.verticalCenter: parent.verticalCenter
+            text: row.label
+            elide: Text.ElideRight
+            color: Theme.fg
+            opacity: row.selected ? 1.0 : 0.8
+            font.family: Theme.fontFamilySans
+            font.pixelSize: Theme.fs(13)
+            font.weight: row.selected ? Font.Medium : Font.Normal
+        }
+
+        Text {
+            id: holdHint
+            anchors.right: parent.right
+            anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            visible: row.hold
+            text: row.holding ? "holding…" : "hold"
+            color: row.holding ? Theme.fgMuted : Theme.fgFaint
+            font.family: Theme.fontFamilyAlt
+            font.pixelSize: Theme.fs(11)
         }
 
         Accessible.role: Accessible.Button
-        Accessible.name: btn.label
+        Accessible.name: row.label
+
+        HoverHandler {
+            cursorShape: Qt.PointingHandCursor
+            onPointChanged: {
+                if (!hovered)
+                    return
+                const p = point.scenePosition
+                const last = root.pointer
+                root.pointer = Qt.point(p.x, p.y)
+                if (last !== null && (last.x !== p.x || last.y !== p.y))
+                    row.hoverMoved()
+            }
+        }
 
         MouseArea {
             id: ma
             anchors.fill: parent
-            hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onPressed: btn.pressStarted()
-            onReleased: btn.pressEnded()
+            onPressed: row.pressStarted()
+            onReleased: row.pressEnded()
+            onCanceled: row.pressEnded()
+            onContainsMouseChanged: {
+                if (!containsMouse && pressed && row.hold)
+                    row.pressEnded()
+            }
         }
-
-        scale: ma.pressed ? 0.96 : 1.0
-        Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
     }
 }

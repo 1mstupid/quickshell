@@ -24,6 +24,26 @@ Item {
     property int selectedIndex: 0
     // "due\ttitle" of the currently expanded task (empty = none expanded)
     property string expandedKey: ""
+    // Brief inline refusal notice when Space/x is pressed before half the planned time is spent.
+    property string refusedKey: ""
+    property string refusedText: ""
+
+    Timer {
+        id: refusedTimer
+        interval: 2200
+        onTriggered: {
+            page.refusedKey = ""
+            page.refusedText = ""
+        }
+    }
+
+    onSelectedIndexChanged: {
+        if (refusedKey !== "") {
+            refusedTimer.stop()
+            refusedKey = ""
+            refusedText = ""
+        }
+    }
 
     function rowKey(r) { return r ? (r.due + "\t" + r.title) : "" }
 
@@ -62,8 +82,12 @@ Item {
     }
 
     onVisibleChanged: {
-        if (visible)
+        if (visible) {
             selectedIndex = 0
+            refusedTimer.stop()
+            refusedKey = ""
+            refusedText = ""
+        }
     }
 
     function focusInput() { input.forceActiveFocus() }
@@ -177,6 +201,15 @@ Item {
                     if (notch.rowClearable(cur.row)) {
                         Sounds.play("done")
                         notch.tickRow(cur.row)
+                    } else {
+                        const planned = cur.row.task && cur.row.task.estimate > 0
+                            ? cur.row.task.estimate
+                            : Schedule.minutesFor(cur.row.title)
+                        const needed = Math.ceil(planned / 2)
+                        const spent = Math.floor(notch.rowSpentMin(cur.row))
+                        page.refusedKey = cur.key
+                        page.refusedText = (spent > 0 ? notch.fmtMin(spent) : "0m") + " of " + notch.fmtMin(needed) + " needed"
+                        refusedTimer.restart()
                     }
                     return true
                 }
@@ -374,10 +407,13 @@ Item {
 
                     Text {
                         id: whenLabel
+                        readonly property bool refused: page.refusedKey !== "" && delItem.modelData && page.refusedKey === delItem.modelData.key
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.right: tick.left
                         anchors.rightMargin: 6
                         text: {
+                            if (refused)
+                                return page.refusedText
                             if (!delItem.rowObj)
                                 return ""
                             const spent = notch.rowSpentMin(delItem.rowObj)
@@ -388,9 +424,10 @@ Item {
                                 return (spent > 0 ? notch.fmtMin(Math.floor(spent)) : "0m") + (planned > 0 ? " / " + notch.fmtMin(planned) : "")
                             return notch.whenText(delItem.rowObj)
                         }
-                        color: delItem.rowObj && delItem.rowObj.late ? Theme.red : Qt.alpha(Theme.fg, 0.5)
+                        color: refused ? Theme.alert : (delItem.rowObj && delItem.rowObj.late ? Theme.red : Theme.fgFaint)
                         font.family: Theme.fontFamilyNum
                         font.pixelSize: Theme.fs(11)
+                        font.features: ({ "tnum": 1 })
                     }
 
                     // nf-md-check: ticks parent task, shown on hover when clearable
@@ -660,7 +697,7 @@ Item {
                         Text {
                             visible: subInput.text === ""
                             text: "Add step (e.g. Supino 4x8 or Lista 0/15)"
-                            color: Qt.alpha(Theme.fg, 0.35)
+                            color: Theme.fgFaint
                             font: subInput.font
                         }
                     }
@@ -672,7 +709,7 @@ Item {
             visible: notch.rows.length === 0
             y: listHead.height + 12
             text: "Nothing left today"
-            color: Qt.alpha(Theme.fg, 0.5)
+            color: Theme.fgFaint
             font.family: Theme.fontFamilySans
             font.pixelSize: Theme.fs(12)
         }
@@ -703,7 +740,7 @@ Item {
                 width: 16
                 horizontalAlignment: Text.AlignHCenter
                 text: "󰐕"
-                color: Qt.alpha(Theme.fg, 0.5)
+                color: Theme.fgFaint
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.iconMd
             }
@@ -735,7 +772,7 @@ Item {
                 Text {
                     visible: input.text === ""
                     text: "Add a task"
-                    color: Qt.alpha(Theme.fg, 0.4)
+                    color: Theme.fgFaint
                     font: input.font
                 }
             }
@@ -746,7 +783,7 @@ Item {
                 anchors.rightMargin: 10
                 visible: input.text === ""
                 text: "@16:30  =45m  p2"
-                color: Qt.alpha(Theme.fg, 0.3)
+                color: Theme.fgFaint
                 font.family: Theme.fontFamilyNum
                 font.pixelSize: Theme.fs(11)
             }

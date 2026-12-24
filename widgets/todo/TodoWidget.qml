@@ -13,7 +13,7 @@ import "../common"
 PanelWindow {
     id: root
 
-    screen: PillState.originScreen
+    screen: PillState.primaryScreen
     anchors {
         left: WidgetLayout.hasLeft("todo")
         right: WidgetLayout.hasRight("todo")
@@ -130,8 +130,8 @@ PanelWindow {
                     anchors.bottomMargin: 3
                     text: row.isHeader ? row.modelData.header : ""
                     color: row.isHeader && row.modelData.kind === "alert" ? Theme.alert
-                         : row.isHeader && row.modelData.kind === "dim" ? Qt.alpha(Theme.fg, 0.4)
-                         : Qt.alpha(Theme.fg, 0.6)
+                         : row.isHeader && row.modelData.kind === "dim" ? Theme.fgFaint
+                         : Theme.fgMuted
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fs(9)
                     font.bold: true
@@ -142,7 +142,7 @@ PanelWindow {
                     visible: row.isEmpty
                     anchors.verticalCenter: parent.verticalCenter
                     text: "Nothing due"
-                    color: Qt.alpha(Theme.fg, 0.4)
+                    color: Theme.fgFaint
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fs(11)
                 }
@@ -151,7 +151,7 @@ PanelWindow {
                     visible: row.isMore
                     anchors.verticalCenter: parent.verticalCenter
                     text: row.isMore ? "+" + row.modelData.more + " more" : ""
-                    color: Qt.alpha(Theme.fg, 0.4)
+                    color: Theme.fgFaint
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fs(11)
                 }
@@ -227,6 +227,7 @@ PanelWindow {
                                 font.family: Theme.fontFamilyNum
                                 font.pixelSize: Theme.fs(9)
                                 font.bold: true
+                                font.features: ({ "tnum": 1 })
                             }
                             MouseArea {
                                 id: subBadgeMa
@@ -242,7 +243,7 @@ PanelWindow {
 
                         Text {
                             visible: row.isLate
-                            text: row.task ? row.task.due.slice(5) : ""
+                            text: row.task && row.task.due ? Qt.formatDate(Todo.toDate(row.task.due), "d MMM") : ""
                             color: Theme.alert
                             font.family: Theme.fontFamilyAlt
                             font.pixelSize: Theme.fs(11)
@@ -372,6 +373,51 @@ PanelWindow {
                         }
                     }
                 }
+            }
+        }
+
+        // Brief undo bar after deleting a task ("Deleted · Undo" for 5 s).
+        Rectangle {
+            visible: Todo.canUndo
+            width: card.contentWidth
+            height: 26
+            radius: Theme.r(8)
+            color: Theme.softSkin ? Theme.surfaceElevated : Qt.alpha(Theme.fg, 0.08)
+
+            Row {
+                anchors.centerIn: parent
+                spacing: 6
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Deleted"
+                    color: Theme.fgMuted
+                    font.family: Theme.fontFamilySans
+                    font.pixelSize: Theme.fs(11)
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "·"
+                    color: Theme.fgFaint
+                    font.family: Theme.fontFamilySans
+                    font.pixelSize: Theme.fs(11)
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Undo"
+                    color: undoMa.containsMouse ? Theme.fg : Theme.accent
+                    font.family: Theme.fontFamilySans
+                    font.pixelSize: Theme.fs(11)
+                    font.weight: Font.DemiBold
+                }
+            }
+
+            MouseArea {
+                id: undoMa
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: Todo.undoDelete()
             }
         }
     }

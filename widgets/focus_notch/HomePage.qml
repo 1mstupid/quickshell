@@ -362,6 +362,7 @@ Item {
                 color: Qt.alpha(Theme.fg, 0.6)
                 font.family: Theme.fontFamilyNum
                 font.pixelSize: Theme.fs(11)
+                font.features: ({ "tnum": 1 })
             }
             Text {
                 id: remaining
@@ -372,6 +373,7 @@ Item {
                 color: Qt.alpha(Theme.fg, 0.6)
                 font.family: Theme.fontFamilyNum
                 font.pixelSize: Theme.fs(11)
+                font.features: ({ "tnum": 1 })
             }
             Rectangle {
                 anchors.left: elapsed.right
@@ -661,7 +663,7 @@ Item {
                         anchors.centerIn: parent
                         visible: !trackRow.current
                         text: String(trackRow.modelData.pos)
-                        color: Qt.alpha(Theme.fg, 0.38)
+                        color: Theme.fgFaint
                         font.family: Theme.fontFamilyNum
                         font.pixelSize: Theme.fs(10)
                     }
@@ -692,7 +694,7 @@ Item {
                         text: trackRow.modelData.artist
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
-                        color: Qt.alpha(Theme.fg, 0.48)
+                        color: Theme.fgFaint
                         font.family: Theme.fontFamilySans
                         font.pixelSize: Theme.fs(10)
                     }
@@ -704,7 +706,7 @@ Item {
                     anchors.rightMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
                     text: trackRow.modelData.duration
-                    color: Qt.alpha(Theme.fg, trackRow.current ? 0.75 : 0.4)
+                    color: trackRow.current ? Theme.fgMuted : Theme.fgFaint
                     font.family: Theme.fontFamilyNum
                     font.pixelSize: Theme.fs(10)
                 }
@@ -740,7 +742,7 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
             text: "↵ play · J/K move · d del · . now · r/z/y"
-            color: Qt.alpha(Theme.fg, 0.34)
+            color: Theme.fgFaint
             font.family: Theme.fontFamilyAlt
             font.pixelSize: Theme.fs(10)
         }

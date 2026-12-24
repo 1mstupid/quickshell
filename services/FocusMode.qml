@@ -140,6 +140,8 @@ Singleton {
         unlockAtMs = Date.now() + cooldownSeconds * 1000
         _syncRemaining()
         _writeLockFile()
+        if (FocusDns.available)
+            FocusDns.lock(Math.ceil(cooldownSeconds / 60))
         entered()
         Sounds.play("toggle")
     }

@@ -18,7 +18,7 @@ import "../../services/data/ProgressMath.js" as ProgressMath
 PanelWindow {
     id: root
 
-    screen: PillState.originScreen
+    screen: PillState.primaryScreen
     anchors {
         left: WidgetLayout.hasLeft("progress")
         right: WidgetLayout.hasRight("progress")
@@ -127,6 +127,7 @@ PanelWindow {
                             font.family: Theme.fontFamilyNum
                             font.pixelSize: Theme.fs(12)
                             font.bold: true
+                            font.features: ({ "tnum": 1 })
                         }
                     }
 

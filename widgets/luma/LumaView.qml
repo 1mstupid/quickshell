@@ -1530,7 +1530,7 @@ Item {
                                 : "Ask Luma… (^v / drop files)"
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fs(12)
-                            color: Qt.alpha(Theme.fg, 0.38)
+                            color: Theme.fgFaint
                         }
 
                         Keys.onPressed: event => {
@@ -1615,7 +1615,7 @@ Item {
                     text: modelData
                     font.family: Theme.fontFamilyAlt
                     font.pixelSize: Theme.fs(10)
-                    color: Qt.alpha(Theme.fg, 0.36)
+                    color: Theme.fgFaint
                 }
             }
         }

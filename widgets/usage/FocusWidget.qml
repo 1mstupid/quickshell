@@ -12,7 +12,7 @@ import "../common"
 PanelWindow {
     id: root
 
-    screen: PillState.originScreen
+    screen: PillState.primaryScreen
     anchors {
         left: WidgetLayout.hasLeft("focus")
         right: WidgetLayout.hasRight("focus")
@@ -141,6 +141,7 @@ PanelWindow {
                         font.family: Theme.fontFamilyDisplay
                         font.pixelSize: Theme.fs(32)
                         font.bold: true
+                        font.features: ({ "tnum": 1 })
                     }
                     Text {
                         text: root.phaseLabel

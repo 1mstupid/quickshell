@@ -21,12 +21,35 @@ Item {
     // a style in which this module is always there, so it has no switch
     readonly property bool alwaysOn: (def.alwaysOn ?? []).includes(UserSettings.barStyle)
 
+    // True when the setting's current value differs from its schema default.
+    readonly property bool modified: {
+        if (alwaysOn)
+            return false
+        if (isNumber)
+            return Math.abs(Number(value) - Number(def.def)) > 0.0005
+        return value !== def.def
+    }
+
     implicitHeight: isNumber ? 66 : 44
 
     // Focuses the inline text input when activated from the keyboard.
     function focusField() {
         if (isText)
             field.forceActiveFocus()
+    }
+
+    // Resets this setting back to its schema default (`def.def`).
+    function resetToDefault() {
+        if (!modified)
+            return false
+        Sounds.play("toggle")
+        if (def.layout) {
+            if (WidgetLayout.shown(def.layout) !== def.def)
+                WidgetLayout.toggle(def.layout)
+        } else {
+            UserSettings.set(def.key, def.def)
+        }
+        return true
     }
 
     // Subtle highlight + left accent bar while keyboard-focused.
@@ -53,13 +76,39 @@ Item {
         return Math.max(def.min, Math.min(def.max, stepped))
     }
 
-    Text {
+    Row {
+        id: labelRow
         x: 14
         y: row.isNumber ? 12 : (row.height - height) / 2
-        text: row.def.label
-        color: Theme.fg
-        font.family: Theme.fontFamilySans
-        font.pixelSize: Theme.fs(13)
+        spacing: 6
+
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: row.def.label
+            color: Theme.fg
+            font.family: Theme.fontFamilySans
+            font.pixelSize: Theme.fs(13)
+        }
+
+        // Accent dot indicating a non-default value; click to reset to default.
+        Rectangle {
+            visible: row.modified
+            anchors.verticalCenter: parent.verticalCenter
+            width: 6
+            height: 6
+            radius: Theme.full(width)
+            color: dotMa.containsMouse ? Theme.fg : Theme.accent
+            Behavior on color { ColorAnimation { duration: 120 } }
+
+            MouseArea {
+                id: dotMa
+                anchors.fill: parent
+                anchors.margins: -6
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: row.resetToDefault()
+            }
+        }
     }
 
     PillToggle {
@@ -143,9 +192,10 @@ Item {
         anchors.rightMargin: 14
         y: 12
         text: row.value + " " + (row.def.unit ?? "")
-        color: Qt.alpha(Theme.fg, 0.6)
+        color: Theme.fgMuted
         font.family: Theme.fontFamilyNum
         font.pixelSize: Theme.fs(12)
+        font.features: ({ "tnum": 1 })
     }
 
     Rectangle {

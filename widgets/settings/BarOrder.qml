@@ -34,7 +34,7 @@ Item {
         tray: UserSettings.systemTray, network: UserSettings.network,
         bluetooth: UserSettings.bluetoothModule, stats: UserSettings.statsModule,
         quota: UserSettings.quotaModule,
-        battery: UserSettings.battery, clock: UserSettings.pill || UserSettings.clockModule
+        battery: UserSettings.battery, clock: UserSettings.clockModule
     })
     readonly property var order: UserSettings.barOrder === "auto" ? [] : UserSettings.barOrder.split(",")
     readonly property var lanes: BarLayout.lanes(sides, on, UserSettings.barStyle, order)

@@ -61,7 +61,7 @@ Rectangle {
                     anchors.centerIn: parent
                     text: option.modelData.label
                     color: Theme.softSkin
-                        ? (option.on ? Theme.fg : Qt.alpha(Theme.fg, 0.6))
+                        ? (option.on ? Theme.fg : Theme.fgMuted)
                         : (option.on ? Theme.bg : Theme.fg)
                     font.family: Theme.fontFamilySans
                     font.pixelSize: Theme.fs(choice.options.length >= 5 ? 11 : 12)

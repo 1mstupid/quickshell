@@ -54,16 +54,41 @@ function appMatches(e, q) {
     return false
 }
 
-// The matching desktop entries: names that start with the text first, then the
-// most recently launched, then by name. `recent` is entry ids, newest first.
-function rankApps(entries, q, recent) {
+// The matching desktop entries: an entry previously picked for this exact query first,
+// then names that start with the text, then the most recently launched, then by name.
+// `recent` is entry ids, newest first; `picked` is an optional { query: entryId } map.
+function rankApps(entries, q, recent, picked) {
+    const pinned = picked ? picked[q] : undefined
+    const exact = e => pinned && e.id === pinned ? 0 : 1
     const later = e => e.name.toLowerCase().indexOf(q) === 0 ? 0 : 1
     const age = e => {
         const i = recent.indexOf(e.id)
         return i < 0 ? recent.length : i
     }
     return entries.filter(e => appMatches(e, q)).sort((a, b) =>
-        later(a) - later(b) || age(a) - age(b) || a.name.localeCompare(b.name))
+        exact(a) - exact(b) || later(a) - later(b) || age(a) - age(b) || a.name.localeCompare(b.name))
+}
+
+function escapeHtml(s) {
+    return String(s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+}
+
+// Escapes `title` for Qt StyledText and bolds the first case-insensitive match of `term`.
+function highlightMatch(title, term) {
+    const s = String(title ?? "")
+    const q = String(term ?? "").trim()
+    if (q === "")
+        return escapeHtml(s)
+    const i = s.toLowerCase().indexOf(q.toLowerCase())
+    if (i < 0)
+        return escapeHtml(s)
+    return escapeHtml(s.slice(0, i))
+        + "<b>" + escapeHtml(s.slice(i, i + q.length)) + "</b>"
+        + escapeHtml(s.slice(i + q.length))
 }
 
 // --- Emoji ---

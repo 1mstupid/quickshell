@@ -16,6 +16,9 @@ Item {
     // Target body size once fully open.
     property real contentW: 320
     property real contentH: 200
+    // Optional reference height for `center` placement: anchors the top edge where a full
+    // panel of height `anchorH` would sit centered so dynamic height changes grow downward.
+    property real anchorH: 0
     // Open progress: 0 = closed, 1 = open (elastic overshoot is clamped safely where needed).
     property real progress: 0
     // Content lives inside `body`, sized to `contentW` x `contentH`.
@@ -77,10 +80,11 @@ Item {
             PillState.setPanelCut(_cutKey, "", 0, 0)
             return
         }
+        const sh = flushSurface.shoulder
         if (isHorizontalEdge)
-            PillState.setPanelCut(_cutKey, position, bodyX, curW)
+            PillState.setPanelCut(_cutKey, position, bodyX - sh, curW + 2 * sh)
         else
-            PillState.setPanelCut(_cutKey, position, bodyY, curH)
+            PillState.setPanelCut(_cutKey, position, bodyY - sh, curH + 2 * sh)
     }
     onActiveFlushChanged: syncEdgeCut()
     onPositionChanged: syncEdgeCut()
@@ -103,7 +107,8 @@ Item {
             return flush ? 0 : topClear
         if (position === "bottom")
             return flush ? height - curH : height - curH - bottomClear
-        return Math.round((height - curH) / 2)
+        const refH = position === "center" && anchorH > 0 ? anchorH : curH
+        return Math.round((height - refH) / 2)
     }
 
     // Subtle directional slide for floating edge panels; flush panels expand out of the edge instead.
@@ -127,6 +132,7 @@ Item {
         readonly property string pos: frame.position
         readonly property real shoulder: Theme.r(10)
         readonly property real corner: Theme.r(UserSettings.cornerRadius)
+        readonly property real edgeT: Theme.notchFrameT
         readonly property color bg: frame.fillColor
         readonly property color accentCol: Theme.accent
         readonly property color fgCol: Theme.fg
@@ -187,6 +193,7 @@ Item {
         onHairlineColChanged: requestPaint()
         onCornerChanged: requestPaint()
         onShoulderChanged: requestPaint()
+        onEdgeTChanged: requestPaint()
         onShadowPadChanged: requestPaint()
         onVisibleChanged: if (visible) requestPaint()
 
@@ -225,32 +232,38 @@ Item {
                 ctx.rotate(Math.PI / 2)
             }
 
-            const r = Math.min(corner, bw / 2, bh / 2)
-            const sh = Math.min(s, bh)
+            const et = edgeT
+            const drop = Math.max(0, bh - et)
+            const r = Math.min(corner, bw / 2, drop / 2)
+            const sh = Math.min(s, drop)
 
             const trace = () => {
                 ctx.beginPath()
                 ctx.moveTo(-sh, 0)
                 ctx.lineTo(bw + sh, 0)
-                // Right concave shoulder flaring from the attached screen edge.
-                ctx.quadraticCurveTo(bw, 0, bw, sh)
+                if (et > 0)
+                    ctx.lineTo(bw + sh, et)
+                // Right concave shoulder flaring from ScreenBorder's inner edge.
+                ctx.quadraticCurveTo(bw, et, bw, et + sh)
                 ctx.lineTo(bw, bh - r)
                 ctx.quadraticCurveTo(bw, bh, bw - r, bh)
                 ctx.lineTo(r, bh)
                 ctx.quadraticCurveTo(0, bh, 0, bh - r)
-                ctx.lineTo(0, sh)
-                // Left concave shoulder flaring back to the screen edge.
-                ctx.quadraticCurveTo(0, 0, -sh, 0)
+                ctx.lineTo(0, et + sh)
+                // Left concave shoulder flaring back to ScreenBorder's inner edge.
+                ctx.quadraticCurveTo(0, et, -sh, et)
+                if (et > 0)
+                    ctx.lineTo(-sh, 0)
                 ctx.closePath()
             }
 
             const traceExposed = () => {
                 ctx.beginPath()
                 if (sh > 0) {
-                    ctx.moveTo(bw + sh, 0)
-                    ctx.quadraticCurveTo(bw, 0, bw, sh)
+                    ctx.moveTo(bw + sh, et)
+                    ctx.quadraticCurveTo(bw, et, bw, et + sh)
                 } else {
-                    ctx.moveTo(bw, 0)
+                    ctx.moveTo(bw, et)
                 }
                 if (r > 0) {
                     ctx.lineTo(bw, bh - r)
@@ -262,10 +275,10 @@ Item {
                     ctx.lineTo(0, bh)
                 }
                 if (sh > 0) {
-                    ctx.lineTo(0, sh)
-                    ctx.quadraticCurveTo(0, 0, -sh, 0)
+                    ctx.lineTo(0, et + sh)
+                    ctx.quadraticCurveTo(0, et, -sh, et)
                 } else {
-                    ctx.lineTo(0, 0)
+                    ctx.lineTo(0, et)
                 }
             }
 

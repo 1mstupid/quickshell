@@ -300,6 +300,10 @@ Singleton {
             if (wsId > 0) {
                 handoffBody = "ts=" + nowSec + "\nkind=workspace\naddr_dec=" + String(wsId) + "\n"
             }
+        } else if (m === "screen") {
+            // Route monitor capture through XDPH portal (`lumin-share-picker`) so recording works
+            // without root/CAP_SYS_ADMIN KMS permissions (`gsr-kms-server`).
+            handoffBody = "ts=" + nowSec + "\nkind=screen\nclass=" + mon + "\n"
         }
 
         activeFile = outPath
@@ -322,7 +326,7 @@ Singleton {
             'if [ -n "$handoff_body" ]; then printf "%s" "$handoff_body" > "$handoff_file"; fi',
             'set -- -f "$fps" -q "$qual" -c "$cont" -cursor "$cur"',
             'if [ -n "$audio" ]; then set -- "$@" -a "$audio"; fi',
-            'if [ "$mode" = "window" ] || [ "$mode" = "workspace" ]; then',
+            'if [ "$mode" = "screen" ] || [ "$mode" = "window" ] || [ "$mode" = "workspace" ]; then',
             '  set -- -w portal "$@"',
             'elif [ "$mode" = "region" ]; then',
             '  if ! command -v slurp >/dev/null 2>&1; then',

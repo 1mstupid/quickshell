@@ -42,6 +42,7 @@ Row {
             font.family: Theme.fontFamilyNum
             font.pixelSize: Theme.fontSize
             font.bold: true
+            font.features: ({ "tnum": 1 })
         }
         TextMetrics {
             id: measure
@@ -49,6 +50,7 @@ Row {
             font.family: Theme.fontFamilyNum
             font.pixelSize: Theme.fontSize
             font.bold: true
+            font.features: ({ "tnum": 1 })
         }
     }
 

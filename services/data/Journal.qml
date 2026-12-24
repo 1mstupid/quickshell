@@ -69,11 +69,19 @@ Singleton {
         interval: 1000
         onTriggered: root.save()
     }
-    onBodyChanged: autosave.restart()
+    onBodyChanged: if (loaded && !conflict) autosave.restart()
 
-    // leaving saves what is typed. A conflict still waiting is dropped: the file stays as it
-    // is on disk, and the edits that were not chosen are lost
+    // Flushes pending clean edits without closing the note or discarding an active conflict.
+    function flush() {
+        autosave.stop()
+        save()
+    }
+
+    // Leaving saves clean edits and returns to the start stage; refuses while a conflict
+    // is unresolved so unsaved edits are never silently discarded.
     function leave() {
+        if (conflict)
+            return
         autosave.stop()
         save()
         path = ""
@@ -81,12 +89,14 @@ Singleton {
         saved = ""
         loaded = false
         conflict = false
+        disk = ""
     }
 
     // the choice after a conflict: "overwrite" writes the editor's text over the file,
     // "cancel" drops the unsaved edits and shows the file as it is on disk
     function overwrite() {
         conflict = false
+        disk = ""
         file.setText(body)
         saved = body
     }
@@ -94,6 +104,7 @@ Singleton {
         conflict = false
         body = disk
         saved = disk
+        disk = ""
     }
 
     // nvim reads the file, so the editor's text is saved first
@@ -111,7 +122,7 @@ Singleton {
         // our own write coming back, or nothing changed
         if (content === saved)
             return
-        if (!dirty) {
+        if (!dirty && !conflict) {
             body = content
             saved = content
             return

@@ -9,6 +9,8 @@ Singleton {
 
     property bool launcherVisible: false
     property var recentIds: []
+    // Per-session query -> desktop entry id map so repeated queries rank the last pick first.
+    property var queryPicks: ({})
     // Pre-filled query applied the next time the launcher opens (e.g. "?" from Luma).
     property string initialQuery: ""
 
@@ -71,7 +73,7 @@ Singleton {
         }
     }
 
-    function recordLaunch(id) {
+    function recordLaunch(id, query) {
         var list = recentIds.slice()
         var idx  = list.indexOf(id)
         if (idx !== -1) list.splice(idx, 1)
@@ -79,10 +81,18 @@ Singleton {
         if (list.length > 12) list = list.slice(0, 12)
         recentIds = list
         recentsFile.setText(JSON.stringify(list))
+
+        const q = (query ?? "").trim().toLowerCase()
+        if (q !== "") {
+            const next = Object.assign({}, queryPicks)
+            next[q] = id
+            queryPicks = next
+        }
     }
 
     function clearRecents() {
         recentIds = []
+        queryPicks = ({})
         recentsFile.setText("[]")
     }
 }

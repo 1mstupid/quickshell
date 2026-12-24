@@ -650,7 +650,7 @@ Item {
                 text: "No recordings yet\n~/Videos/Recordings"
                 font.family: Theme.fontFamilySans
                 font.pixelSize: Theme.fs(11)
-                color: Qt.alpha(Theme.fg, 0.42)
+                color: Theme.fgFaint
             }
 
             ListView {
@@ -712,7 +712,7 @@ Item {
                                 text: clipRow.modelData.size + " · " + clipRow.modelData.age + " ago"
                                 font.family: Theme.fontFamilyNum
                                 font.pixelSize: Theme.fs(9)
-                                color: Qt.alpha(Theme.fg, 0.45)
+                                color: Theme.fgFaint
                             }
                         }
 
@@ -725,7 +725,7 @@ Item {
                                 text: "󱜙"
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.iconSm
-                                color: lumaMa.containsMouse ? Theme.primary : Qt.alpha(Theme.fg, 0.65)
+                                color: lumaMa.containsMouse ? Theme.primary : Theme.fgMuted
                                 MouseArea {
                                     id: lumaMa
                                     anchors.fill: parent
@@ -741,7 +741,7 @@ Item {
                                 text: "󰆏"
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.iconSm
-                                color: copyMa.containsMouse ? Theme.accent : Qt.alpha(Theme.fg, 0.65)
+                                color: copyMa.containsMouse ? Theme.accent : Theme.fgMuted
                                 MouseArea {
                                     id: copyMa
                                     anchors.fill: parent
@@ -786,7 +786,7 @@ Item {
             elide: Text.ElideRight
             font.family: Theme.fontFamilyAlt
             font.pixelSize: Theme.fs(10)
-            color: Qt.alpha(Theme.fg, 0.34)
+            color: Theme.fgFaint
         }
     }
 }

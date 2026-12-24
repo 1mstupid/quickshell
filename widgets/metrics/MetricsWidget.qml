@@ -16,7 +16,7 @@ import "../../services/data/SystemMath.js" as SystemMath
 PanelWindow {
     id: root
 
-    screen: PillState.originScreen
+    screen: PillState.primaryScreen
     anchors {
         left: WidgetLayout.hasLeft("metrics")
         right: WidgetLayout.hasRight("metrics")
@@ -154,6 +154,7 @@ PanelWindow {
                 color: Qt.alpha(Theme.fg, 0.8)
                 font.family: Theme.fontFamilyNum
                 font.pixelSize: Theme.fs(11)
+                font.features: ({ "tnum": 1 })
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -161,6 +162,7 @@ PanelWindow {
                 color: Qt.alpha(Theme.fg, 0.5)
                 font.family: Theme.fontFamilyNum
                 font.pixelSize: Theme.fs(10)
+                font.features: ({ "tnum": 1 })
             }
         }
     }

@@ -125,6 +125,8 @@ Canvas {
     onOfStripChanged: requestPaint()
     readonly property real stripHeight: Theme.effectiveBarHeight
     onStripHeightChanged: requestPaint()
+    readonly property real frameT: Theme.notchFrameT
+    onFrameTChanged: requestPaint()
     // a panel can animate its corner while it morphs
     onCornerChanged: requestPaint()
 
@@ -185,8 +187,8 @@ Canvas {
             }
             return
         }
-        // the edge the shoulders flare from: the screen's, or the filled strip's lower one
-        const edge = asBar ? Theme.effectiveBarHeight : 0
+        // the edge the shoulders flare from: the filled strip's lower edge, or ScreenBorder's inner edge
+        const edge = asBar ? Theme.effectiveBarHeight : (inBar ? frameT : 0)
         // how far the body reaches past that edge
         const drop = Math.max(0, h - edge)
         // a see-through fill starts at the edge, or it would darken where it overlaps the strip: only
@@ -206,36 +208,48 @@ Canvas {
         }
         const r = Math.min(corner, w / 2, drop / 2)
         // in the strip, the shoulders grow in as the body comes out of it
-        const s = asBar ? Math.min(shoulder, drop - r) : shoulder
+        const s = asBar ? Math.min(shoulder, drop - r) : Math.min(shoulder, drop)
         const topLeft = leftShoulder ? 0 : capR
         const topRight = rightShoulder ? 0 : capR
         const bottomRight = !rightShoulder && endR > 0 ? Math.max(r, endR) : bottomRightSquare ? 0 : r
         const bottomLeft = !leftShoulder && endR > 0 ? Math.max(r, endR) : bottomLeftSquare ? 0 : r
-        // concave flush fillets flaring down onto the left/right screen edge for corner notches
-        const bls = bottomLeftFlush ? Math.min(s, Math.max(0, w - bottomRight)) : 0
-        const brs = bottomRightFlush ? Math.min(s, Math.max(0, w - bottomLeft)) : 0
+        // concave flush fillets flaring down onto ScreenBorder's left/right inner edge for corner notches
+        const sideEdge = !asBar && inBar ? frameT : 0
+        const bls = bottomLeftFlush ? Math.min(s, Math.max(0, w - sideEdge - bottomRight)) : 0
+        const brs = bottomRightFlush ? Math.min(s, Math.max(0, w - sideEdge - bottomLeft)) : 0
+        // in notch mode with ScreenBorder (`!asBar && edge > 0`), extend the top fill across the
+        // shoulders (0..edge) so the concave curve joins ScreenBorder's inner edge seamlessly
+        const joinFrame = !asBar && edge > 0
         // a fill uses up the path, so the outline is traced again for the glow clip and the stroke
         const trace = () => {
             ctx.beginPath()
-            ctx.moveTo(topLeft, top)
-            ctx.lineTo(w - topRight, top)
+            ctx.moveTo(joinFrame && leftShoulder ? -s : topLeft, top)
+            ctx.lineTo(joinFrame && rightShoulder ? w + s : w - topRight, top)
             if (topRight > 0)
                 ctx.quadraticCurveTo(w, top, w, top + topRight)
             if (rightShoulder) {
-                ctx.lineTo(w, edge)
-                ctx.lineTo(w + s, edge)
+                if (joinFrame) {
+                    ctx.lineTo(w + s, edge)
+                } else {
+                    ctx.lineTo(w, edge)
+                    ctx.lineTo(w + s, edge)
+                }
                 ctx.quadraticCurveTo(w, edge, w, edge + s)
             }
             if (brs > 0) {
                 ctx.lineTo(w, h + brs)
-                ctx.quadraticCurveTo(w, h, w - brs, h)
+                if (sideEdge > 0)
+                    ctx.lineTo(w - sideEdge, h + brs)
+                ctx.quadraticCurveTo(w - sideEdge, h, w - sideEdge - brs, h)
             } else {
                 ctx.lineTo(w, h - bottomRight)
                 ctx.quadraticCurveTo(w, h, w - bottomRight, h)
             }
             if (bls > 0) {
-                ctx.lineTo(bls, h)
-                ctx.quadraticCurveTo(0, h, 0, h + bls)
+                ctx.lineTo(sideEdge + bls, h)
+                ctx.quadraticCurveTo(sideEdge, h, sideEdge, h + bls)
+                if (sideEdge > 0)
+                    ctx.lineTo(0, h + bls)
             } else {
                 ctx.lineTo(bottomLeft, h)
                 ctx.quadraticCurveTo(0, h, 0, h - bottomLeft)
@@ -243,7 +257,10 @@ Canvas {
             if (leftShoulder) {
                 ctx.lineTo(0, edge + s)
                 ctx.quadraticCurveTo(0, edge, -s, edge)
-                ctx.lineTo(0, edge)
+                if (joinFrame)
+                    ctx.lineTo(-s, top)
+                else
+                    ctx.lineTo(0, edge)
             }
             if (topLeft > 0) {
                 ctx.lineTo(0, top + topLeft)
@@ -251,20 +268,20 @@ Canvas {
             }
             ctx.closePath()
         }
-        // open path of only desktop-facing edges (omitting flush top/left/right screen edges),
-        // so borders and hairlines reach y=0 cleanly without missing corner pixels or stray edge lines
+        // open path of only desktop-facing edges (omitting flush top/side screen edges),
+        // meeting ScreenBorder's inner edge (`edge` / `sideEdge`) with zero step or overlap
         const traceExposed = () => {
             ctx.beginPath()
             if (rightShoulder && s > 0) {
                 ctx.moveTo(w + s, edge)
                 ctx.quadraticCurveTo(w, edge, w, edge + s)
             } else if (bottomRightFlush) {
-                ctx.moveTo(w, h + brs)
+                ctx.moveTo(w - sideEdge, h + brs)
             } else {
                 ctx.moveTo(w, edge)
             }
             if (brs > 0) {
-                ctx.quadraticCurveTo(w, h, w - brs, h)
+                ctx.quadraticCurveTo(w - sideEdge, h, w - sideEdge - brs, h)
             } else if (!bottomRightFlush) {
                 if (bottomRight > 0) {
                     ctx.lineTo(w, h - bottomRight)
@@ -274,10 +291,10 @@ Canvas {
                 }
             }
             if (bls > 0) {
-                ctx.lineTo(bls, h)
-                ctx.quadraticCurveTo(0, h, 0, h + bls)
+                ctx.lineTo(sideEdge + bls, h)
+                ctx.quadraticCurveTo(sideEdge, h, sideEdge, h + bls)
             } else if (bottomLeftFlush) {
-                ctx.lineTo(0, h)
+                ctx.lineTo(sideEdge, h)
             } else if (bottomLeft > 0) {
                 ctx.lineTo(bottomLeft, h)
                 ctx.quadraticCurveTo(0, h, 0, h - bottomLeft)

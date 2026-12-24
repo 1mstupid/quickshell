@@ -85,8 +85,7 @@ const SETTINGS = [
     { key: "quotaModule", type: "bool", def: true, group: "bar", label: "Quota Module" },
     // apps' tray icons; the strip's "Tray Module" is its page of files
     { key: "systemTray", type: "bool", def: false, group: "bar", label: "System Tray Module" },
-    // the pill always has its clock
-    { key: "clockModule", type: "bool", def: true, alwaysOn: ["pill"], group: "bar", label: "Clock Module" },
+    { key: "clockModule", type: "bool", def: true, group: "bar", label: "Clock Module" },
 
     sideSetting("waveSide", "Media side"),
     sideSetting("workspacesSide", "Workspaces side"),
@@ -215,6 +214,8 @@ const SETTINGS = [
     { key: "keepAwake", type: "bool", def: true, group: "controlCenter", label: "Keep awake" },
     { key: "screenshot", type: "bool", def: true, group: "controlCenter", label: "Screenshot" },
     { key: "sounds", type: "bool", def: false, group: "controlCenter", label: "Sound effects" },
+    { key: "dnsLockMinutes", type: "number", def: 60, min: 10, max: 480, step: 10, unit: "m", group: "controlCenter", label: "DNS lock duration" },
+    { key: "dnsBreakMinutes", type: "number", def: 10, min: 5, max: 60, step: 5, unit: "m", group: "controlCenter", label: "DNS break duration" },
 
     // Luma assistant page: model, tone, context window, timeout, notifications, and per-skill autonomy
     { key: "lumaModel", type: "text", def: "auto", group: "luma", label: "Model" },

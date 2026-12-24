@@ -182,6 +182,7 @@ Item {
                         font.family: Theme.fontFamilyDisplay
                         font.pixelSize: Theme.fs(22)
                         font.bold: true
+                        font.features: ({ "tnum": 1 })
                     }
                 }
             }
@@ -209,6 +210,7 @@ Item {
                 color: Qt.alpha(Theme.fg, 0.5)
                 font.family: notch.plannedMin > 0 || notch.focusSubTotal > 0 ? Theme.fontFamilyNum : Theme.fontFamilySans
                 font.pixelSize: Theme.fs(11)
+                font.features: ({ "tnum": 1 })
                 elide: Text.ElideRight
             }
             Rectangle {
@@ -542,7 +544,7 @@ Item {
                 visible: notch.focusSubTotal === 0
                 y: 8
                 text: "No steps yet — add sets, reps, or checklist items below"
-                color: Qt.alpha(Theme.fg, 0.4)
+                color: Theme.fgFaint
                 font.family: Theme.fontFamilySans
                 font.pixelSize: Theme.fs(11)
             }
@@ -568,7 +570,7 @@ Item {
                     anchors.leftMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
                     text: "+"
-                    color: Qt.alpha(Theme.fg, 0.45)
+                    color: Theme.fgFaint
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fs(12)
                 }
@@ -602,7 +604,7 @@ Item {
                     Text {
                         visible: stepInput.text === ""
                         text: "Add step (e.g. Supino 4x8)"
-                        color: Qt.alpha(Theme.fg, 0.35)
+                        color: Theme.fgFaint
                         font: stepInput.font
                     }
                 }
@@ -647,7 +649,7 @@ Item {
                             }
                             return notch.fmtMin(trackedRow.modelData.spent) + (p > 0 ? " / " + notch.fmtMin(p) : "")
                         }
-                        color: Qt.alpha(Theme.fg, 0.6)
+                        color: Theme.fgMuted
                         font.family: Theme.fontFamilyNum
                         font.pixelSize: Theme.fs(11)
                     }
@@ -659,7 +661,7 @@ Item {
             visible: !page.showSteps && notch.tracked.rows.length === 0
             y: trackedHead.height + 12
             text: "No time tracked today"
-            color: Qt.alpha(Theme.fg, 0.4)
+            color: Theme.fgFaint
             font.family: Theme.fontFamilySans
             font.pixelSize: Theme.fs(12)
         }

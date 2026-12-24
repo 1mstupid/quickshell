@@ -206,7 +206,7 @@ Item {
                     : portRow.modelData.proto
                       + (portRow.modelData.pid > 0 ? "  ·  pid " + portRow.modelData.pid : "")
                       + (portRow.modelData.exposed ? "  ·  " + portRow.modelData.host : "")
-                color: portRow.armed ? Theme.red : Qt.alpha(Theme.fg, 0.5)
+                color: portRow.armed ? Theme.red : Theme.fgFaint
                 font.family: Theme.fontFamilyNum
                 font.pixelSize: Theme.fs(10)
             }
@@ -249,7 +249,7 @@ Item {
         y: portsHead.height + 14
         x: 18
         text: "Nothing is listening, or ss is not installed"
-        color: Qt.alpha(Theme.fg, 0.5)
+        color: Theme.fgFaint
         font.family: Theme.fontFamilySans
         font.pixelSize: Theme.fs(12)
     }

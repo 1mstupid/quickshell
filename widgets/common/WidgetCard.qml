@@ -56,14 +56,14 @@ Rectangle {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.glyph
-                    color: Qt.alpha(Theme.fg, 0.6)
+                    color: Theme.fgMuted
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.iconMd
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.title
-                    color: Qt.alpha(Theme.fg, 0.6)
+                    color: Theme.fgMuted
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fs(10)
                     font.bold: true
@@ -82,7 +82,7 @@ Rectangle {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.note
-                color: root.strongNote ? Theme.fg : Qt.alpha(Theme.fg, 0.6)
+                color: root.strongNote ? Theme.fg : Theme.fgMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fs(root.strongNote ? 14 : 11)
                 font.bold: root.strongNote

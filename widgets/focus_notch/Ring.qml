@@ -113,6 +113,7 @@ Item {
         font.family: Theme.fontFamilyNum
         font.pixelSize: Math.round(ring.size * 0.34)
         font.bold: true
+        font.features: ({ "tnum": 1 })
     }
 }
 

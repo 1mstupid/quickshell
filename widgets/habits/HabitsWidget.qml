@@ -16,7 +16,7 @@ import "../../services/data/MonthGrid.js" as Month
 PanelWindow {
     id: root
 
-    screen: PillState.originScreen
+    screen: PillState.primaryScreen
     anchors {
         left: WidgetLayout.hasLeft("habits")
         right: WidgetLayout.hasRight("habits")

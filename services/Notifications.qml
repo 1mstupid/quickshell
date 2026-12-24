@@ -72,6 +72,42 @@ Singleton {
             n.dismiss()
     }
 
+    function newestToast() {
+        const list = server.trackedNotifications.values
+        for (let i = list.length - 1; i >= 0; i--) {
+            if (root.isToast(list[i]))
+                return list[i]
+        }
+        return null
+    }
+
+    function invokeNewestToast() {
+        const n = newestToast()
+        if (!n)
+            return
+        const acts = n.actions
+        let act = null
+        if (acts && acts.length > 0) {
+            for (let i = 0; i < acts.length; i++) {
+                if (acts[i].identifier === "default") {
+                    act = acts[i]
+                    break
+                }
+            }
+            if (!act)
+                act = acts[0]
+        }
+        if (act)
+            act.invoke()
+        expire(n)
+    }
+
+    function dismissNewestToast() {
+        const n = newestToast()
+        if (n)
+            expire(n)
+    }
+
     NotificationServer {
         id: server
 
@@ -83,7 +119,7 @@ Singleton {
             // decided before tracking, so a muted notification never flashes a toast
             const quiet = root.muted && n.urgency !== NotificationUrgency.Critical
             const live = server.trackedNotifications.values.map(x => x.id)
-            root.meta = Meta.arrived(root.meta, live, n.id, Qt.formatTime(new Date(), "hh:mm"), quiet)
+            root.meta = Meta.arrived(root.meta, live, n.id, Qt.formatTime(new Date(), UserSettings.clockFormat), quiet)
             n.tracked = true
             AppUsage.countNotification()
             if (!quiet) {
@@ -102,12 +138,14 @@ Singleton {
         }
     }
 
-    // qs ipc call notifications toggle | toggleMute | clear
+    // qs ipc call notifications toggle | toggleMute | clear | invoke | dismiss
     IpcHandler {
         target: "notifications"
         // opens the focus notch on Home, where the list now lives
         function toggle(): void { FocusNotchState.toggleHome() }
         function toggleMute(): void { root.muted = !root.muted }
         function clear(): void { root.clearAll() }
+        function invoke(): void { root.invokeNewestToast() }
+        function dismiss(): void { root.dismissNewestToast() }
     }
 }

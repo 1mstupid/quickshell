@@ -83,7 +83,7 @@ Item {
             visible: ShareService.queuedFiles.length === 0
             anchors.centerIn: parent
             text: "drop files here"
-            color: Qt.alpha(Theme.fg, 0.4)
+            color: Theme.fgFaint
             font.family: Theme.fontFamilySans
             font.pixelSize: Theme.fs(12)
         }
@@ -153,7 +153,7 @@ Item {
                 : ShareService.lastError !== "" ? ShareService.lastError
                 : ShareService.queuedFiles.length > 0 ? ShareService.totalFileCount + " files (" + ShareService.formatSize(ShareService.totalSize) + ")"
                 : ""
-            color: Qt.alpha(Theme.fg, 0.5)
+            color: Theme.fgFaint
             font.family: Theme.fontFamilySans
             font.pixelSize: Theme.fs(11)
         }

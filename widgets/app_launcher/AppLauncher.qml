@@ -44,6 +44,7 @@ PanelWindow {
     // the panel around the rows, and the panel with only the search box
     readonly property int chromeH: 90
     readonly property int emptyH: 58
+    readonly property int maxPanelH: chromeH + maxVisible * itemH
     // the line with the folder's path above the rows of the browse view
     readonly property int pathH: 22
 
@@ -174,7 +175,7 @@ PanelWindow {
                 return false
             return true
         })
-        return Query.rankApps(vals, q, AppLauncherState.recentIds).map(function (e) {
+        return Query.rankApps(vals, q, AppLauncherState.recentIds, AppLauncherState.queryPicks).map(function (e) {
             return { kind: "app", key: "app:" + e.id, title: e.name, subtitle: subtitleOf(e), icon: e.icon, glyph: "", entry: e }
         })
     }
@@ -287,8 +288,8 @@ PanelWindow {
         id: morph
         target: root
         property: "t"
-        duration: PillState.morphMs
-        easing.type: frame.flush ? PillState.openEase : Easing.OutCubic
+        duration: to > 0.5 ? PillState.morphMs : PillState.closeMs
+        easing.type: to > 0.5 ? (frame.flush ? PillState.openEase : Easing.OutCubic) : PillState.closeEase
         easing.period: PillState.easePeriod
         onFinished: {
             if (root.t < 0.5) {
@@ -363,12 +364,12 @@ PanelWindow {
 
         if (r.kind === "app") {
             Sounds.play("launch");
-            AppLauncherState.recordLaunch(r.entry.id);
+            AppLauncherState.recordLaunch(r.entry.id, root.query);
             r.entry.execute();
         } else if (r.kind === "window") {
             Sounds.play("launch");
             if (shiftPressed && r.matchedApp) {
-                AppLauncherState.recordLaunch(r.matchedApp.id);
+                AppLauncherState.recordLaunch(r.matchedApp.id, root.query);
                 r.matchedApp.execute();
             } else if (r.window) {
                 pendingFocus = r.window.address;
@@ -376,6 +377,7 @@ PanelWindow {
         } else if (r.kind === "calc" || r.kind === "emoji") {
             if (r.value === "") return;
             Quickshell.execDetached(["wl-copy", "--", r.value]);
+            PillState.flash("Copied");
         } else if (r.kind === "luma") {
             Sounds.play("launch");
             AppLauncherState.hide();
@@ -402,6 +404,7 @@ PanelWindow {
     // same text lands in a terminal, where it would press Enter.
     function copyFile(r) {
         Quickshell.execDetached(["wl-copy", "--type", "text/uri-list", "--", ShareService.fileUrl(r.value)]);
+        PillState.flash("Copied");
         AppLauncherState.hide();
     }
 
@@ -480,6 +483,7 @@ PanelWindow {
         position: UserSettings.launcherPos
         contentW: root.panelW
         contentH: root.panelH
+        anchorH: root.maxPanelH
         progress: root.t
 
         Column {
@@ -509,7 +513,7 @@ PanelWindow {
                         anchors.centerIn: parent
                         visible: !root.isLuma || root.browsing
                         text: "󰍉"
-                        color: Qt.alpha(Theme.fg, 0.45)
+                        color: Theme.fgFaint
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.iconLg
                     }
@@ -543,9 +547,11 @@ PanelWindow {
                         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
                         const shift = (event.modifiers & Qt.ShiftModifier) !== 0;
 
-                        if (event.key === Qt.Key_Up || event.key === Qt.Key_Backtab) {
+                        if (event.key === Qt.Key_Up || event.key === Qt.Key_Backtab
+                                || (ctrl && (event.key === Qt.Key_P || event.key === Qt.Key_K))) {
                             root.navigate(-1);
-                        } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Tab) {
+                        } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Tab
+                                || (ctrl && (event.key === Qt.Key_N || event.key === Qt.Key_J))) {
                             root.navigate(1);
                         } else if (ctrl && event.key === Qt.Key_D) {
                             root.navigate(root.maxVisible);
@@ -587,8 +593,7 @@ PanelWindow {
                 text: FileSearch.tilde(Files.dir, Files.home)
                 elide: Text.ElideLeft
                 textFormat: Text.PlainText
-                color: Theme.fg
-                opacity: 0.45
+                color: Theme.fgFaint
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fs(11)
             }
@@ -606,15 +611,21 @@ PanelWindow {
                     anchors.centerIn: parent
                     visible: root.results.length === 0
                     text: root.emptyText
-                    color: Theme.fg
-                    opacity: 0.28
+                    color: Theme.fgFaint
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fs(13)
                 }
 
                 MouseArea {
                     anchors.fill: parent
-                    onWheel: wheel => root.navigate(wheel.angleDelta.y < 0 ? 1 : -1)
+                    property real wheelSum: 0
+                    onWheel: wheel => {
+                        wheelSum += wheel.angleDelta.y;
+                        while (Math.abs(wheelSum) >= 120) {
+                            root.navigate(wheelSum < 0 ? 1 : -1);
+                            wheelSum += wheelSum < 0 ? 120 : -120;
+                        }
+                    }
                 }
 
                 delegate: Rectangle {
@@ -627,7 +638,6 @@ PanelWindow {
                     radius: Theme.r(10)
                     readonly property bool sel: root.selectedIndex === index
                     color: sel ? root.accentFill : "transparent"
-                    Behavior on color { ColorAnimation { duration: 100 } }
                     opacity: dragHandler.active ? 0.4 : 1
                     Behavior on opacity { NumberAnimation { duration: 100 } }
 
@@ -686,8 +696,14 @@ PanelWindow {
 
                             Text {
                                 width: parent.width
-                                text: appRow.modelData.title
-                                textFormat: Text.PlainText
+                                text: {
+                                    const k = appRow.modelData.kind;
+                                    const term = k === "emoji" ? Query.emojiTerm(root.query)
+                                        : (k === "app" || k === "window" || k === "file") ? root.query
+                                        : "";
+                                    return Query.highlightMatch(appRow.modelData.title, term);
+                                }
+                                textFormat: Text.StyledText
                                 elide: Text.ElideRight
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fs(13)
@@ -704,8 +720,7 @@ PanelWindow {
                                 elide: Text.ElideRight
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fs(10)
-                                color: Theme.fg
-                                opacity: 0.35
+                                color: Theme.fgMuted
                             }
                         }
                     }
@@ -760,8 +775,7 @@ PanelWindow {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 text: root.hintText
-                color: Theme.fg
-                opacity: 0.25
+                color: Theme.fgFaint
                 font.family: Theme.fontFamilyAlt
                 font.pixelSize: Theme.fs(10)
             }

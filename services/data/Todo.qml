@@ -38,6 +38,32 @@ Singleton {
         return Qt.formatDate(d, "yyyy-MM-dd")
     }
 
+    // Recent deletion snapshot so TodoWidget can offer "Deleted · Undo" for a few seconds.
+    property string undoText: ""
+    property string undoTitle: ""
+    readonly property bool canUndo: undoText !== ""
+
+    Timer {
+        id: undoTimer
+        interval: 5000
+        onTriggered: root.clearUndo()
+    }
+
+    function clearUndo() {
+        undoTimer.stop()
+        undoText = ""
+        undoTitle = ""
+    }
+
+    function undoDelete() {
+        if (undoText === "")
+            return false
+        const prev = undoText
+        clearUndo()
+        Sounds.play("toggle")
+        return _apply(prev)
+    }
+
     // `to` is the replacement line, or null to delete it. A line that no longer
     // matches what was parsed is left alone; the file watch refreshes the list.
     // The list is updated here too, so a tick shows without waiting for the watch.
@@ -45,6 +71,7 @@ Singleton {
         const next = TodoMd.edit(file.text(), item.line, item.raw, to)
         if (next === null)
             return
+        clearUndo()
         file.setText(next)
         fileText = next
         items = TodoMd.parse(next)
@@ -54,6 +81,7 @@ Singleton {
     function addLines(due, lines) {
         if (lines.length === 0)
             return
+        clearUndo()
         const next = TodoMd.add(fileText, due, lines)
         file.setText(next)
         fileText = next
@@ -99,12 +127,14 @@ Singleton {
     function addSubtask(item, text) {
         if (!item)
             return false
+        clearUndo()
         return _apply(TodoMd.addSubtask(fileText, item, text))
     }
 
     function toggleSubtask(sub) {
         if (!sub)
             return false
+        clearUndo()
         if (!sub.done)
             Sounds.play("done")
         else
@@ -115,6 +145,7 @@ Singleton {
     function stepSubtask(sub, delta) {
         if (!sub)
             return false
+        clearUndo()
         const willFinish = sub.countTotal > 0 && sub.countDone + delta >= sub.countTotal && !sub.done
         Sounds.play(willFinish ? "done" : "toggle")
         return _apply(TodoMd.stepSubtask(fileText, sub, delta))
@@ -123,6 +154,7 @@ Singleton {
     function moveSubtask(item, index, delta) {
         if (!item)
             return false
+        clearUndo()
         if (_apply(TodoMd.moveSubtask(fileText, item, index, delta))) {
             Sounds.play("slide")
             return true
@@ -133,6 +165,7 @@ Singleton {
     function removeSubtask(sub) {
         if (!sub)
             return false
+        clearUndo()
         if (_apply(TodoMd.removeSubtask(fileText, sub))) {
             Sounds.play("slide")
             return true
@@ -166,7 +199,14 @@ Singleton {
     function remove(item) {
         if (!item)
             return
-        _apply(TodoMd.removeTask(fileText, item))
+        const prev = fileText
+        const next = TodoMd.removeTask(fileText, item)
+        if (_apply(next)) {
+            undoText = prev
+            undoTitle = item.title
+            undoTimer.restart()
+            Sounds.play("slide")
+        }
     }
 
     SystemClock {
@@ -181,7 +221,10 @@ Singleton {
         watchChanges: true
         onFileChanged: reload()
         onLoaded: {
-            root.fileText = text()
+            const incoming = text()
+            if (root.loaded && incoming !== root.fileText)
+                root.clearUndo()
+            root.fileText = incoming
             root.items = TodoMd.parse(root.fileText)
             root.loaded = true
         }

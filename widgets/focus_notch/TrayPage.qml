@@ -560,7 +560,7 @@ FocusScope {
             anchors.verticalCenter: parent.verticalCenter
             anchors.leftMargin: 4
             text: "󰅁"
-            color: Qt.alpha(Theme.fg, 0.6)
+            color: Theme.fgMuted
             font.family: Theme.fontFamily
             font.pixelSize: Theme.iconLg
             MouseArea {
@@ -577,7 +577,7 @@ FocusScope {
             anchors.verticalCenter: parent.verticalCenter
             anchors.rightMargin: 4
             text: "󰅂"
-            color: Qt.alpha(Theme.fg, 0.6)
+            color: Theme.fgMuted
             font.family: Theme.fontFamily
             font.pixelSize: Theme.iconLg
             MouseArea {
@@ -594,7 +594,7 @@ FocusScope {
             text: page.query.trim() !== "" ? "no matches"
                 : page.dir === "" ? "drop files here to keep them"
                 : "this folder is empty"
-            color: Qt.alpha(Theme.fg, 0.4)
+            color: Theme.fgFaint
             font.family: Theme.fontFamilySans
             font.pixelSize: Theme.fs(12)
         }
@@ -622,9 +622,10 @@ FocusScope {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             text: (page.current + 1) + " / " + page.shown.length
-            color: Qt.alpha(Theme.fg, 0.5)
+            color: Theme.fgFaint
             font.family: Theme.fontFamilyNum
             font.pixelSize: Theme.fs(11)
+            font.features: ({ "tnum": 1 })
         }
     }
 }

@@ -80,8 +80,8 @@ PanelWindow {
         id: morph
         target: root
         property: "t"
-        duration: PillState.morphMs
-        easing.type: PillState.openEase
+        duration: to > 0.5 ? PillState.morphMs : PillState.closeMs
+        easing.type: to > 0.5 ? PillState.openEase : PillState.closeEase
         easing.period: PillState.easePeriod
         onFinished: {
             if (root.t < 0.5) {

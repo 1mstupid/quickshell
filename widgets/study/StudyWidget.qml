@@ -13,7 +13,7 @@ import "../../services/data/StudyMath.js" as StudyMath
 PanelWindow {
     id: root
 
-    screen: PillState.originScreen
+    screen: PillState.primaryScreen
     anchors {
         left: WidgetLayout.hasLeft("study")
         right: WidgetLayout.hasRight("study")

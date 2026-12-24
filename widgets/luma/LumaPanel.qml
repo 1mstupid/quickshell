@@ -67,8 +67,8 @@ Scope {
             id: morph
             target: panel
             property: "t"
-            duration: PillState.morphMs
-            easing.type: frame.flush ? PillState.openEase : Easing.OutCubic
+            duration: to > 0.5 ? PillState.morphMs : PillState.closeMs
+            easing.type: to > 0.5 ? (frame.flush ? PillState.openEase : Easing.OutCubic) : PillState.closeEase
             easing.period: PillState.easePeriod
             onFinished: {
                 if (panel.t < 0.5) {

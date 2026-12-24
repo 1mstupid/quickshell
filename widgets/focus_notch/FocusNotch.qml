@@ -187,7 +187,7 @@ Item {
         if (leftMs <= 0)
             return fmtMin(Math.ceil(-leftMs / 60000)) + " over"
         return fmtClock(leftMs) + " left" + (TaskFocus.running
-            ? "  ·  ends " + Qt.formatTime(new Date(TaskFocus.now + leftMs), "HH:mm") : "")
+            ? "  ·  ends " + Qt.formatTime(new Date(TaskFocus.now + leftMs), UserSettings.clockFormat) : "")
     }
     readonly property var focusSubtasks: TaskFocus.item && Array.isArray(TaskFocus.item.subtasks) ? TaskFocus.item.subtasks : []
     readonly property int focusSubTotal: focusSubtasks.length
@@ -490,19 +490,17 @@ Item {
         id: shrinkAnim
         target: root
         property: "shrinkP"
-        duration: PillState.morphMs
-        easing.type: PillState.openEase
-        easing.period: PillState.easePeriod
+        duration: PillState.closeMs
+        easing.type: PillState.closeEase
     }
 
-    // the same morph as the other panels: it ends at the pill on a close, when the panel lets go
+    // the same morph as the other panels: elastic on open, shorter OutCubic on close
     NumberAnimation {
         id: morph
         target: root
         property: "t"
-        // Keeps your dynamic hover vs. open duration logic
-        duration: root.stage === "hover" ? root.hoverMs : PillState.morphMs
-        easing.type: PillState.openEase
+        duration: to > 0.5 ? (root.stage === "hover" ? root.hoverMs : PillState.morphMs) : PillState.closeMs
+        easing.type: to > 0.5 ? PillState.openEase : PillState.closeEase
         easing.period: PillState.easePeriod
         onFinished: {
             root.chime()
@@ -875,6 +873,7 @@ Item {
                             color: Qt.alpha(Theme.fg, 0.5)
                             font.family: Theme.fontFamilyNum
                             font.pixelSize: Theme.fs(11)
+                            font.features: ({ "tnum": 1 })
                         }
                         Text {
                             anchors.right: parent.right

@@ -10,7 +10,7 @@ import "../common"
 PanelWindow {
     id: root
 
-    screen: PillState.originScreen
+    screen: PillState.primaryScreen
     anchors {
         left: WidgetLayout.hasLeft("quota")
         right: WidgetLayout.hasRight("quota")
@@ -167,6 +167,7 @@ PanelWindow {
                                         color: Qt.alpha(Theme.fg, 0.42)
                                         font.family: Theme.fontFamilyNum
                                         font.pixelSize: Theme.fs(10)
+                                        font.features: ({ "tnum": 1 })
                                     }
                                 }
 
@@ -178,6 +179,7 @@ PanelWindow {
                                     font.family: Theme.fontFamilyNum
                                     font.pixelSize: Theme.fs(11)
                                     font.bold: true
+                                    font.features: ({ "tnum": 1 })
                                 }
                             }
 

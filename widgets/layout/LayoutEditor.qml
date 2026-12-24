@@ -28,7 +28,7 @@ PanelWindow {
 
     property bool editing: false
 
-    screen: PillState.originScreen
+    screen: PillState.primaryScreen
     anchors {
         left: true
         right: true
@@ -106,8 +106,8 @@ PanelWindow {
         id: morph
         target: root
         property: "grow"
-        duration: PillState.morphMs
-        easing.type: picker.flush ? PillState.openEase : Easing.OutCubic
+        duration: to > 0.5 ? PillState.morphMs : PillState.closeMs
+        easing.type: to > 0.5 ? (picker.flush ? PillState.openEase : Easing.OutCubic) : PillState.closeEase
         easing.period: PillState.easePeriod
         onFinished: {
             if (!root.editing) {

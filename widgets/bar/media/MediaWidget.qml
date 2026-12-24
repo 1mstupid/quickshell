@@ -8,7 +8,7 @@ import "../../../services"
 PanelWindow {
     id: root
 
-    screen: PillState.originScreen
+    screen: PillState.primaryScreen
 
     anchors {
         left: WidgetLayout.hasLeft("media")
@@ -378,6 +378,7 @@ PanelWindow {
                         font.family: Theme.fontFamilyAlt
                         font.pixelSize: root.px(11)
                         font.bold: true
+                        font.features: ({ "tnum": 1 })
                     }
                     Text {
                         visible: media.timed
@@ -385,6 +386,7 @@ PanelWindow {
                         color: Qt.alpha(Theme.fg, 0.6)
                         font.family: Theme.fontFamilyAlt
                         font.pixelSize: root.px(11)
+                        font.features: ({ "tnum": 1 })
                     }
                 }
             }

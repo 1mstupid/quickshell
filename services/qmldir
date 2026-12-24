@@ -14,6 +14,7 @@ singleton ClipboardHistory ClipboardHistory.qml
 singleton DrawerState DrawerState.qml
 singleton FocusNotchState FocusNotchState.qml
 singleton FocusMode FocusMode.qml
+singleton FocusDns FocusDns.qml
 singleton Ports Ports.qml
 singleton Sounds Sounds.qml
 singleton Locks Locks.qml
@@ -26,3 +27,4 @@ singleton Quota Quota.qml
 singleton Luma Luma.qml
 singleton MpcQueue MpcQueue.qml
 singleton HyprOverrides HyprOverrides.qml
+singleton WallpaperPreview WallpaperPreview.qml

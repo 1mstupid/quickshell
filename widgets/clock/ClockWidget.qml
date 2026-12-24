@@ -12,7 +12,7 @@ import "../../services"
 PanelWindow {
     id: root
 
-    screen: PillState.originScreen
+    screen: PillState.primaryScreen
     anchors {
         left: WidgetLayout.hasLeft("clock")
         right: WidgetLayout.hasRight("clock")
@@ -96,6 +96,7 @@ PanelWindow {
             font.family: Theme.fontFamilyRounded
             font.pixelSize: Math.round(64 * root.zoom)
             font.bold: true
+            font.features: ({ "tnum": 1 })
         }
 
         Text {
@@ -130,6 +131,7 @@ PanelWindow {
             font.family: Theme.fontFamilyRounded
             font.pixelSize: root.px(100)
             font.bold: true
+            font.features: ({ "tnum": 1 })
         }
 
         Text {
@@ -140,6 +142,7 @@ PanelWindow {
             font.family: Theme.fontFamilyRounded
             font.pixelSize: root.px(100)
             font.bold: true
+            font.features: ({ "tnum": 1 })
         }
 
         Text {

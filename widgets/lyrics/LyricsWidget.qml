@@ -25,7 +25,7 @@ import "./LyricsMath.js" as LM
 PanelWindow {
     id: root
 
-    screen: PillState.originScreen
+    screen: PillState.primaryScreen
 
     // placed like the media card: its corner or edge comes from the layout (WidgetLayout)
     anchors {

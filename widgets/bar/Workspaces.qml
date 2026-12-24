@@ -37,19 +37,31 @@ Row {
     }
 
     Repeater {
-        // Generate fixed workspace indicators independently of
-        // Hyprland's list, which may omit empty workspaces.
-        model: Array.from({ length: root.maxVisible }, (_, i) => {
-            const id = i + 1
-            const ws = wm.workspaces.find(w => w.id === id)
-
-            return {
-                id: id,
-                index: id,
-                focused: ws ? ws.focused : false,
-                occupied: ws ? ws.occupied : false
+        // Generate fixed workspace indicators 1..maxVisible (independently of Hyprland's
+        // list, which may omit empty workspaces), plus the focused workspace if past maxVisible.
+        model: {
+            const list = []
+            for (let i = 0; i < root.maxVisible; i++) {
+                const id = i + 1
+                const ws = wm.workspaces.find(w => w.id === id)
+                list.push({
+                    id: id,
+                    index: id,
+                    focused: ws ? ws.focused : false,
+                    occupied: ws ? ws.occupied : false
+                })
             }
-        })
+            const extra = wm.workspaces.find(w => w.focused && w.id > root.maxVisible)
+            if (extra) {
+                list.push({
+                    id: extra.id,
+                    index: extra.id,
+                    focused: true,
+                    occupied: extra.occupied
+                })
+            }
+            return list
+        }
 
         Rectangle {
             id: workspaceIndicator

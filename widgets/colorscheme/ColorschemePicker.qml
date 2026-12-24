@@ -52,6 +52,59 @@ PanelWindow {
     // an index into `shown`
     property int currentIndex: 0
     onQueryChanged: currentIndex = 0
+    onCurrentIndexChanged: if (visible && !committed) previewSelected()
+    onShownChanged: if (visible && !committed) previewSelected()
+
+    // Live theme + wallpaper preview state: snapshot on open, restore on cancel, keep on apply.
+    property var themeSnap: null
+    property bool committed: false
+    property string _wpPreviewPending: ""
+    property string _wpPreviewPath: ""
+    property var _wpPreviewPalette: null
+    property string _wpPreviewShown: ""
+
+    Timer {
+        id: wpPreviewTimer
+        interval: 120
+        onTriggered: {
+            if (!root.visible || root.committed)
+                return
+            const scheme = root.shown[root.currentIndex]
+            if (!scheme)
+                return
+            const img = root.imageFor(scheme.id)
+            if (img === "")
+                return
+            if (img === root.wallpaperPath && root._wpPreviewShown === "")
+                return
+            root._wpPreviewShown = img
+            WallpaperPreview.show(img)
+        }
+    }
+
+    function previewSelected() {
+        if (!visible || committed)
+            return
+        const scheme = shown[currentIndex]
+        if (!scheme)
+            return
+        wpPreviewTimer.restart()
+        if (scheme.id === "wallpaper") {
+            if (wallpaperPath === "")
+                return
+            if (_wpPreviewPath === wallpaperPath && _wpPreviewPalette) {
+                Theme.applyPreview(_wpPreviewPalette, false)
+            } else {
+                _wpPreviewPending = wallpaperPath
+                previewCanvas.loadImage("file://" + wallpaperPath)
+            }
+            return
+        }
+        _wpPreviewPending = ""
+        const v = Schemes.variantFor(scheme, lightMode)
+        if (v)
+            Theme.applyPreview(v.palette, Schemes.isLightVariant(scheme, lightMode))
+    }
 
     // the scheme in use, mode, and the wallpaper the script is given. Read from the
     // files the pickers write, at start, so the first opening is not the one that loads them.
@@ -156,9 +209,17 @@ PanelWindow {
     function openPicker() {
         if (FocusMode.active)
             return
+        wpPreviewTimer.stop()
+        WallpaperPreview.clearAll()
+        _wpPreviewShown = ""
+        themeSnap = Theme.snapshot()
+        committed = false
+        _wpPreviewPending = ""
         focusCurrent()
-        if (!PillState.claim("colorschemes"))
+        if (!PillState.claim("colorschemes")) {
+            themeSnap = null
             return
+        }
         Sounds.play("open-colors")
         visible = true
         morph.stop()
@@ -170,6 +231,16 @@ PanelWindow {
     function close() {
         if (!visible)
             return
+        wpPreviewTimer.stop()
+        _wpPreviewPending = ""
+        _wpPreviewShown = ""
+        if (!committed) {
+            if (themeSnap !== null)
+                Theme.restore(themeSnap)
+            WallpaperPreview.clearPreview()
+        }
+        themeSnap = null
+        committed = false
         Sounds.play("close-colors")
         morph.stop()
         morph.from = root.t
@@ -228,8 +299,8 @@ PanelWindow {
         id: morph
         target: root
         property: "t"
-        duration: PillState.morphMs
-        easing.type: frame.flush ? PillState.openEase : Easing.OutCubic
+        duration: to > 0.5 ? PillState.morphMs : PillState.closeMs
+        easing.type: to > 0.5 ? (frame.flush ? PillState.openEase : Easing.OutCubic) : PillState.closeEase
         easing.period: PillState.easePeriod
         onFinished: {
             if (root.t < 0.5) {
@@ -299,8 +370,15 @@ PanelWindow {
           : Schemes.isLightVariant(scheme, root.lightMode)
         const mode = isLight ? "--light" : "--dark"
 
-        Quickshell.execDetached(
-            ["wallpaper-theme", mode, imgPath].concat(palette).concat(ansi))
+        wpPreviewTimer.stop()
+        root.committed = true
+        root.themeSnap = null
+        Theme.applyPreview(palette, id === "wallpaper" ? false : isLight)
+
+        WallpaperPreview.commit(
+            imgPath,
+            ["wallpaper-theme", mode, imgPath].concat(palette).concat(ansi)
+        )
         Sounds.play("apply")
 
         root.currentId = id
@@ -359,7 +437,9 @@ PanelWindow {
             } else if (event.key === Qt.Key_End && root.shown.length > 0) {
                 root.currentIndex = root.shown.length - 1
             } else if (event.key === Qt.Key_Backspace) {
-                root.query = root.query.slice(0, -1)
+                root.query = ctrl
+                    ? root.query.replace(/[\s\-_\/]+$/, "").replace(/[^\s\-_\/]+$/, "")
+                    : root.query.slice(0, -1)
             } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Left) {
                 root.moveBy(-1, event.isAutoRepeat)
             } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Right) {
@@ -400,7 +480,7 @@ PanelWindow {
                 id: glass
                 anchors.verticalCenter: parent.verticalCenter
                 text: "󰍉"
-                color: Qt.alpha(Theme.fg, 0.5)
+                color: Theme.fgFaint
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.iconLg
             }
@@ -414,7 +494,7 @@ PanelWindow {
                 text: root.query !== "" ? root.query
                     : root.wallpaperPath === "" ? "Pick a wallpaper first" : "Search themes…"
                 elide: Text.ElideRight
-                color: root.query !== "" ? Theme.fg : Qt.alpha(Theme.fg, 0.4)
+                color: root.query !== "" ? Theme.fg : Theme.fgFaint
                 font.family: Theme.fontFamilySans
                 font.pixelSize: Theme.fs(13)
             }
@@ -431,9 +511,10 @@ PanelWindow {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 text: (root.shown.length > 0 ? root.currentIndex + 1 : 0) + "/" + root.shown.length
-                color: Qt.alpha(Theme.fg, 0.4)
+                color: Theme.fgFaint
                 font.family: Theme.fontFamilyNum
                 font.pixelSize: Theme.fs(11)
+                font.features: ({ "tnum": 1 })
             }
         }
 
@@ -470,7 +551,7 @@ PanelWindow {
                 visible: root.shown.length === 0
                 anchors.centerIn: parent
                 text: "Nothing matches"
-                color: Qt.alpha(Theme.fg, 0.4)
+                color: Theme.fgFaint
                 font.family: Theme.fontFamilySans
                 font.pixelSize: Theme.fs(12)
             }
@@ -650,6 +731,49 @@ PanelWindow {
             const result = Palette.derive(data, root.lightMode)
             if (result)
                 root.runWithWallpaper("wallpaper", result.palette, result.ansi, root.wallpaperPath)
+        }
+    }
+
+    // Separate sampler for live-previewing the "wallpaper" entry without colliding with apply().
+    Canvas {
+        id: previewCanvas
+        x: 0
+        y: 0
+        width: 100
+        height: 50
+        visible: false
+
+        onImageLoaded: {
+            if (root._wpPreviewPending === "")
+                return
+            const url = "file://" + root._wpPreviewPending
+            if (isImageError(url))
+                root._wpPreviewPending = ""
+            else
+                requestPaint()
+        }
+
+        onPaint: {
+            if (root._wpPreviewPending === "")
+                return
+            const path = root._wpPreviewPending
+            const url = "file://" + path
+            if (!isImageLoaded(url))
+                return
+            const ctx = getContext("2d")
+            ctx.clearRect(0, 0, width, height)
+            ctx.drawImage(url, 0, 0, width, height)
+            const data = ctx.getImageData(0, 0, width, height).data
+            unloadImage(url)
+            root._wpPreviewPending = ""
+            const result = Palette.derive(data)
+            if (!result)
+                return
+            root._wpPreviewPath = path
+            root._wpPreviewPalette = result.palette
+            const cur = root.shown[root.currentIndex]
+            if (root.visible && !root.committed && cur && cur.id === "wallpaper" && root.wallpaperPath === path)
+                Theme.applyPreview(result.palette, false)
         }
     }
 }

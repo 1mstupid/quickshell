@@ -36,6 +36,7 @@ Item {
         font.family: Theme.fontFamilyRounded
         font.pixelSize: Theme.fs(Math.round(15 * Theme.barScale / 0.95))
         font.bold: true
+        font.features: ({ "tnum": 1 })
     }
     readonly property real lift: timeText.height / 2
         - (timeText.baselineOffset + digits.tightBoundingRect.y + digits.tightBoundingRect.height / 2)
@@ -45,6 +46,24 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         y: Math.round(root.height / 2 - row.height / 2 + root.lift)
         spacing: 5
+
+        // Status glyphs while notifications are muted or keep-awake is on.
+        Text {
+            visible: Notifications.muted
+            anchors.verticalCenter: parent.verticalCenter
+            text: "󰂛"
+            color: Theme.fgMuted
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.iconSm
+        }
+        Text {
+            visible: Power.caffeine
+            anchors.verticalCenter: parent.verticalCenter
+            text: "󰅶"
+            color: Theme.accent
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.iconSm
+        }
 
         // Hour and minute
         Text {
@@ -58,6 +77,7 @@ Item {
             font.family: Theme.fontFamilyRounded
             font.pixelSize: Theme.fs(Math.round(15 * Theme.barScale / 0.95))
             font.bold: true
+            font.features: ({ "tnum": 1 })
             color: Theme.fg
         }
     }

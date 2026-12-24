@@ -15,7 +15,8 @@ import "../../services/Settings.js" as Schema
 PanelWindow {
     id: root
 
-    screen: PillState.originScreen
+    property var activeScreen: null
+    screen: root.activeScreen ?? PillState.focusedScreen
     visible: false
 
     // the whole screen, so a click outside the window can close it
@@ -44,7 +45,9 @@ PanelWindow {
         && Schema.requirementsMet(s, UserSettings)
     )
     property int selectedRow: 0
-    readonly property string selectedKey: visibleRows.length > 0
+    // Focus ring stays hidden until the user presses a navigation key.
+    property bool keyboardFocus: false
+    readonly property string selectedKey: keyboardFocus && visibleRows.length > 0
         ? visibleRows[Math.max(0, Math.min(selectedRow, visibleRows.length - 1))].key : ""
 
     onVisibleRowsChanged: {
@@ -112,14 +115,29 @@ PanelWindow {
         }
     }
 
+    function resetSelected() {
+        const def = visibleRows[selectedRow]
+        if (!def)
+            return
+        for (let i = 0; i < rowRepeater.count; i++) {
+            const it = rowRepeater.itemAt(i)
+            if (it && it.visible && it.modelData.key === def.key) {
+                it.resetToDefault()
+                return
+            }
+        }
+    }
+
     // 0 = closed, 1 = open
     property real t: 0
 
     function open() {
         if (FocusMode.active)
             return
-        if (!visible)
+        if (!visible) {
+            activeScreen = PillState.focusedScreen
             Sounds.play("open-settings")
+        }
         visible = true
         fade.stop()
         fade.from = root.t
@@ -146,6 +164,7 @@ PanelWindow {
     onVisibleChanged: {
         if (visible) {
             selectedRow = 0
+            keyboardFocus = false
             content.contentY = 0
             keys.forceActiveFocus()
         }
@@ -204,11 +223,13 @@ PanelWindow {
         id: fade
         target: root
         property: "t"
-        duration: PillState.morphMs
-        easing.type: Easing.InOutCubic
+        duration: to > 0.5 ? PillState.morphMs : PillState.closeMs
+        easing.type: to > 0.5 ? Easing.OutCubic : PillState.closeEase
         onFinished: {
-            if (root.t < 0.5)
+            if (root.t < 0.5) {
                 root.visible = false
+                root.activeScreen = null
+            }
         }
     }
 
@@ -289,24 +310,41 @@ PanelWindow {
                 const shift = (event.modifiers & Qt.ShiftModifier) !== 0
                 if (k === Qt.Key_Down || k === Qt.Key_J) {
                     if (root.visibleRows.length > 0) {
-                        root.selectedRow = Math.min(root.visibleRows.length - 1, root.selectedRow + 1)
+                        if (!root.keyboardFocus) {
+                            root.keyboardFocus = true
+                            root.selectedRow = 0
+                        } else {
+                            root.selectedRow = Math.min(root.visibleRows.length - 1, root.selectedRow + 1)
+                        }
                         root.ensureRowVisible()
                     }
                     event.accepted = true
                 } else if (k === Qt.Key_Up || k === Qt.Key_K) {
                     if (root.visibleRows.length > 0) {
-                        root.selectedRow = Math.max(0, root.selectedRow - 1)
+                        if (!root.keyboardFocus) {
+                            root.keyboardFocus = true
+                            root.selectedRow = root.visibleRows.length - 1
+                        } else {
+                            root.selectedRow = Math.max(0, root.selectedRow - 1)
+                        }
                         root.ensureRowVisible()
                     }
                     event.accepted = true
                 } else if (k === Qt.Key_Left || k === Qt.Key_H) {
-                    root.adjustSelected(-1, shift)
+                    if (!root.keyboardFocus) root.keyboardFocus = true
+                    else root.adjustSelected(-1, shift)
                     event.accepted = true
                 } else if (k === Qt.Key_Right || k === Qt.Key_L) {
-                    root.adjustSelected(1, shift)
+                    if (!root.keyboardFocus) root.keyboardFocus = true
+                    else root.adjustSelected(1, shift)
                     event.accepted = true
                 } else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
-                    root.adjustSelected(0, false)
+                    if (!root.keyboardFocus) root.keyboardFocus = true
+                    else root.adjustSelected(0, false)
+                    event.accepted = true
+                } else if (k === Qt.Key_R || k === Qt.Key_Backspace) {
+                    if (root.keyboardFocus)
+                        root.resetSelected()
                     event.accepted = true
                 }
             }
@@ -386,7 +424,10 @@ PanelWindow {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: root.showPage(page.modelData.id)
+                            onClicked: {
+                                root.keyboardFocus = false
+                                root.showPage(page.modelData.id)
+                            }
                         }
                     }
                 }
@@ -460,6 +501,7 @@ PanelWindow {
                                 required property int index
                                 width: list.width
                                 function focusField() { settingRow.focusField() }
+                                function resetToDefault() { settingRow.resetToDefault() }
                                 // hidden, not taken out of the model, so that the row of
                                 // the bar style is not rebuilt under the click that changes it
                                 visible: Schema.appliesTo(modelData, UserSettings.barStyle)

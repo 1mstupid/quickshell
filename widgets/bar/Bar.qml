@@ -91,7 +91,7 @@ PanelWindow {
         stats: UserSettings.statsModule && stats.shown,
         quota: UserSettings.quotaModule,
         battery: UserSettings.battery && battery.hasBattery,
-        clock: UserSettings.pill || UserSettings.clockModule
+        clock: UserSettings.clockModule
     })
     readonly property var widths: ({
         workspaces: has.workspaces ? workspaces.implicitWidth : 0,
@@ -366,6 +366,8 @@ PanelWindow {
         readonly property bool volumeOn: Volume.shown && !panelOwns
         // lock readout, shown while Caps or Num Lock is on and the volume readout is not
         readonly property bool lockOn: Locks.shown && !panelOwns && !Volume.shown
+        // transient confirmation flash (e.g. "Copied" for 1 s after launcher/clipboard copy)
+        readonly property bool flashOn: PillState.flashShown && !panelOwns && !Volume.shown && !Locks.shown
         // Luma takes over the whole center island in notch/pill styles while thinking or unread
         // in the background (hidden when LumaPanel is already open so animations never duplicate).
         readonly property bool lumaTakeover: UserSettings.lumaModule
@@ -373,8 +375,8 @@ PanelWindow {
             && root.sides.luma === "center"
             && (Luma.busy || Luma.unread)
             && !Luma.panelOpen
-            && !panelOwns && !Volume.shown && !Locks.shown
-        readonly property bool contentHidden: panelOwns || Volume.shown || Locks.shown || lumaTakeover
+            && !panelOwns && !Volume.shown && !Locks.shown && !PillState.flashShown
+        readonly property bool contentHidden: panelOwns || Volume.shown || Locks.shown || PillState.flashShown || lumaTakeover
 
         // the pill style as islands: this one holds the center, and the two ends sit beside
         // it, each as wide as its modules (0 with none to show)
@@ -406,6 +408,7 @@ PanelWindow {
         anchors.horizontalCenter: parent.horizontalCenter
         width: volumeOn ? volumeRow.implicitWidth + 4 * pad
              : lockOn ? lockRow.implicitWidth + 4 * pad
+             : flashOn ? flashRow.implicitWidth + 4 * pad
              : lumaTakeover ? Math.max(minW, lumaOverlay.implicitWidth + 4 * pad)
              : root.plan.pill
         height: lumaTakeover ? Math.round(48 * Theme.barScale / 0.95) : Theme.effectiveBarHeight
@@ -609,6 +612,7 @@ PanelWindow {
                 font.family: Theme.fontFamilyAlt
                 font.pixelSize: Theme.fontSize
                 font.bold: true
+                font.features: ({ "tnum": 1 })
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
@@ -619,6 +623,7 @@ PanelWindow {
                 font.family: Theme.fontFamilyAlt
                 font.pixelSize: Theme.fontSize
                 font.bold: true
+                font.features: ({ "tnum": 1 })
             }
         }
 
@@ -636,6 +641,33 @@ PanelWindow {
             font.family: Theme.fontFamilyAlt
             font.pixelSize: Theme.fontSize
             font.bold: true
+        }
+
+        // transient confirmation readout (e.g. "Copied")
+        Row {
+            id: flashRow
+            anchors.centerIn: parent
+            spacing: Math.round(5 * Theme.barScale)
+
+            opacity: pill.flashOn ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutQuad } }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "󰄬"
+                color: Theme.accent
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.iconSm
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: PillState.flashText
+                color: Theme.fg
+                font.family: Theme.fontFamilySans
+                font.pixelSize: Theme.fontSize
+                font.bold: true
+            }
         }
 
         // Luma center-island takeover (notch & pill styles): shows the active prompt/summary
@@ -761,30 +793,38 @@ PanelWindow {
 
     readonly property real leftCornerHeight: (UserSettings.barStyle === "notch"
         && !Overview.open && !pill.islands && leftEnd.width > 0 && leftEnd.opacity > 0)
-        ? Math.round(leftEnd.height) : 0
+        ? Math.round(leftEnd.height + Theme.r(10)) : 0
     readonly property real rightCornerHeight: (UserSettings.barStyle === "notch"
         && !Overview.open && !pill.islands && rightEnd.width > 0 && rightEnd.opacity > 0)
-        ? Math.round(rightEnd.height) : 0
+        ? Math.round(rightEnd.height + Theme.r(10)) : 0
 
-    // screen-edge spans covered by notch islands and open bar-edge panels, so ScreenBorder
-    // updates its gaps immediately whenever left, center, or right notch dimensions change.
+    // screen-edge spans (including concave shoulders) covered by notch islands and open bar-edge
+    // panels, so ScreenBorder clears cleanly where each Notch's shoulder curve takes over.
     readonly property var notchSpans: {
         if (UserSettings.barStyle !== "notch" || Overview.open)
             return []
         const spans = []
+        const sh = Theme.r(10)
         if (leftEnd.width > 0 && leftEnd.opacity > 0) {
             const lx = root.endsInPill ? pill.x + leftEnd.x : corners.x + leftEnd.x
-            spans.push([lx, leftEnd.width])
+            if (pill.islands)
+                spans.push([lx - sh, leftEnd.width + 2 * sh])
+            else
+                spans.push([0, lx + leftEnd.width + sh])
         }
         if (pill.width > 0)
-            spans.push([pill.x, pill.width])
+            spans.push([pill.x - sh, pill.width + 2 * sh])
         if (rightEnd.width > 0 && rightEnd.opacity > 0) {
             const rx = root.endsInPill ? pill.x + rightEnd.x : corners.x + rightEnd.x
-            spans.push([rx, rightEnd.width])
+            if (pill.islands)
+                spans.push([rx - sh, rightEnd.width + 2 * sh])
+            else
+                spans.push([rx - sh, root.width - (rx - sh)])
         }
         if (root.isOrigin && PillState.centreOwned && pill.activeCardW > 0) {
             const cw = Math.round(pill.activeCardW)
-            spans.push([Math.round((root.width - cw) / 2), cw])
+            const cx = Math.round((root.width - cw) / 2)
+            spans.push([cx - sh, cw + 2 * sh])
         }
         return spans
     }

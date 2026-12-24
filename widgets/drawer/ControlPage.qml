@@ -3,23 +3,22 @@ import Quickshell
 import Quickshell.Services.Pipewire
 import "../../services"
 import "../../services/data"
-import "../focus_notch"
 
-// The control panel, shown by the control drawer (Drawer.qml). Tiles for the quick switches,
-// sliders for display and sound, and the power profile. The profile only shows on hardware
-// that has it, and every item can be turned off in config.toml.
-// The Wi-Fi and Bluetooth tiles switch on a tap and open their list from the
-// arrow; the VPN tile opens its list. A list replaces the switches until Back.
-// The arrow on Sound opens the per-app volumes. The drawer sizes its card to this page:
-// 340 wide, and as tall as the rows are.
+// The control panel, shown by the control drawer (Drawer.qml).
+// Segmented into four keyboard-addressable sections (1–4):
+//   1. Stateful rows with sub-panels (Wi-Fi, Bluetooth, VPN, Focus)
+//   2. Quick on/off toggle strip (Night, Awake, Shot, Theme)
+//   3. Slim sliders (Display, Sound + expandable per-app mixer)
+//   4. Power profile selector (Quiet, Balanced, Performance)
+// The drawer sizes its card to this page: 340 wide, and as tall as the sections are.
 Item {
     id: root
 
     readonly property int cardWidth: 340
-    readonly property int pad: 18
+    readonly property int pad: 14
     readonly property int bottomPad: 14
-    readonly property int tileGap: 8
-    readonly property int tileWidth: (cardWidth - 2 * pad - tileGap) / 2
+    readonly property int innerW: cardWidth - 2 * pad
+    readonly property int stripGap: 8
 
     implicitWidth: cardWidth
     implicitHeight: col.implicitHeight + bottomPad
@@ -27,6 +26,13 @@ Item {
     height: implicitHeight
 
     readonly property bool showProfile: UserSettings.powerProfile && Power.hasProfiles
+    readonly property bool showSliders: Volume.audio !== null || UserSettings.brightness
+
+    // Shared quiet tonal palette matching the launcher & power menu grammar.
+    readonly property color accentTint: Qt.alpha(Theme.primary, Theme.light ? 0.16 : 0.18)
+    readonly property color focusWash: Qt.alpha(Theme.primary, Theme.light ? 0.14 : 0.16)
+    readonly property color hoverWash: Theme.softSkin ? Theme.surfaceHover : Qt.alpha(Theme.fg, Theme.light ? 0.06 : 0.07)
+    readonly property color idleTileBg: Theme.softSkin ? Theme.surfaceElevated : Qt.alpha(Theme.fg, 0.05)
 
     // every link that is up, so a wired connection shows even while the Wi-Fi radio is off
     readonly property string netSummary: {
@@ -40,12 +46,24 @@ Item {
         return Net.hasWifi && !Net.wifiOn ? "Off" : "Not connected"
     }
 
-    // the connected device with the least battery left, of those that report it
+    // connected Bluetooth device with lowest reported battery, or any connected device
     readonly property var btLowest: Net.btDevices
         .filter(d => d.connected && d.batteryAvailable)
         .sort((a, b) => a.battery - b.battery)[0] ?? null
+    readonly property var btConnected: btLowest ?? (Net.btDevices.find(d => d.connected) ?? null)
+    readonly property string btSummary: {
+        if (!Net.btPresent)
+            return "No adapter"
+        if (!Net.btOn)
+            return "Off"
+        if (btLowest)
+            return btLowest.name + " · " + Math.round(btLowest.battery * 100) + "%"
+        if (btConnected)
+            return btConnected.name
+        return "On"
+    }
 
-    // "" for the switches, or "wifi", "bluetooth", "vpn" or "focus" for a sub-panel in their place
+    // "" for the main view, or "wifi", "bluetooth", "vpn" or "focus" for a sub-panel
     property string view: ""
     readonly property bool inView: view !== ""
 
@@ -53,7 +71,7 @@ Item {
     signal reclaimFocus()
 
     // Escape from a list goes back to the switches; false when there is no list to leave,
-    // and then the drawer closes
+    // and then the drawer closes.
     function leaveView(): bool {
         if (!inView)
             return false
@@ -65,13 +83,20 @@ Item {
         return true
     }
 
-    // Ordered focusable tiles in the 2-column grid, matching their visual Grid order.
-    readonly property var visibleTiles: {
+    // ── Four keyboard-navigable sections (1–4) ───────────────────────────────
+    // Section 1: stateful rows with sub-panels
+    readonly property var sec1: {
         const out = []
         if (UserSettings.wifi) out.push("wifi")
         if (UserSettings.bluetooth) out.push("bluetooth")
         if (UserSettings.vpn && Net.vpnCount > 0) out.push("vpn")
         out.push("focus")
+        return out
+    }
+
+    // Section 2: plain on/off quick toggle strip
+    readonly property var sec2: {
+        const out = []
         if (UserSettings.nightLight) out.push("nightLight")
         if (UserSettings.keepAwake) out.push("keepAwake")
         if (UserSettings.screenshot) out.push("screenshot")
@@ -79,8 +104,8 @@ Item {
         return out
     }
 
-    // Ordered focusable rows below the tile grid: sliders, open per-app mixer streams, and power profile.
-    readonly property var visibleRows: {
+    // Section 3: slim sliders (and open per-app mixer streams)
+    readonly property var sec3: {
         const out = []
         if (UserSettings.brightness) out.push("brightness")
         if (Volume.audio !== null) {
@@ -90,23 +115,50 @@ Item {
                     out.push("stream:" + i)
             }
         }
-        if (showProfile) out.push("profile")
         return out
     }
 
-    readonly property var navItems: visibleTiles.concat(visibleRows)
+    // Section 4: power profile selector
+    readonly property var sec4: showProfile ? ["profile"] : []
+
+    readonly property var navItems: sec1.concat(sec2, sec3, sec4)
     property int focusIdx: 0
-    readonly property string focusedKey: navItems.length > 0
+    // Focus ring stays hidden until the user presses a navigation key.
+    property bool keyboardFocus: false
+    // Remembers the last column used in Section 2 when moving vertically across the strip.
+    property int lastStripCol: 0
+    readonly property string activeKey: navItems.length > 0
         ? navItems[Math.max(0, Math.min(focusIdx, navItems.length - 1))] : ""
+    readonly property string focusedKey: keyboardFocus ? activeKey : ""
 
     onNavItemsChanged: {
         if (focusIdx >= navItems.length)
             focusIdx = Math.max(0, navItems.length - 1)
     }
 
+    function focusSection(sectionNum): bool {
+        const s1 = sec1.length
+        const s2 = sec2.length
+        const s3 = sec3.length
+        const s4 = sec4.length
+        let target = -1
+        if (sectionNum === 1 && s1 > 0) target = 0
+        else if (sectionNum === 2 && s2 > 0) target = s1 + Math.min(lastStripCol, s2 - 1)
+        else if (sectionNum === 3 && s3 > 0) target = s1 + s2
+        else if (sectionNum === 4 && s4 > 0) target = s1 + s2 + s3
+        if (target < 0)
+            return false
+        if (!keyboardFocus || focusIdx !== target) {
+            keyboardFocus = true
+            focusIdx = target
+            Sounds.play("slide")
+        }
+        return true
+    }
+
     // Executes the primary action for the currently focused control.
     function activateFocused() {
-        const k = focusedKey
+        const k = activeKey
         if (k === "wifi") {
             Sounds.play("toggle")
             if (Net.hasWifi) Net.toggleWifi()
@@ -114,7 +166,7 @@ Item {
         } else if (k === "bluetooth") {
             if (Net.btPresent) { Sounds.play("toggle"); Net.toggleBluetooth() }
         } else if (k === "vpn") {
-            Sounds.play("toggle")
+            Sounds.play("page")
             view = "vpn"
         } else if (k === "focus") {
             FocusMode.toggle()
@@ -152,7 +204,7 @@ Item {
 
     // Opens the expandable sub-list/mixer for the focused control, if it has one.
     function expandFocused() {
-        const k = focusedKey
+        const k = activeKey
         if (k === "wifi" && Net.hasWifi) { Sounds.play("page"); view = "wifi"; return true }
         if (k === "bluetooth" && Net.btPresent) { Sounds.play("page"); view = "bluetooth"; return true }
         if (k === "vpn") { Sounds.play("page"); view = "vpn"; return true }
@@ -163,7 +215,7 @@ Item {
 
     // Adjusts focused slider or steps power profile left/right.
     function adjustFocused(delta) {
-        const k = focusedKey
+        const k = activeKey
         const step = 0.05 * delta
         if (k === "brightness") {
             Sounds.play("slide")
@@ -201,64 +253,149 @@ Item {
         return false
     }
 
-    // Full keyboard navigation for Control Center (hjkl / arrows, Enter/Space, e/o expand, m mute).
+    // Full keyboard navigation for Control Center:
+    // 1–4 jump to sections, hjkl/arrows navigate & adjust, →/l/e/o expand, Enter/Space activate, m mutes.
     function handleKey(event): bool {
         if (inView) {
             if (subLoader.item && subLoader.item.handleKey && subLoader.item.handleKey(event))
                 return true
-            if (event.key === Qt.Key_Backspace) {
+            const typingPw = view === "wifi" && subLoader.item && subLoader.item.pwFor !== ""
+            if (!typingPw && (event.key === Qt.Key_Backspace || event.key === Qt.Key_Left || event.key === Qt.Key_H)) {
                 leaveView()
                 return true
             }
             return false
         }
 
-        const nTiles = visibleTiles.length
+        const s1End = sec1.length
+        const s2End = s1End + sec2.length
+        const s3End = s2End + sec3.length
         const nAll = navItems.length
         if (nAll === 0)
             return false
 
         const k = event.key
-        const inTiles = focusIdx < nTiles
+
+        // Direct section jumps (1–4)
+        if (k === Qt.Key_1) return focusSection(1)
+        if (k === Qt.Key_2) return focusSection(2)
+        if (k === Qt.Key_3) return focusSection(3)
+        if (k === Qt.Key_4) return focusSection(4)
+
+        const inSec1 = focusIdx < s1End
+        const inSec2 = focusIdx >= s1End && focusIdx < s2End
+        const inSec3 = focusIdx >= s2End && focusIdx < s3End
 
         if (k === Qt.Key_Down || k === Qt.Key_J) {
-            if (inTiles) {
-                if (focusIdx + 2 < nTiles) focusIdx += 2
-                else if (nTiles < nAll) focusIdx = nTiles
+            if (!keyboardFocus) {
+                keyboardFocus = true
+                focusIdx = 0
+                Sounds.play("slide")
+                return true
+            }
+            if (inSec1) {
+                if (focusIdx + 1 < s1End) focusIdx += 1
+                else if (sec2.length > 0) focusIdx = s1End + Math.min(lastStripCol, sec2.length - 1)
+                else if (s2End < nAll) focusIdx = s2End
+            } else if (inSec2) {
+                if (s2End < nAll) focusIdx = s2End
             } else if (focusIdx + 1 < nAll) {
                 focusIdx += 1
             }
             return true
         }
         if (k === Qt.Key_Up || k === Qt.Key_K) {
-            if (inTiles) {
-                if (focusIdx - 2 >= 0) focusIdx -= 2
-            } else if (focusIdx > nTiles) {
+            if (!keyboardFocus) {
+                keyboardFocus = true
+                focusIdx = nAll - 1
+                Sounds.play("slide")
+                return true
+            }
+            if (inSec1) {
+                if (focusIdx > 0) focusIdx -= 1
+            } else if (inSec2) {
+                if (s1End > 0) focusIdx = s1End - 1
+            } else if (inSec3 && focusIdx === s2End) {
+                if (sec2.length > 0) focusIdx = s1End + Math.min(lastStripCol, sec2.length - 1)
+                else if (s1End > 0) focusIdx = s1End - 1
+            } else if (focusIdx === s3End) {
+                if (sec3.length > 0) focusIdx = s3End - 1
+                else if (sec2.length > 0) focusIdx = s1End + Math.min(lastStripCol, sec2.length - 1)
+                else if (s1End > 0) focusIdx = s1End - 1
+            } else if (focusIdx > 0) {
                 focusIdx -= 1
-            } else if (nTiles > 0) {
-                focusIdx = nTiles - 1
             }
             return true
         }
         if (k === Qt.Key_Left || k === Qt.Key_H) {
-            if (inTiles) {
-                if (focusIdx > 0) focusIdx -= 1
+            if (!keyboardFocus) {
+                keyboardFocus = true
+                Sounds.play("slide")
                 return true
             }
-            return adjustFocused(-1)
+            if (inSec2) {
+                if (focusIdx > s1End) {
+                    focusIdx -= 1
+                    lastStripCol = focusIdx - s1End
+                }
+                return true
+            }
+            if (!inSec1)
+                return adjustFocused(-1)
+            return true
         }
         if (k === Qt.Key_Right || k === Qt.Key_L) {
-            if (inTiles) {
-                if (focusIdx + 1 < nTiles) focusIdx += 1
+            if (!keyboardFocus) {
+                keyboardFocus = true
+                Sounds.play("slide")
+                return true
+            }
+            if (inSec1)
+                return expandFocused()
+            if (inSec2) {
+                if (focusIdx + 1 < s2End) {
+                    focusIdx += 1
+                    lastStripCol = focusIdx - s1End
+                }
                 return true
             }
             return adjustFocused(1)
         }
+        if (k === Qt.Key_Tab) {
+            if (!keyboardFocus) {
+                keyboardFocus = true
+                focusIdx = 0
+                return true
+            }
+            focusIdx = (focusIdx + 1) % nAll
+            if (focusIdx >= s1End && focusIdx < s2End)
+                lastStripCol = focusIdx - s1End
+            return true
+        }
+        if (k === Qt.Key_Backtab) {
+            if (!keyboardFocus) {
+                keyboardFocus = true
+                focusIdx = nAll - 1
+                return true
+            }
+            focusIdx = (focusIdx - 1 + nAll) % nAll
+            if (focusIdx >= s1End && focusIdx < s2End)
+                lastStripCol = focusIdx - s1End
+            return true
+        }
         if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
+            if (!keyboardFocus) {
+                keyboardFocus = true
+                return true
+            }
             activateFocused()
             return true
         }
         if (k === Qt.Key_E || k === Qt.Key_O) {
+            if (!keyboardFocus) {
+                keyboardFocus = true
+                return true
+            }
             return expandFocused()
         }
         if (k === Qt.Key_M && Volume.audio) {
@@ -275,7 +412,6 @@ Item {
     // the per-app volume list under the volume slider; a right click on its icon toggles it
     property bool mixerOpen: false
 
-
     // streams only report their volume and properties once bound, so bind them
     // while the list is shown
     PwObjectTracker {
@@ -289,7 +425,7 @@ Item {
     // so the brightness and profile rows are known before the first opening
     Component.onCompleted: Power.refresh()
 
-    // the network tiles are read on demand, so keep them fresh while the page is up
+    // the network rows are read on demand, so keep them fresh while the page is up
     Timer {
         interval: 5000
         repeat: true
@@ -311,101 +447,177 @@ Item {
             view = ""
             mixerOpen = false
             focusIdx = 0
+            keyboardFocus = false
+            lastStripCol = 0
         }
     }
 
-    // a switch: a round badge with the icon, then name and state. The badge is what fills
-    // while the switch is on; the tile itself stays quiet.
-    component Tile: Rectangle {
-        id: tile
+    // ── Section 1 component: stateful action row with right-hand status + chevron ──
+    component ControlRow: Rectangle {
+        id: cRow
 
         property string glyph
         property string title
-        property string subtitle
+        property string statusText
         property bool active: false
         property bool focused: false
-        // 0 to 1 draws a ring round a smaller badge; below 0 there is none
-        property real level: -1
-        // with an arrow at the right that opens a list, apart from the tap
-        property bool expandable: false
+        property bool expandable: true
         property bool playsSound: true
         signal clicked()
         signal expand()
 
-        height: 48
-        // Soft skin swaps capsule pills for Needt-style squircle tiles with crisp 1px borders.
-        radius: Theme.softSkin ? Theme.r(14) : Theme.full(height)
-        color: Theme.softSkin
-            ? (tileMouse.containsMouse || tile.focused ? Theme.surfaceHover : Theme.surfaceElevated)
-            : Qt.alpha(Theme.fg, tileMouse.containsMouse || tile.focused ? 0.12 : 0.06)
-        border.width: tile.focused ? Theme.bw(1.5) : (Theme.softSkin ? Theme.bw(1) : 0)
-        border.color: tile.focused ? Theme.accent : (tile.active ? Qt.alpha(Theme.accent, 0.45) : Theme.surfaceBorder)
-        Behavior on color { ColorAnimation { duration: 120 } }
-        Behavior on border.color { ColorAnimation { duration: 120 } }
+        width: parent.width
+        height: 38
+        radius: Theme.r(10)
+        color: cRow.focused ? root.focusWash
+            : (rowMouse.containsMouse || expandMouse.containsMouse) ? root.hoverWash
+            : "transparent"
+        Behavior on color { ColorAnimation { duration: 100 } }
 
-        // keyboard hint tools find a target by its role
         Accessible.role: Accessible.Button
-        Accessible.name: tile.title
+        Accessible.name: cRow.title
 
-        // holds its width with or without the ring, so the names stay in line
         Item {
-            id: badge
+            id: rowIconBox
             anchors.left: parent.left
-            anchors.leftMargin: 8
+            anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
-            width: 32
-            height: 32
+            width: 20
+            height: 20
 
-            Ring {
-                visible: tile.level >= 0
-                size: parent.width
-                fraction: Math.max(0, tile.level)
-                tint: tile.level <= 0.2 ? Theme.alert : Theme.accent
-            }
-
-            Rectangle {
+            Text {
                 anchors.centerIn: parent
-                width: tile.level >= 0 ? 22 : 32
-                height: width
-                radius: Theme.full(width)
-                color: tile.active ? Theme.accent : Qt.alpha(Theme.fg, 0.10)
+                text: cRow.glyph
+                color: cRow.active ? Theme.primary : Theme.fgMuted
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fs(15)
                 Behavior on color { ColorAnimation { duration: 120 } }
-
-                Text {
-                    anchors.centerIn: parent
-                    text: tile.glyph
-                    color: tile.active ? Theme.bg : Theme.fg
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fs(tile.level >= 0 ? 13 : 16)
-                }
             }
         }
 
-        Column {
-            anchors.left: badge.right
-            anchors.leftMargin: 8
-            anchors.right: parent.right
-            anchors.rightMargin: tile.expandable ? 26 : 12
+        Text {
+            id: rowLabel
+            anchors.left: rowIconBox.right
+            anchors.leftMargin: 10
+            anchors.right: statusWrap.left
+            anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 1
+            text: cRow.title
+            elide: Text.ElideRight
+            color: Theme.fg
+            opacity: cRow.focused || cRow.active ? 1.0 : 0.85
+            font.family: Theme.fontFamilySans
+            font.pixelSize: Theme.fs(13)
+            font.weight: cRow.focused ? Font.Medium : Font.Normal
+        }
+
+        Row {
+            id: statusWrap
+            anchors.right: parent.right
+            anchors.rightMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 6
+
+            Text {
+                id: statusLabel
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, 140)
+                horizontalAlignment: Text.AlignRight
+                elide: Text.ElideRight
+                text: cRow.statusText
+                color: expandMouse.containsMouse ? Theme.fg : (cRow.active ? Theme.fgMuted : Theme.fgFaint)
+                font.family: Theme.fontFamilySans
+                font.pixelSize: Theme.fs(11)
+            }
+
+            Text {
+                visible: cRow.expandable
+                anchors.verticalCenter: parent.verticalCenter
+                text: "›"
+                color: expandMouse.containsMouse ? Theme.fg : Theme.fgFaint
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fs(15)
+            }
+        }
+
+        MouseArea {
+            id: rowMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+                if (cRow.playsSound)
+                    Sounds.play("toggle")
+                cRow.clicked()
+            }
+        }
+
+        // Clicking the status readout or chevron opens the submenu instead of toggling.
+        MouseArea {
+            id: expandMouse
+            visible: cRow.expandable
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.right: parent.right
+            width: Math.max(44, statusWrap.width + 20)
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+                Sounds.play("page")
+                cRow.expand()
+            }
+        }
+    }
+
+    // ── Section 2 component: compact vertical toggle tile for the horizontal strip ──
+    component StripTile: Rectangle {
+        id: tile
+
+        property string glyph
+        property string title
+        property bool active: false
+        property bool focused: false
+        property bool playsSound: true
+        signal clicked()
+
+        height: 58
+        radius: Theme.r(12)
+        color: tile.active
+            ? (tileMouse.containsMouse ? Qt.alpha(Theme.primary, Theme.light ? 0.22 : 0.24) : root.accentTint)
+            : (tileMouse.containsMouse ? root.hoverWash : root.idleTileBg)
+        border.width: tile.focused ? Theme.bw(1.5) : (Theme.softSkin ? Theme.bw(1) : 0)
+        border.color: tile.focused ? Qt.alpha(Theme.primary, 0.8)
+            : (tile.active ? Qt.alpha(Theme.primary, 0.35) : Theme.surfaceBorder)
+        Behavior on color { ColorAnimation { duration: 120 } }
+        Behavior on border.color { ColorAnimation { duration: 120 } }
+
+        Accessible.role: Accessible.Button
+        Accessible.name: tile.title
+
+        Column {
+            anchors.centerIn: parent
+            spacing: 5
+            width: parent.width - 8
+
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: tile.glyph
+                color: tile.active ? Theme.primary : Qt.alpha(Theme.fg, 0.78)
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fs(16)
+                Behavior on color { ColorAnimation { duration: 120 } }
+            }
 
             Text {
                 width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
                 text: tile.title
-                elide: Text.ElideRight
                 color: Theme.fg
-                font.family: Theme.fontFamily
+                opacity: tile.active || tile.focused ? 0.95 : 0.65
+                font.family: Theme.fontFamilySans
                 font.pixelSize: Theme.fs(11)
-                font.bold: true
-            }
-            Text {
-                width: parent.width
-                visible: tile.subtitle !== ""
-                text: tile.subtitle
-                elide: Text.ElideRight
-                color: Qt.alpha(Theme.fg, 0.5)
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fs(10)
+                font.weight: tile.active ? Font.Medium : Font.Normal
             }
         }
 
@@ -420,39 +632,12 @@ Item {
                 tile.clicked()
             }
         }
-
-        Text {
-            visible: tile.expandable
-            anchors.right: parent.right
-            anchors.rightMargin: 10
-            anchors.verticalCenter: parent.verticalCenter
-            width: 16
-            horizontalAlignment: Text.AlignHCenter
-            text: "›"
-            color: Qt.alpha(Theme.fg, 0.6)
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.fs(18)
-        }
-
-        // above the tile's own area, so the arrow does not switch
-        MouseArea {
-            visible: tile.expandable
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            anchors.right: parent.right
-            width: 34
-            cursorShape: Qt.PointingHandCursor
-            onClicked: tile.expand()
-        }
     }
 
-    // a card with a name over a thick track, the icon inside it and the number at the
-    // right; click or drag the track to set `value` (0 to 1). The icon is a button when
-    // `iconActive` (mute); the arrow, when `expandable`, opens something under the card.
+    // ── Section 3 component: slim cardless slider row ────────────────────────
     component SliderRow: Rectangle {
-        id: row
+        id: sRow
 
-        property string title
         property string glyph
         property real value: 0
         property string readout
@@ -467,129 +652,140 @@ Item {
         signal glyphRightClicked()
         signal expand()
 
-        height: 62
-        radius: Theme.r(16)
-        color: Theme.softSkin ? Theme.surfaceElevated : Qt.alpha(Theme.fg, 0.06)
-        border.width: row.focused ? Theme.bw(1.5) : (Theme.softSkin ? Theme.bw(1) : 0)
-        border.color: row.focused ? Theme.accent : Theme.surfaceBorder
+        width: parent.width
+        height: 36
+        radius: Theme.r(10)
+        color: sRow.focused ? root.focusWash : "transparent"
+        Behavior on color { ColorAnimation { duration: 100 } }
 
-        Text {
-            id: rowTitle
-            x: 12
-            y: 8
-            text: row.title
-            color: Theme.fg
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.fs(11)
-            font.bold: true
+        Item {
+            id: sIconBox
+            anchors.left: parent.left
+            anchors.leftMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            width: 20
+            height: 20
+
+            Text {
+                anchors.centerIn: parent
+                text: sRow.glyph
+                color: Theme.fg
+                opacity: sRow.dim ? 0.4 : 0.82
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fs(15)
+            }
+
+            MouseArea {
+                enabled: sRow.iconActive
+                anchors.fill: parent
+                anchors.margins: -6
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                cursorShape: Qt.PointingHandCursor
+                onClicked: mouse => {
+                    if (mouse.button === Qt.RightButton) {
+                        sRow.glyphRightClicked()
+                    } else {
+                        Sounds.play("toggle")
+                        sRow.glyphClicked()
+                    }
+                }
+            }
         }
 
-        Text {
-            id: rowArrow
-            visible: row.expandable
-            anchors.right: parent.right
+        // Slim visual track centered inside a full-height interactive hit area.
+        Item {
+            id: trackHit
+            anchors.left: sIconBox.right
+            anchors.leftMargin: 12
+            anchors.right: readoutText.left
             anchors.rightMargin: 12
-            y: 5
-            width: 10
-            horizontalAlignment: Text.AlignHCenter
-            text: "›"
-            rotation: row.expanded ? 90 : 0
-            color: Qt.alpha(Theme.fg, 0.6)
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.fs(16)
-            Behavior on rotation { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+
+            Rectangle {
+                id: track
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                height: 4
+                radius: Theme.full(height)
+                color: Qt.alpha(Theme.fg, 0.14)
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: parent.width * Math.max(0, Math.min(1, sRow.value))
+                    radius: parent.radius
+                    color: Theme.fg
+                    opacity: sRow.dim ? 0.25 : 0.9
+                }
+            }
 
             MouseArea {
                 anchors.fill: parent
-                anchors.margins: -6
                 cursorShape: Qt.PointingHandCursor
-                onClicked: row.expand()
+                function set(x) {
+                    sRow.moved(Math.max(0, Math.min(1, x / width)))
+                }
+                onPressed: mouse => {
+                    Sounds.play("slide")
+                    set(mouse.x)
+                }
+                onPositionChanged: mouse => {
+                    if (pressed)
+                        set(mouse.x)
+                }
             }
         }
 
         Text {
-            anchors.right: row.expandable ? rowArrow.left : parent.right
-            anchors.rightMargin: row.expandable ? 6 : 12
-            y: 8
-            text: row.readout
-            color: Qt.alpha(Theme.fg, row.dim ? 0.4 : 0.6)
-            font.family: Theme.fontFamilyAlt
+            id: readoutText
+            anchors.right: arrowSlot.left
+            anchors.rightMargin: 2
+            anchors.verticalCenter: parent.verticalCenter
+            width: 38
+            horizontalAlignment: Text.AlignRight
+            text: sRow.readout
+            color: sRow.dim ? Theme.fgFaint : Theme.fgMuted
+            font.family: Theme.fontFamilyNum
             font.pixelSize: Theme.fs(11)
-            font.bold: true
+            font.features: ({ "tnum": 1 })
         }
 
-        Rectangle {
-            id: track
-            x: 8
-            y: 28
-            width: parent.width - 16
-            height: 26
-            radius: Theme.r(13)
-            color: Theme.softSkin ? Theme.surfaceRecessed : Qt.alpha(Theme.fg, 0.10)
-            clip: true
-
-            Rectangle {
-                id: fill
-                anchors.left: parent.left
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-                width: parent.width * Math.max(0, Math.min(1, row.dim ? 0 : row.value))
-                radius: parent.radius
-                color: Theme.accent
-            }
+        // Fixed right slot so Display and Sound readouts & tracks line up vertically.
+        Item {
+            id: arrowSlot
+            anchors.right: parent.right
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            width: 14
+            height: 24
 
             Text {
-                id: rowIcon
-                x: 8
-                width: 20
-                height: parent.height
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                text: row.glyph
-                // dark on the fill, light on the bare track
-                color: fill.width > 28 ? Theme.bg : Qt.alpha(Theme.fg, row.dim ? 0.5 : 0.8)
+                visible: sRow.expandable
+                anchors.centerIn: parent
+                text: "›"
+                rotation: sRow.expanded ? 90 : 0
+                color: arrowMouse.containsMouse ? Theme.fg : Theme.fgFaint
                 font.family: Theme.fontFamily
-                font.pixelSize: Theme.iconLg
+                font.pixelSize: Theme.fs(15)
+                Behavior on rotation { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
             }
-        }
 
-        MouseArea {
-            anchors.fill: track
-
-            function set(x) {
-                row.moved(Math.max(0, Math.min(1, x / width)))
-            }
-            onPressed: mouse => {
-                Sounds.play("slide")
-                set(mouse.x)
-            }
-            onPositionChanged: mouse => {
-                if (pressed)
-                    set(mouse.x)
-            }
-        }
-
-        // over the track's, so the icon mutes and does not set the level
-        MouseArea {
-            enabled: row.iconActive
-            x: track.x
-            y: track.y
-            width: 36
-            height: track.height
-            acceptedButtons: Qt.LeftButton | Qt.RightButton
-            cursorShape: Qt.PointingHandCursor
-            onClicked: mouse => {
-                if (mouse.button === Qt.RightButton) {
-                    row.glyphRightClicked()
-                } else {
-                    Sounds.play("toggle")
-                    row.glyphClicked()
-                }
+            MouseArea {
+                id: arrowMouse
+                visible: sRow.expandable
+                anchors.fill: parent
+                anchors.margins: -4
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: sRow.expand()
             }
         }
     }
 
-    // one app's volume: its name on the card; the icon mutes just that app
+    // One app's volume inside the expanded per-app mixer, matching the slim slider grammar.
     component StreamRow: Column {
         id: stream
 
@@ -599,13 +795,23 @@ Item {
 
         spacing: 0
 
+        Text {
+            x: 10
+            width: parent.width - 20
+            elide: Text.ElideRight
+            text: stream.node.properties["application.name"] || stream.node.description || stream.node.name
+            color: Theme.fgFaint
+            font.family: Theme.fontFamilySans
+            font.pixelSize: Theme.fs(10)
+        }
+
         SliderRow {
             width: parent.width
+            height: 30
             focused: stream.focused
-            title: stream.node.properties["application.name"] || stream.node.description || stream.node.name
             glyph: stream.audio.muted ? "󰝟" : "󰕾"
             value: Math.min(1, stream.audio.volume)
-            readout: stream.audio.muted ? "MU" : Math.min(100, Math.round(stream.audio.volume * 100)).toString()
+            readout: stream.audio.muted ? "MU" : Math.min(100, Math.round(stream.audio.volume * 100)) + "%"
             dim: stream.audio.muted
             iconActive: true
             onMoved: v => {
@@ -617,27 +823,26 @@ Item {
         }
     }
 
+    // ── Main layout ──────────────────────────────────────────────────────────
     Column {
         id: col
         x: root.pad
-        width: root.cardWidth - 2 * root.pad
-        spacing: 12
+        width: root.innerW
+        spacing: 10
 
-        Grid {
-            columns: 2
-            spacing: root.tileGap
-            visible: !root.inView
+        // ── Section 1: Connections & modes list ──────────────────────────────
+        Column {
+            width: parent.width
+            spacing: 2
+            visible: !root.inView && root.sec1.length > 0
 
-            Tile {
-                width: root.tileWidth
+            ControlRow {
                 visible: UserSettings.wifi
                 focused: root.focusedKey === "wifi"
-                // without a wireless device this shows the wired link and only opens the list
                 expandable: Net.hasWifi
                 glyph: "󰖩"
                 title: Net.hasWifi ? "Wi-Fi" : "Network"
-                // a wireless card that is idle while the cable is up reads "Ethernet", not "Not connected"
-                subtitle: root.netSummary
+                statusText: root.netSummary
                 active: Net.wiredUp || (Net.hasWifi && Net.wifiOn)
                 onClicked: {
                     if (Net.hasWifi)
@@ -647,122 +852,142 @@ Item {
                 }
                 onExpand: root.view = "wifi"
             }
-            Tile {
-                width: root.tileWidth
-                // shown even without an adapter, so its absence is visible; it is dimmed and inert then
+
+            ControlRow {
                 visible: UserSettings.bluetooth
                 focused: root.focusedKey === "bluetooth"
                 opacity: Net.btPresent ? 1 : 0.4
                 expandable: Net.btPresent
+                playsSound: Net.btPresent
                 glyph: "󰂯"
                 title: "Bluetooth"
-                subtitle: !Net.btPresent ? "No adapter" : !Net.btOn ? "Off"
-                    : root.btLowest ? root.btLowest.name : "On"
+                statusText: root.btSummary
                 active: Net.btOn
-                level: root.btLowest ? root.btLowest.battery : -1
                 onClicked: if (Net.btPresent) Net.toggleBluetooth()
                 onExpand: root.view = "bluetooth"
             }
-            // which profile to switch is a choice, so a tap opens the list
-            Tile {
-                width: root.tileWidth
+
+            ControlRow {
                 visible: UserSettings.vpn && Net.vpnCount > 0
                 focused: root.focusedKey === "vpn"
+                expandable: true
+                playsSound: false
                 glyph: "󰦝"
                 title: "VPN"
-                subtitle: Net.vpnActive.length === 0 ? "Off"
+                statusText: Net.vpnActive.length === 0 ? "Off"
                     : Net.vpnActive.length === 1 ? Net.vpnActive[0]
                     : Net.vpnActive.length + " active"
                 active: Net.vpnActive.length > 0
-                onClicked: root.view = "vpn"
+                onClicked: {
+                    Sounds.play("page")
+                    root.view = "vpn"
+                }
+                onExpand: root.view = "vpn"
             }
 
-            Tile {
-                width: root.tileWidth
+            ControlRow {
                 focused: root.focusedKey === "focus"
                 expandable: true
                 playsSound: false
-                glyph: FocusMode.locked ? "󰌾" : (FocusMode.active ? "󰤄" : "󰂛")
+                glyph: (FocusMode.locked || FocusDns.locked) ? "󰌾"
+                    : FocusMode.active ? "󰤄"
+                    : FocusDns.paused ? "󰦞"
+                    : "󰂛"
                 title: "Focus"
-                subtitle: FocusMode.locked ? ("Locked · " + FocusMode.remainingLabel)
+                statusText: FocusMode.locked ? ("Locked · " + FocusMode.remainingLabel)
                     : FocusMode.active ? "Focus"
+                    : FocusDns.paused ? ("DNS break · " + FocusDns.remainingLabel)
+                    : FocusDns.locked ? ("DNS locked · " + FocusDns.remainingLabel)
                     : Notifications.muted ? "Muted" : "Off"
-                active: FocusMode.active || Notifications.muted
+                active: FocusMode.active || Notifications.muted || FocusDns.locked || FocusDns.paused
                 onClicked: FocusMode.toggle()
                 onExpand: root.view = "focus"
             }
-            Tile {
-                width: root.tileWidth
+        }
+
+        // ── Section 2: Plain on/off toggle strip ─────────────────────────────
+        Row {
+            width: parent.width
+            spacing: root.stripGap
+            visible: !root.inView && root.sec2.length > 0
+
+            readonly property real tileW: (width - Math.max(0, root.sec2.length - 1) * spacing) / Math.max(1, root.sec2.length)
+
+            StripTile {
+                width: parent.tileW
                 visible: UserSettings.nightLight
                 focused: root.focusedKey === "nightLight"
                 glyph: "󰖔"
-                title: "Night light"
-                subtitle: Power.nightLight ? "On" : "Off"
+                title: "Night"
                 active: Power.nightLight
                 onClicked: Power.setNightLight(!Power.nightLight)
             }
-            Tile {
-                width: root.tileWidth
+
+            StripTile {
+                width: parent.tileW
                 visible: UserSettings.keepAwake
                 focused: root.focusedKey === "keepAwake"
                 glyph: "󰅶"
-                title: "Keep awake"
-                subtitle: Power.caffeine ? "On" : "Off"
+                title: "Awake"
                 active: Power.caffeine
                 onClicked: Power.setCaffeine(!Power.caffeine)
             }
-            Tile {
-                width: root.tileWidth
+
+            StripTile {
+                width: parent.tileW
                 visible: UserSettings.screenshot
                 focused: root.focusedKey === "screenshot"
                 glyph: "󰄀"
-                title: "Screenshot"
+                title: "Shot"
                 onClicked: {
                     DrawerState.hide()
                     shot.restart()
                 }
             }
-            // Dark/Light mode toggle tile (blocked while Focus Mode locks out colorscheme changes)
-            Tile {
-                width: root.tileWidth
+
+            StripTile {
+                width: parent.tileW
                 focused: root.focusedKey === "theme"
                 opacity: FocusMode.active ? 0.4 : 1
                 playsSound: !FocusMode.active
                 glyph: Theme.light ? "󰖨" : "󰔎"
                 title: "Theme"
-                subtitle: Theme.light ? "Light" : "Dark"
                 active: Theme.light
-
                 onClicked: if (!FocusMode.active) Quickshell.execDetached([
                     "quickshell", "-p", Quickshell.shellDir, "ipc", "call", "colorschemes", "toggleMode"
                 ])
             }
         }
 
+        // Hairline between toggles and sliders
+        Rectangle {
+            width: parent.width
+            height: 1
+            color: Theme.surfaceBorder
+            visible: !root.inView && root.showSliders && (root.sec1.length > 0 || root.sec2.length > 0)
+        }
+
+        // ── Section 3: Slim sliders (+ expandable per-app mixer) ─────────────
         Column {
             width: parent.width
-            spacing: 8
-            visible: !root.inView && (Volume.audio !== null || UserSettings.brightness)
+            spacing: 4
+            visible: !root.inView && root.showSliders
 
             SliderRow {
-                width: parent.width
                 visible: UserSettings.brightness
                 focused: root.focusedKey === "brightness"
-                title: "Display"
                 glyph: "󰃟"
                 value: Power.brightness / 100
-                readout: Power.brightness.toString()
+                readout: Math.round(Power.brightness) + "%"
                 onMoved: v => Power.setBrightness(v * 100)
             }
 
             SliderRow {
-                width: parent.width
                 visible: Volume.audio !== null
                 focused: root.focusedKey === "sound"
-                title: "Sound"
                 glyph: Volume.muted ? "󰝟" : "󰕾"
                 value: Volume.audio ? Math.min(1, Volume.audio.volume) : 0
-                readout: Volume.muted ? "MU" : Volume.volume.toString()
+                readout: Volume.muted ? "MU" : Volume.volume + "%"
                 dim: Volume.muted
                 iconActive: true
                 // the per-app volumes; a right click on the icon does the same
@@ -778,10 +1003,11 @@ Item {
                 onExpand: root.mixerOpen = !root.mixerOpen
             }
 
-            // per-app volumes; the panel eases taller to fit them
+            // Per-app volumes; the panel eases taller to fit them.
             Column {
                 width: parent.width
-                spacing: 8
+                spacing: 4
+                topPadding: 4
                 visible: root.mixerOpen && Volume.audio !== null
 
                 Repeater {
@@ -797,29 +1023,38 @@ Item {
                 }
 
                 Text {
+                    x: 10
                     visible: root.playback.length === 0
                     text: "No app is playing audio"
-                    color: Qt.alpha(Theme.fg, 0.5)
-                    font.family: Theme.fontFamily
+                    color: Theme.fgFaint
+                    font.family: Theme.fontFamilySans
                     font.pixelSize: Theme.fs(11)
                 }
             }
         }
 
-        // power profile: one of three, the current one filled (or bordered elevated pill in Soft skin)
+        // Hairline between sliders/toggles and power profile
+        Rectangle {
+            width: parent.width
+            height: 1
+            color: Theme.surfaceBorder
+            visible: !root.inView && root.showProfile && (root.showSliders || root.sec1.length > 0 || root.sec2.length > 0)
+        }
+
+        // ── Section 4: Power profile selector ────────────────────────────────
         Rectangle {
             visible: !root.inView && root.showProfile
-            width: col.width
-            height: Theme.softSkin ? 32 : 28
-            radius: Theme.full(height)
-            color: Theme.softSkin ? Theme.surfaceRecessed : "transparent"
-            border.width: root.focusedKey === "profile" ? Theme.bw(1.5) : (Theme.softSkin ? Theme.bw(1) : 0)
-            border.color: root.focusedKey === "profile" ? Theme.accent : Theme.surfaceBorder
+            width: parent.width
+            height: 32
+            radius: Theme.r(10)
+            color: "transparent"
+            border.width: root.focusedKey === "profile" ? Theme.bw(1.5) : 0
+            border.color: Qt.alpha(Theme.primary, 0.75)
 
             Row {
                 anchors.fill: parent
-                anchors.margins: Theme.softSkin ? 2 : 0
-                spacing: Theme.softSkin ? 2 : 4
+                anchors.margins: root.focusedKey === "profile" ? 2 : 0
+                spacing: 4
 
                 Repeater {
                     model: [
@@ -835,23 +1070,18 @@ Item {
 
                         width: (parent.width - 2 * parent.spacing) / 3
                         height: parent.height
-                        radius: Theme.full(height)
-                        color: Theme.softSkin
-                            ? (current ? Theme.surfaceElevated : segMouse.containsMouse ? Qt.alpha(Theme.fg, 0.05) : "transparent")
-                            : (current ? Theme.accent : Qt.alpha(Theme.fg, segMouse.containsMouse ? 0.10 : 0.06))
-                        border.width: Theme.softSkin && current ? Theme.bw(1) : 0
-                        border.color: Theme.surfaceBorderStrong
+                        radius: Theme.r(8)
+                        color: current ? root.accentTint
+                            : (segMouse.containsMouse ? root.hoverWash : "transparent")
                         Behavior on color { ColorAnimation { duration: 120 } }
 
                         Text {
                             anchors.centerIn: parent
                             text: seg.modelData.label
-                            color: Theme.softSkin
-                                ? (seg.current ? Theme.fg : Qt.alpha(Theme.fg, 0.6))
-                                : (seg.current ? Theme.bg : Theme.fg)
-                            font.family: Theme.fontFamily
+                            color: seg.current ? Theme.fg : Theme.fgMuted
+                            font.family: Theme.fontFamilySans
                             font.pixelSize: Theme.fs(11)
-                            font.bold: seg.current
+                            font.weight: seg.current ? Font.Medium : Font.Normal
                         }
 
                         MouseArea {
@@ -859,14 +1089,17 @@ Item {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: Power.setProfile(seg.modelData.key)
+                            onClicked: {
+                                Sounds.play("toggle")
+                                Power.setProfile(seg.modelData.key)
+                            }
                         }
                     }
                 }
             }
         }
 
-        // a network list, in place of the switches
+        // ── Sub-panel view (replaces sections while open) ────────────────────
         Column {
             visible: root.inView
             width: parent.width
@@ -874,9 +1107,9 @@ Item {
 
             Rectangle {
                 width: backRow.implicitWidth + 20
-                height: 24
-                radius: Theme.full(height)
-                color: Qt.alpha(Theme.fg, backMouse.containsMouse ? 0.14 : 0.08)
+                height: 26
+                radius: Theme.r(8)
+                color: backMouse.containsMouse ? root.hoverWash : Qt.alpha(Theme.fg, 0.06)
 
                 Row {
                     id: backRow
@@ -892,7 +1125,7 @@ Item {
                     Text {
                         text: "Back"
                         color: Theme.fg
-                        font.family: Theme.fontFamily
+                        font.family: Theme.fontFamilySans
                         font.pixelSize: Theme.fs(11)
                     }
                 }
@@ -908,10 +1141,12 @@ Item {
 
             Item {
                 width: parent.width
-                height: 230
+                height: subLoader.item && subLoader.item.implicitHeight > 0
+                    ? Math.max(230, subLoader.item.implicitHeight)
+                    : 230
 
                 // the lists keep their own 10 px margins, so the loader reaches past
-                // the padding to line them up with the switches
+                // the padding to line them up with the rows
                 Loader {
                     id: subLoader
                     x: -10

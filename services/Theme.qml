@@ -31,6 +31,10 @@ Singleton {
     readonly property color accent: primary
     readonly property color red: alert
     readonly property color green: secondary
+    // Readable text hierarchy: primary `fg` (1.0), secondary `fgMuted` (0.65),
+    // and subtle hints/captions/placeholders `fgFaint` (0.5).
+    readonly property color fgMuted: Qt.alpha(fg, 0.65)
+    readonly property color fgFaint: Qt.alpha(fg, 0.5)
 
     // SF Pro has two optical sizes: Text is drawn for small sizes (looser
     // spacing, larger x-height), Display for 20 px and up. Nearly all the
@@ -100,6 +104,11 @@ Singleton {
     readonly property real borderScale: skin.borderScale
     readonly property real outlineWidth: bw(UserSettings.borderWidth)
     function bw(px) { return px * borderScale }
+    // Thickness of the screen-edge border frame in `notch` bar style; shared by ScreenBorder,
+    // Notch, and PanelFrame so concave shoulders and outlines join seamlessly on the exact same pixel.
+    readonly property real notchFrameT: UserSettings.barStyle === "notch"
+        ? (outlined && r(12) === 0 ? outlineWidth : Math.max(2, outlined ? outlineWidth : 2))
+        : 0
 
     // Linearly blends two Qt colours (t = 0 returns a, t = 1 returns b).
     // Used by the Soft skin to derive a unified tonal ladder from the active colourscheme.
@@ -180,5 +189,45 @@ Singleton {
         if (map["secondary"]) secondary = map["secondary"]
         if (map["alert"]) alert = map["alert"]
         if (map["disabled"]) disabled = map["disabled"]
+    }
+
+    // Live-preview snapshot / apply / restore used by ColorschemePicker and WallpaperPicker.
+    function snapshot() {
+        return {
+            light: light,
+            altbg: altbg,
+            fg: fg,
+            border: border,
+            primary: primary,
+            secondary: secondary,
+            alert: alert,
+            disabled: disabled
+        }
+    }
+
+    function applyPreview(palette, isLight) {
+        if (!palette || palette.length < 8)
+            return
+        light = !!isLight
+        altbg = palette[1]
+        fg = palette[2]
+        border = palette[3]
+        primary = palette[4]
+        secondary = palette[5]
+        alert = palette[6]
+        disabled = palette[7]
+    }
+
+    function restore(snap) {
+        if (!snap)
+            return
+        light = snap.light
+        altbg = snap.altbg
+        fg = snap.fg
+        border = snap.border
+        primary = snap.primary
+        secondary = snap.secondary
+        alert = snap.alert
+        disabled = snap.disabled
     }
 }

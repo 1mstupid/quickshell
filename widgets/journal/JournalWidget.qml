@@ -16,7 +16,7 @@ import "../focus_notch"
 PanelWindow {
     id: root
 
-    screen: PillState.originScreen
+    screen: PillState.primaryScreen
     anchors {
         left: WidgetLayout.hasLeft("journal")
         right: WidgetLayout.hasRight("journal")
@@ -43,8 +43,13 @@ PanelWindow {
     Component.onCompleted: WidgetLayout.register("journal", root)
 
     visible: WidgetLayout.shown("journal") && !Overview.open
-    // a hidden card keeps what was typed: leaving saves it
-    onVisibleChanged: if (!visible) Journal.leave()
+    // Hiding (e.g. Overview) saves clean edits while keeping the note and any conflict intact.
+    onVisibleChanged: {
+        if (!visible)
+            Journal.flush()
+        else if (Journal.path !== "" && area.text !== Journal.body)
+            area.text = Journal.body
+    }
 
     IpcHandler {
         target: "journal"
