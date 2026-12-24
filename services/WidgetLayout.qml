@@ -180,12 +180,19 @@ Singleton {
         return e && typeof e.image === "string" ? e.image : ""
     }
 
-    // a frame shows for as long as it has an entry
-    function shown(id) {
+    // raw visibility from layout.json / legacy settings, ignoring FocusMode suppression
+    function shownRaw(id) {
         const e = entries[id]
         if (e && typeof e.visible === "boolean")
             return e.visible
         return isFrame(id) ? e !== undefined : legacy[id]
+    }
+
+    // a frame shows for as long as it has an entry; all desktop widgets hide during FocusMode
+    function shown(id) {
+        if (FocusMode.active)
+            return false
+        return shownRaw(id)
     }
 
     function register(id, win) {
@@ -229,7 +236,7 @@ Singleton {
     }
 
     function place(id, anchor, x, y) { save(id, { anchor: anchor, x: x, y: y }) }
-    function toggle(id) { save(id, { visible: !shown(id) }) }
+    function toggle(id) { if (!FocusMode.active) save(id, { visible: !shownRaw(id) }) }
     function resize(id, scale) { save(id, { scale: clampScale(id, scale) }) }
 
     function hasLeft(id) { return anchor(id).endsWith("left") }

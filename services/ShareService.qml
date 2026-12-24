@@ -3,18 +3,99 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Outgoing file shares through localsend-cli. Files queue here and go in one send to
-// the phone's IP. The CLI can't find devices on this network, so the IP is fixed in
-// config.toml's [settings] table, e.g. shareDevice = "100.117.26.7" (a Tailscale address). A file
-// dragged onto the bar pill or the share panel queues it and opens the panel.
+// Outgoing file shares through Tailscale Taildrop (`tailscale file cp`). Files queue here
+// and go in one send to a discovered Taildrop peer (auto-detected via `tailscale file cp --targets`,
+// with optional `shareDevice` override in config.toml's [settings] table). A file dragged onto
+// the bar pill or the share panel queues it and opens the panel.
 Singleton {
     id: root
 
-    // the destination; empty until config.toml names one
-    readonly property string selectedDevice: {
+    // Discovered Taildrop peers from `tailscale file cp --targets`:
+    //   [{ ip, name, online, status }]
+    property var targets: []
+    // Optional manual selection cycled from SharePage (empty = auto).
+    property string pickedDevice: ""
+
+    readonly property string configuredDevice: {
         const d = Config.data.settings?.shareDevice
-        return typeof d === "string" ? d.trim() : ""
+        return typeof d === "string" ? d.trim().replace(/:+$/, "") : ""
     }
+
+    // Active target IP/hostname: manual pick > online peer (preferring configuredDevice) > configured > first peer.
+    readonly property string selectedDevice: {
+        if (pickedDevice !== "")
+            return pickedDevice
+        const cfg = configuredDevice
+        if (targets.length > 0) {
+            if (cfg !== "") {
+                const match = targets.find(t => t.ip === cfg || t.name === cfg)
+                if (match && match.online)
+                    return match.ip
+            }
+            const online = targets.find(t => t.online)
+            if (online)
+                return online.ip
+            if (cfg !== "")
+                return cfg
+            return targets[0].ip
+        }
+        return cfg
+    }
+
+    readonly property var selectedTarget: {
+        const dev = selectedDevice
+        if (dev === "")
+            return null
+        return targets.find(t => t.ip === dev || t.name === dev) ?? null
+    }
+
+    readonly property string selectedTargetLabel: {
+        if (selectedTarget)
+            return selectedTarget.name || selectedTarget.ip
+        return selectedDevice
+    }
+
+    function refreshTargets() {
+        if (!targetsProc.running)
+            targetsProc.running = true
+    }
+
+    function cycleTarget() {
+        if (targets.length <= 1)
+            return
+        const cur = targets.findIndex(t => t.ip === selectedDevice || t.name === selectedDevice)
+        const next = (cur + 1) % targets.length
+        pickedDevice = targets[next].ip
+        Sounds.play("toggle")
+    }
+
+    Process {
+        id: targetsProc
+        command: ["tailscale", "file", "cp", "--targets"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const out = []
+                for (const raw of text.split("\n")) {
+                    const line = raw.trim()
+                    if (!line)
+                        continue
+                    const parts = line.split("\t")
+                    const ip = (parts[0] || "").trim()
+                    const name = (parts[1] || ip).trim()
+                    const status = (parts.slice(2).join(" ") || "").trim()
+                    if (!ip)
+                        continue
+                    const online = status === "" || (!status.toLowerCase().startsWith("offline"))
+                    out.push({ ip: ip, name: name, online: online, status: status })
+                }
+                root.targets = out
+                if (root.pickedDevice !== "" && !out.some(t => t.ip === root.pickedDevice || t.name === root.pickedDevice))
+                    root.pickedDevice = ""
+            }
+        }
+    }
+
+    Component.onCompleted: refreshTargets()
 
     // paths waiting to be sent, in the order they were added
     property var queuedFiles: []
@@ -89,9 +170,12 @@ Singleton {
     property bool dropped: false
 
     function open() {
+        if (FocusMode.active)
+            return
         closeTimer.stop()
         dropped = false
         panelOpen = true
+        refreshTargets()
     }
 
     function scheduleClose() {
@@ -126,7 +210,7 @@ Singleton {
     function notify(summary, body, urgency) {
         notifyProc.command = [
             "notify-send",
-            "-a", "LocalSend",
+            "-a", "Taildrop",
             "-u", urgency || "normal",
             summary,
             body
@@ -300,7 +384,10 @@ for fp in final_paths:
             }
 
             root.sending = true
-            sendProc.command = ["localsend-cli", "send", selectedDevice].concat(outputFiles)
+            const target = selectedDevice.replace(/:+$/, "") + ":"
+            sendProc.command = ["tailscale", "file", "cp", "--update-interval=0"]
+                .concat(outputFiles)
+                .concat([target])
             sendProc.running = true
         }
     }

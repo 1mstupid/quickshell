@@ -13,6 +13,8 @@ Singleton {
     property bool open: false
 
     function toggle() {
+        if (FocusMode.active && !open)
+            return
         open = !open
         Hyprland.dispatch("hyprexpo:expo toggle")
     }

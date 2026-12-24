@@ -17,7 +17,7 @@ Singleton {
 
     property bool busy: false
     property int elapsedSec: 0
-    // Live screen-recording state for `@watch [Ns]` (video-only, capped to 30s).
+    // Live screen-recording + keystroke capture state for `@watch [Ns]` (capped to 60s).
     property bool watching: false
     property int watchTotalSec: 0
     property int watchLeftSec: 0
@@ -102,9 +102,15 @@ Singleton {
     property string _filesText: ""
     property string _screenPath: ""
     property string _watchPath: ""
+    property string _watchKeysPath: ""
+    property string _watchKeysText: ""
+    property int _watchKeysCount: 0
     property string _watchPidFile: ""
     property int _watchDuration: 0
     property string _watchErr: ""
+    property bool _watchProcExited: false
+    property bool _watchStdoutDone: false
+    property int _watchExitCode: 0
     property var _stagedInline: []
     property var _stagedMedia: []
     property var _tempPaths: []
@@ -334,13 +340,31 @@ Singleton {
         ])
     }
 
-    // Runs a whitelisted simple shell command in $HOME and attaches its combined output to the history entry.
-    function _runWhitelistedCommand(cmd, entryId) {
+    // Runs an allowed or explicitly confirmed command in $HOME and attaches combined output to the entry.
+    function _runCommandInShell(cmd, entryId) {
         if (autoCmdProc.running)
             autoCmdProc.running = false
         autoCmdProc.entryId = entryId
-        autoCmdProc.command = ["timeout", "10", "sh", "-c", 'eval "$1" 2>&1', "sh", cmd]
+        autoCmdProc.gotStdout = false
+        autoCmdProc.command = ["timeout", "10", "sh", "-c", 'exec 2>&1; sh -c "$1"', "sh", cmd]
         autoCmdProc.running = true
+    }
+
+    // Executes a non-blocked `run`-intent command after the user clicks the confirmation `Run` chip.
+    function runEntryCommand(cmd, entryId) {
+        const clean = typeof cmd === "string" ? cmd.trim() : ""
+        if (clean === "")
+            return false
+        const check = LumaParse.evaluateCommandPolicy(clean, commandPolicy)
+        if (check.decision === "blocked")
+            return false
+        _runCommandInShell(clean, entryId || 0)
+        if (entryId) {
+            history = history.map(h => h.id === entryId
+                ? Object.assign({}, h, { applied: true, cmdRanManually: true, cmdOutput: "" }) : h)
+        }
+        Sounds.play("done")
+        return true
     }
 
     // Per-turn context controls: pin to preserve across trims/compacts, or mute to drop from context.
@@ -426,6 +450,8 @@ Singleton {
     // Starts a new Luma request, consuming any queued attachments (files, images, clipboard
     // snippets) plus automatic `@clip`, file tree, and `@screen` context when relevant.
     function ask(rawPrompt) {
+        if (FocusMode.active)
+            return
         const clean = LumaParse.stripPrefix(rawPrompt)
         const queued = attachments.slice()
         if (clean === "" && queued.length === 0)
@@ -452,9 +478,15 @@ Singleton {
         _filesText = ""
         _screenPath = ""
         _watchPath = ""
+        _watchKeysPath = ""
+        _watchKeysText = ""
+        _watchKeysCount = 0
         _watchPidFile = ""
         _watchDuration = watchReq ? watchReq.seconds : 0
         _watchErr = ""
+        _watchProcExited = false
+        _watchStdoutDone = false
+        _watchExitCode = 0
         _stagedInline = []
         _stagedMedia = []
         _agyLaunched = false
@@ -553,56 +585,103 @@ Singleton {
             _launchAgy()
     }
 
-    // Launches video-only `wf-recorder` on the focused monitor after LumaPanel finishes hiding.
+    // Launches GPU-accelerated video-only `gpu-screen-recorder` (via XDPH portal + lumin-share-picker)
+    // and evdev keystroke capture (`scripts/watch_keys.py`) in sync after LumaPanel finishes hiding.
     function _startWatchCapture() {
         if (!busy || !_waitWatch)
             return
         const mon = Hyprland.focusedMonitor?.name || Quickshell.screens[0]?.name || ""
         const stamp = Date.now()
         const outPath = "/tmp/luma-watch-" + stamp + ".mp4"
+        const keysPath = "/tmp/luma-watch-" + stamp + ".keys.txt"
         const pidFile = "/tmp/luma-watch-" + stamp + ".pid"
+        const keyScript = Quickshell.shellDir + "/scripts/watch_keys.py"
         _watchPath = outPath
+        _watchKeysPath = keysPath
+        _watchKeysText = ""
+        _watchKeysCount = 0
         _watchPidFile = pidFile
         _watchErr = ""
+        _watchProcExited = false
+        _watchStdoutDone = false
+        _watchExitCode = 0
         _trackTemp(outPath)
+        _trackTemp(keysPath)
         _trackTemp(pidFile)
 
-        // Video-only 720p @ 10fps keeps a 15-30s clip compact while catching UI/animation glitches.
-        // Uses our own PID file + SIGINT so MP4 finalizes cleanly without touching manual recordings.
+        // Video-only 720p @ 10fps via gpu-screen-recorder (portal + lumin-share-picker for zero-popup,
+        // zero-root capture). Keystroke telemetry runs alongside it so both start/stop in sync,
+        // writes the export to `keysPath`, and prints it to stdout for Luma once both finish.
         const script = [
-            'out="$1"; dur="$2"; pidfile="$3"; mon="$4"',
-            'if [ -n "$mon" ]; then',
-            '  wf-recorder -o "$mon" -x yuv420p -F "fps=10,scale=1280:-2" -f "$out" >/dev/null &',
-            'else',
-            '  wf-recorder -x yuv420p -F "fps=10,scale=1280:-2" -f "$out" >/dev/null &',
+            'out="$1"; dur="$2"; pidfile="$3"; mon="$4"; keysout="$5"; keyscript="$6"; handoff="$7"',
+            'if ! command -v gpu-screen-recorder >/dev/null 2>&1; then',
+            '  echo "gpu-screen-recorder not found in PATH" >&2; exit 127',
             'fi',
+            'if [ -n "$mon" ]; then',
+            '  printf "ts=%s\\nkind=screen\\nclass=%s\\n" "$(date +%s)" "$mon" > "$handoff"',
+            'fi',
+            'kpid=""',
+            'if [ -f "$keyscript" ]; then',
+            '  python3 -I "$keyscript" "$keysout" "$dur" >/dev/null 2>&1 &',
+            '  kpid=$!',
+            'fi',
+            'gpu-screen-recorder -w portal -f 10 -q medium -c mp4 -pixfmt yuv420 -cursor yes -s 1280x720 -o "$out" >/dev/null &',
             'pid=$!',
-            'printf "%s\\n" "$pid" > "$pidfile"',
-            '(sleep "$dur"; kill -INT "$pid" 2>/dev/null) &',
+            'printf "%s %s\\n" "$pid" "$kpid" > "$pidfile"',
+            '(sleep "$dur"; kill -INT "$pid" 2>/dev/null; [ -n "$kpid" ] && kill -TERM "$kpid" 2>/dev/null) &',
             'killer=$!',
             'wait "$pid"',
             'rc=$?',
+            '[ -n "$kpid" ] && kill -TERM "$kpid" 2>/dev/null',
+            '[ -n "$kpid" ] && wait "$kpid" 2>/dev/null',
             'kill "$killer" 2>/dev/null',
-            'rm -f "$pidfile"',
+            'rm -f "$pidfile" "$handoff"',
+            '[ -s "$keysout" ] && cat "$keysout"',
             '[ -s "$out" ] && exit 0 || exit "${rc:-1}"'
         ].join("\n")
 
-        watchProc.command = ["sh", "-c", script, "sh", outPath, String(_watchDuration), pidFile, mon]
+        watchProc.command = [
+            "sh", "-c", script, "sh",
+            outPath, String(_watchDuration), pidFile, mon, keysPath, keyScript, Recorder.xdphHandoffFile
+        ]
         watchProc.running = true
         watchCountdown.restart()
         Sounds.play("toggle")
     }
 
-    // Stops an active `@watch` recording early via SIGINT and sends the captured clip to Luma.
+    // Stops an active `@watch` recording (video + keystroke capture) early and sends both to Luma.
     function stopWatchEarly() {
         if (!watching || !_waitWatch || !watchProc.running || _watchPidFile === "")
             return
         Sounds.play("slide")
         Quickshell.execDetached([
             "sh", "-c",
-            'p="$(cat "$1" 2>/dev/null)"; [ -n "$p" ] && kill -INT "$p" 2>/dev/null',
+            'read -r pid kpid < "$1" 2>/dev/null; [ -n "$pid" ] && kill -INT "$pid" 2>/dev/null; [ -n "$kpid" ] && kill -TERM "$kpid" 2>/dev/null',
             "sh", _watchPidFile
         ])
+    }
+
+    // Finalizes `@watch` once both the process exit code and stdout keystroke export have arrived.
+    function _maybeFinishWatch() {
+        if (!_waitWatch || !_watchProcExited || !_watchStdoutDone)
+            return
+        watchCountdown.stop()
+        _waitWatch = false
+        watching = false
+        watchLeftSec = 0
+        _watchPidFile = ""
+        if (_watchExitCode === 0 && _watchPath !== "") {
+            elapsedSec = 0
+            elapsedTimer.restart()
+            _launchAgy()
+        } else {
+            const errLine = _watchErr.trim().split("\n").filter(Boolean).pop()
+            _watchPath = ""
+            _watchKeysPath = ""
+            _watchKeysText = ""
+            _watchKeysCount = 0
+            _finish(null, "Watch failed: " + (errLine || ("gpu-screen-recorder exited (" + _watchExitCode + ")")))
+        }
     }
 
     // Starts a visual Study Lens request on a cropped `/tmp/luma-shot-*.png` image.
@@ -676,6 +755,8 @@ Singleton {
             screenImage: _screenPath,
             watchVideo: _watchPath,
             watchSeconds: _watchDuration,
+            watchKeys: _watchKeysText,
+            watchKeysPath: _watchKeysPath,
             inlineAttachments: _stagedInline,
             mediaFiles: _stagedMedia,
             clipboard: _clipText,
@@ -701,8 +782,8 @@ Singleton {
         if (_watchPidFile !== "") {
             Quickshell.execDetached([
                 "sh", "-c",
-                'p="$(cat "$1" 2>/dev/null)"; [ -n "$p" ] && kill -INT "$p" 2>/dev/null; rm -f "$1" "$2"',
-                "sh", _watchPidFile, _watchPath
+                'read -r pid kpid < "$1" 2>/dev/null; [ -n "$pid" ] && kill -INT "$pid" 2>/dev/null; [ -n "$kpid" ] && kill -TERM "$kpid" 2>/dev/null; rm -f "$1" "$2" "$3" "$4"',
+                "sh", _watchPidFile, _watchPath, _watchKeysPath, Recorder.xdphHandoffFile
             ])
         }
         _waitClip = false
@@ -714,9 +795,15 @@ Singleton {
         watchTotalSec = 0
         watchLeftSec = 0
         _watchPath = ""
+        _watchKeysPath = ""
+        _watchKeysText = ""
+        _watchKeysCount = 0
         _watchPidFile = ""
         _watchDuration = 0
         _watchErr = ""
+        _watchProcExited = false
+        _watchStdoutDone = false
+        _watchExitCode = 0
         if (clipProc.running)
             clipProc.running = false
         if (filesProc.running)
@@ -739,6 +826,8 @@ Singleton {
     }
 
     function openPanel() {
+        if (FocusMode.active)
+            return
         markRead()
         detached = false
         panelOpen = true
@@ -754,6 +843,8 @@ Singleton {
     }
 
     function openWindow() {
+        if (FocusMode.active)
+            return
         markRead()
         panelOpen = false
         detached = true
@@ -818,6 +909,8 @@ Singleton {
             paths.push(_screenPath)
         if (_watchPath && paths.indexOf(_watchPath) < 0)
             paths.push(_watchPath)
+        if (_watchKeysPath && paths.indexOf(_watchKeysPath) < 0)
+            paths.push(_watchKeysPath)
         if (paths.length > 0)
             Quickshell.execDetached(["rm", "-f"].concat(paths))
         _tempPaths = []
@@ -1030,7 +1123,9 @@ Singleton {
         const mode = isLensRun ? lensMode : (img !== "" ? "ask" : "")
         const attLabels = _pendingAttachments.map(a => a.label)
         if (_watchPath !== "")
-            attLabels.push("watch (" + _watchDuration + "s)")
+            attLabels.push(_watchKeysCount > 0
+                ? ("watch (" + _watchDuration + "s · " + _watchKeysCount + " keys)")
+                : ("watch (" + _watchDuration + "s)"))
 
         if (errMsg) {
             error = errMsg
@@ -1062,31 +1157,42 @@ Singleton {
             autoCopied = true
         }
 
-        const cmdDecision = parsedResult.kind === "command"
-            ? LumaParse.evaluateCommandPolicy(parsedResult.command, commandPolicy)
-            : { decision: "", reason: "" }
+        // Only evaluate luma-commands.txt when the user asked Luma to execute the command (`run: true`).
+        // Commands suggested for the user to run themselves (`run: false`) are never auto-run or blocked.
+        let cmdDecision = { decision: "", reason: "" }
+        if (parsedResult.kind === "command") {
+            const wantsRun = LumaParse.resolveCommandIntent(prompt, parsedResult)
+            parsedResult.run = wantsRun
+            if (wantsRun) {
+                cmdDecision = LumaParse.evaluateCommandPolicy(parsedResult.command, commandPolicy)
+                if (cmdDecision.decision === "allow" && !UserSettings.lumaAutoCommands)
+                    cmdDecision = { decision: "confirm", reason: "auto-run disabled in settings" }
+            }
+        }
 
         const entry = {
             id: entryId, prompt: prompt, imagePath: img, mode: mode,
             attLabels: attLabels, result: parsedResult, error: "", applied: false,
             autoCopied: autoCopied, pinned: false, muted: false, time: stamp,
-            cmdPolicy: cmdDecision.decision, cmdReason: cmdDecision.reason, cmdOutput: ""
+            cmdPolicy: cmdDecision.decision, cmdReason: cmdDecision.reason,
+            cmdOutput: "", cmdRanManually: false
         }
         _pushHistory(entry)
 
         // Auto-apply reversible skills when enabled on the Luma settings page, plus
-        // simple shell commands explicitly whitelisted (and not blacklisted) in luma-commands.txt.
+        // commands the user asked Luma to run that are explicitly allowed in luma-commands.txt.
         let autoRan = false
+        let autoRanCmd = false
         if (parsedResult.kind === "workspaces" && UserSettings.lumaAutoWorkspaces)
             autoRan = applyWorkspaces(parsedResult, entryId)
         else if (parsedResult.kind === "todo" && UserSettings.lumaAutoTodo)
             autoRan = applyTodos(parsedResult, entryId)
         else if (parsedResult.kind === "action" && UserSettings.lumaAutoActions)
             autoRan = applyActions(parsedResult, entryId)
-        else if (parsedResult.kind === "command" && cmdDecision.decision === "allow") {
-            _runWhitelistedCommand(parsedResult.command, entryId)
+        else if (parsedResult.kind === "command" && parsedResult.run && cmdDecision.decision === "allow") {
+            _runCommandInShell(parsedResult.command, entryId)
             _markHistoryApplied(entryId, true)
-            autoRan = true
+            autoRanCmd = true
             Sounds.play("done")
         } else
             Sounds.play("done")
@@ -1098,6 +1204,7 @@ Singleton {
                 const title = parsedResult.summary || "Luma"
                 const rawBody = LumaParse.notifyBody(parsedResult)
                 const suffix = autoRan ? "Applied · ^z in Luma to undo"
+                    : autoRanCmd ? "Auto-ran command"
                     : autoCopied ? "Copied to clipboard" : ""
                 const body = suffix ? (rawBody + (rawBody ? "\n" : "") + suffix) : rawBody
                 Quickshell.execDetached(["notify-send", "-a", "Luma", title, body])
@@ -1124,7 +1231,7 @@ Singleton {
         onTriggered: root.screenshotRequested()
     }
 
-    // Waits for LumaPanel's exit animation to finish before `wf-recorder` starts `@watch`.
+    // Waits for LumaPanel's exit animation to finish before `gpu-screen-recorder` starts `@watch`.
     Timer {
         id: watchDelay
         interval: Math.round(UserSettings.morphMs) + 80
@@ -1153,8 +1260,8 @@ Singleton {
     // Kills a hung agy call so future prompts are never permanently blocked.
     Timer {
         id: guard
-        // Give video analysis at least 60s before timing out so multi-second clips finish reliably.
-        interval: Math.max(root._watchPath !== "" ? 60000 : 10000, Math.round(UserSettings.lumaTimeout * 1000))
+        // Give video + keystroke analysis at least 90s before timing out so multi-second clips finish reliably.
+        interval: Math.max(root._watchPath !== "" ? 90000 : 10000, Math.round(UserSettings.lumaTimeout * 1000))
         onTriggered: {
             if (agyProc.running) {
                 agyProc.running = false
@@ -1204,30 +1311,26 @@ Singleton {
         }
     }
 
-    // Video-only display recorder for `@watch [Ns]`. Finalizes cleanly via SIGINT and
-    // transitions seamlessly into Thinking once the MP4 clip is written.
+    // Video-only display recorder + evdev keystroke exporter for `@watch [Ns]`.
+    // Finalizes cleanly via SIGINT and transitions seamlessly into Thinking once both finish.
     Process {
         id: watchProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                root._watchKeysText = text.trim()
+                const m = root._watchKeysText.match(/^# Watch Keystroke Export \((\d+) keydowns/)
+                root._watchKeysCount = m ? parseInt(m[1], 10) : 0
+                root._watchStdoutDone = true
+                root._maybeFinishWatch()
+            }
+        }
         stderr: StdioCollector {
             onStreamFinished: root._watchErr = text
         }
         onExited: (code, status) => {
-            watchCountdown.stop()
-            if (!root._waitWatch)
-                return
-            root._waitWatch = false
-            root.watching = false
-            root.watchLeftSec = 0
-            root._watchPidFile = ""
-            if (code === 0 && root._watchPath !== "") {
-                root.elapsedSec = 0
-                elapsedTimer.restart()
-                root._launchAgy()
-            } else {
-                const errLine = root._watchErr.trim().split("\n").filter(Boolean).pop()
-                root._watchPath = ""
-                root._finish(null, "Watch failed: " + (errLine || ("wf-recorder exited (" + code + ")")))
-            }
+            root._watchExitCode = code
+            root._watchProcExited = true
+            root._maybeFinishWatch()
         }
     }
 
@@ -1391,18 +1494,27 @@ Singleton {
         }
     }
 
-    // Executes a whitelisted command (from luma-commands.txt) and captures its output for the card.
+    // Executes a whitelisted (or explicitly user-confirmed) command and captures output for the card.
     Process {
         id: autoCmdProc
         workingDirectory: root._home
         property int entryId: 0
+        property bool gotStdout: false
         stdout: StdioCollector {
             onStreamFinished: {
                 const out = text.trim().slice(0, 6000)
                 if (out !== "" && autoCmdProc.entryId > 0) {
+                    autoCmdProc.gotStdout = true
                     root.history = root.history.map(h => h.id === autoCmdProc.entryId
                         ? Object.assign({}, h, { cmdOutput: out }) : h)
                 }
+            }
+        }
+        onExited: (code, status) => {
+            if (code !== 0 && !autoCmdProc.gotStdout && autoCmdProc.entryId > 0) {
+                const msg = "Exited (" + code + ")"
+                root.history = root.history.map(h => h.id === autoCmdProc.entryId
+                    ? Object.assign({}, h, { cmdOutput: msg }) : h)
             }
         }
     }

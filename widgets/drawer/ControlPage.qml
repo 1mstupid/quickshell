@@ -45,7 +45,7 @@ Item {
         .filter(d => d.connected && d.batteryAvailable)
         .sort((a, b) => a.battery - b.battery)[0] ?? null
 
-    // "" for the switches, or "wifi", "bluetooth" or "vpn" for a list in their place
+    // "" for the switches, or "wifi", "bluetooth", "vpn" or "focus" for a sub-panel in their place
     property string view: ""
     readonly property bool inView: view !== ""
 
@@ -71,7 +71,7 @@ Item {
         if (UserSettings.wifi) out.push("wifi")
         if (UserSettings.bluetooth) out.push("bluetooth")
         if (UserSettings.vpn && Net.vpnCount > 0) out.push("vpn")
-        out.push("mute")
+        out.push("focus")
         if (UserSettings.nightLight) out.push("nightLight")
         if (UserSettings.keepAwake) out.push("keepAwake")
         if (UserSettings.screenshot) out.push("screenshot")
@@ -116,9 +116,8 @@ Item {
         } else if (k === "vpn") {
             Sounds.play("toggle")
             view = "vpn"
-        } else if (k === "mute") {
-            Sounds.play("toggle")
-            Notifications.muted = !Notifications.muted
+        } else if (k === "focus") {
+            FocusMode.toggle()
         } else if (k === "nightLight") {
             Sounds.play("toggle")
             Power.setNightLight(!Power.nightLight)
@@ -130,8 +129,10 @@ Item {
             DrawerState.hide()
             shot.restart()
         } else if (k === "theme") {
-            Sounds.play("toggle")
-            Quickshell.execDetached(["quickshell", "-p", Quickshell.shellDir, "ipc", "call", "colorschemes", "toggleMode"])
+            if (!FocusMode.active) {
+                Sounds.play("toggle")
+                Quickshell.execDetached(["quickshell", "-p", Quickshell.shellDir, "ipc", "call", "colorschemes", "toggleMode"])
+            }
         } else if (k === "sound" && Volume.audio) {
             Sounds.play("toggle")
             Volume.audio.muted = !Volume.audio.muted
@@ -155,6 +156,7 @@ Item {
         if (k === "wifi" && Net.hasWifi) { Sounds.play("page"); view = "wifi"; return true }
         if (k === "bluetooth" && Net.btPresent) { Sounds.play("page"); view = "bluetooth"; return true }
         if (k === "vpn") { Sounds.play("page"); view = "vpn"; return true }
+        if (k === "focus") { Sounds.play("page"); view = "focus"; return true }
         if (k === "sound" && Volume.audio !== null) { Sounds.play("page"); mixerOpen = !mixerOpen; return true }
         return false
     }
@@ -326,6 +328,7 @@ Item {
         property real level: -1
         // with an arrow at the right that opens a list, apart from the tap
         property bool expandable: false
+        property bool playsSound: true
         signal clicked()
         signal expand()
 
@@ -412,7 +415,8 @@ Item {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: {
-                Sounds.play("toggle")
+                if (tile.playsSound)
+                    Sounds.play("toggle")
                 tile.clicked()
             }
         }
@@ -675,12 +679,17 @@ Item {
 
             Tile {
                 width: root.tileWidth
-                focused: root.focusedKey === "mute"
-                glyph: "󰂛"
-                title: "Mute"
-                subtitle: Notifications.muted ? "On" : "Off"
-                active: Notifications.muted
-                onClicked: Notifications.muted = !Notifications.muted
+                focused: root.focusedKey === "focus"
+                expandable: true
+                playsSound: false
+                glyph: FocusMode.locked ? "󰌾" : (FocusMode.active ? "󰤄" : "󰂛")
+                title: "Focus"
+                subtitle: FocusMode.locked ? ("Locked · " + FocusMode.remainingLabel)
+                    : FocusMode.active ? "Focus"
+                    : Notifications.muted ? "Muted" : "Off"
+                active: FocusMode.active || Notifications.muted
+                onClicked: FocusMode.toggle()
+                onExpand: root.view = "focus"
             }
             Tile {
                 width: root.tileWidth
@@ -713,16 +722,18 @@ Item {
                     shot.restart()
                 }
             }
-            // Dark/Light mode toggle tile
+            // Dark/Light mode toggle tile (blocked while Focus Mode locks out colorscheme changes)
             Tile {
                 width: root.tileWidth
                 focused: root.focusedKey === "theme"
+                opacity: FocusMode.active ? 0.4 : 1
+                playsSound: !FocusMode.active
                 glyph: Theme.light ? "󰖨" : "󰔎"
                 title: "Theme"
                 subtitle: Theme.light ? "Light" : "Dark"
                 active: Theme.light
 
-                onClicked: Quickshell.execDetached([
+                onClicked: if (!FocusMode.active) Quickshell.execDetached([
                     "quickshell", "-p", Quickshell.shellDir, "ipc", "call", "colorschemes", "toggleMode"
                 ])
             }
@@ -910,6 +921,7 @@ Item {
                     source: root.view === "wifi" ? "WifiPanel.qml"
                                             : root.view === "bluetooth" ? "BluetoothPanel.qml"
                                             : root.view === "vpn" ? "VpnPanel.qml"
+                                            : root.view === "focus" ? "FocusPanel.qml"
                                             : ""
                 }
                 Connections {

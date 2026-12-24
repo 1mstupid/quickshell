@@ -4,8 +4,8 @@ import QtQuick
 import "../../services"
 import "../notch"
 
-// The share panel: a LocalSend area and a tray area that grow out of the bar pill when a file
-// is dragged onto it. A file dropped on LocalSend joins the queue, and a click there sends it;
+// The share panel: a Taildrop area and a tray area that grow out of the bar pill when a file
+// is dragged onto it. A file dropped on Taildrop joins the queue, and a click there sends it;
 // a file dropped on the tray is kept as a favourite. It closes on its own when a drag leaves
 // it without a drop.
 PanelWindow {
@@ -152,7 +152,7 @@ PanelWindow {
             spacing: 10
             opacity: Math.max(0, (root.t - 0.5) * 2)
 
-            // the LocalSend area: a click sends the whole queue
+            // the Taildrop area: a click sends the whole queue
             Rectangle {
                 width: 110
                 height: 64
@@ -166,7 +166,7 @@ PanelWindow {
 
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: "LocalSend"
+                        text: "Taildrop"
                         color: Theme.fg
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fs(13)
@@ -178,11 +178,11 @@ PanelWindow {
                         horizontalAlignment: Text.AlignHCenter
                         elide: Text.ElideRight
                         text: ShareService.sending ? "Sending…"
-                            : ShareService.selectedDevice === "" ? "set shareDevice in settings"
+                            : ShareService.selectedDevice === "" ? "no Taildrop peer"
                             : ShareService.lastError !== "" ? ShareService.lastError
                             : ShareService.queuedFiles.length > 0
                                 ? ShareService.queuedFiles.length + (ShareService.queuedFiles.length === 1 ? " file, click to send" : " files, click to send")
-                            : "drop files here"
+                            : (ShareService.selectedTargetLabel || "drop files here")
                         color: Qt.alpha(Theme.fg, 0.5)
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fs(10)

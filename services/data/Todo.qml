@@ -73,9 +73,71 @@ Singleton {
         return true
     }
 
-    // a schedule slot becomes a task in its day, so it can be timed and ticked
-    function materialize(row, done) {
-        addLines(row.due, ["- [" + (done ? "x" : " ") + "] " + row.title + (row.time !== "" ? " @" + row.time : "")])
+    // a schedule slot becomes a task in its day, so it can be timed, ticked, and hold subtasks
+    function materialize(row, done, templateSubtasks) {
+        const lines = ["- [" + (done ? "x" : " ") + "] " + row.title + (row.time !== "" ? " @" + row.time : "")]
+        if (Array.isArray(templateSubtasks)) {
+            for (const s of templateSubtasks) {
+                const clean = String(s || "").trim()
+                if (clean !== "")
+                    lines.push("  - [" + (done ? "x" : " ") + "] " + clean)
+            }
+        }
+        addLines(row.due, lines)
+        return find(row.due, row.title)
+    }
+
+    function _apply(next) {
+        if (next === null)
+            return false
+        file.setText(next)
+        fileText = next
+        items = TodoMd.parse(next)
+        return true
+    }
+
+    function addSubtask(item, text) {
+        if (!item)
+            return false
+        return _apply(TodoMd.addSubtask(fileText, item, text))
+    }
+
+    function toggleSubtask(sub) {
+        if (!sub)
+            return false
+        if (!sub.done)
+            Sounds.play("done")
+        else
+            Sounds.play("toggle")
+        return _apply(TodoMd.toggleSubtask(fileText, sub))
+    }
+
+    function stepSubtask(sub, delta) {
+        if (!sub)
+            return false
+        const willFinish = sub.countTotal > 0 && sub.countDone + delta >= sub.countTotal && !sub.done
+        Sounds.play(willFinish ? "done" : "toggle")
+        return _apply(TodoMd.stepSubtask(fileText, sub, delta))
+    }
+
+    function moveSubtask(item, index, delta) {
+        if (!item)
+            return false
+        if (_apply(TodoMd.moveSubtask(fileText, item, index, delta))) {
+            Sounds.play("slide")
+            return true
+        }
+        return false
+    }
+
+    function removeSubtask(sub) {
+        if (!sub)
+            return false
+        if (_apply(TodoMd.removeSubtask(fileText, sub))) {
+            Sounds.play("slide")
+            return true
+        }
+        return false
     }
 
     function toggle(item) {
@@ -102,7 +164,9 @@ Singleton {
     }
 
     function remove(item) {
-        edit(item, null)
+        if (!item)
+            return
+        _apply(TodoMd.removeTask(fileText, item))
     }
 
     SystemClock {

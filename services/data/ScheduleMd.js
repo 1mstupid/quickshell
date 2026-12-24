@@ -131,18 +131,58 @@ function parseWeekRow(cs, at, out) {
 
 // text in, schedule out:
 //   { clock: [{ start, end, name, kind, plan }], cols, colNames, hasWeek,
-//     week: { day: { "block name in lower case": subject } }, errors }
+//     week: { day: { "block name in lower case": subject } },
+//     subtasks: [{ titleKey, days, items }], errors }
 // `end` is null for the end-of-day marker, times are minutes since midnight and
 // `errors` lists what could not be read, each with its line number.
+// An optional `## Subtasks` section defines ordered checklist templates per block/subject:
+//   ### Academia + Cardio
+//   - Supino reto 4x8
+//   ### Academia + Cardio (Seg, Qui)
+//   - Supino reto 4x8
 function parse(text) {
-    const out = { clock: [], cols: [], colNames: [], hasWeek: false, week: {}, errors: [] }
+    const out = { clock: [], cols: [], colNames: [], hasWeek: false, week: {}, subtasks: [], errors: [] }
     const lines = text.split("\n").map(l => l.replace(/\r$/, ""))
     let section = ""
+    let curSub = null
     for (let i = 0; i < lines.length; i++) {
-        const h = /^#{1,6}\s+(.*?)\s*$/.exec(lines[i])
+        const h = /^(#{1,6})\s+(.*?)\s*$/.exec(lines[i])
         if (h !== null) {
-            const name = h[1].toLowerCase()
-            section = name.indexOf("clock") === 0 ? "clock" : name.indexOf("week") === 0 ? "week" : ""
+            const level = h[1].length
+            const rawName = h[2].trim()
+            const name = rawName.toLowerCase()
+            if (level <= 2) {
+                curSub = null
+                section = name.indexOf("clock") === 0 ? "clock"
+                    : name.indexOf("week") === 0 ? "week"
+                    : (name.indexOf("subtask") === 0 || name.indexOf("template") === 0) ? "subtasks"
+                    : ""
+                continue
+            }
+            if (section === "subtasks" && level === 3) {
+                // Optional day filter in trailing parens, e.g. "Academia + Cardio (Seg, Qui)"
+                let titlePart = rawName
+                let days = null
+                const dm = /^(.*?)\s*\(([^)]+)\)\s*$/.exec(rawName)
+                if (dm) {
+                    const parsedDays = dm[2].split(/[,;/\s]+/).map(dayIndex).filter(d => d >= 0)
+                    if (parsedDays.length > 0) {
+                        titlePart = dm[1].trim()
+                        days = parsedDays
+                    }
+                }
+                curSub = { titleKey: titlePart.toLowerCase(), days: days, items: [] }
+                out.subtasks.push(curSub)
+                continue
+            }
+            continue
+        }
+        if (section === "subtasks") {
+            if (curSub !== null) {
+                const sm = /^\s*(?:-|\*|\d+\.)\s+(?:\[[ xX]\]\s+)?(\S.*?)\s*$/.exec(lines[i])
+                if (sm)
+                    curSub.items.push(sm[1])
+            }
             continue
         }
         if (section === "")
@@ -175,6 +215,28 @@ function parse(text) {
         }
     }
     return out
+}
+
+// Ordered template subtask titles for `title` on weekday `wd` (0=Sun..6=Sat).
+// A day-specific template (`### Title (Seg, Qui)`) wins over a generic `### Title`.
+function subtasksFor(sch, title, wd) {
+    if (!sch || !Array.isArray(sch.subtasks) || typeof title !== "string")
+        return []
+    const key = title.trim().toLowerCase()
+    if (key === "")
+        return []
+    let generic = null
+    for (const entry of sch.subtasks) {
+        if (entry.titleKey !== key || entry.items.length === 0)
+            continue
+        if (Array.isArray(entry.days)) {
+            if (entry.days.indexOf(wd) >= 0)
+                return entry.items.slice()
+        } else if (generic === null) {
+            generic = entry.items
+        }
+    }
+    return generic ? generic.slice() : []
 }
 
 // The day's rows, in clock order, for weekday `wd` (0 = Sunday):

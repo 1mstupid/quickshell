@@ -154,6 +154,8 @@ PanelWindow {
     }
 
     function openPicker() {
+        if (FocusMode.active)
+            return
         focusCurrent()
         if (!PillState.claim("colorschemes"))
             return
@@ -176,6 +178,10 @@ PanelWindow {
     }
 
     function toggle() {
+        if (FocusMode.active) {
+            close()
+            return
+        }
         if (visible && PillState.owner === "colorschemes") {
             close()
         } else {
@@ -183,6 +189,8 @@ PanelWindow {
         }
     }
     function toggleMode(): void {
+        if (FocusMode.active)
+            return
         root.lightMode = !root.lightMode
         Theme.light = root.lightMode
 

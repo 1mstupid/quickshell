@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "../../services"
 
 Singleton {
     id: root
@@ -40,12 +41,28 @@ Singleton {
             Quickshell.env("HOME") + "/.local/state/lumin"])
     }
 
-    function toggle() { launcherVisible = !launcherVisible }
-    function show()   { launcherVisible = true }
+    Connections {
+        target: FocusMode
+        function onActiveChanged() {
+            if (FocusMode.active)
+                root.launcherVisible = false
+        }
+    }
+
+    function toggle() {
+        if (FocusMode.active) {
+            launcherVisible = false
+            return
+        }
+        launcherVisible = !launcherVisible
+    }
+    function show()   { if (!FocusMode.active) launcherVisible = true }
     function hide()   { launcherVisible = false }
 
     // Opens the launcher pre-filled with `q` (or updates the box if already open).
     function openWith(q) {
+        if (FocusMode.active)
+            return
         if (launcherVisible) {
             queryRequested(q)
         } else {

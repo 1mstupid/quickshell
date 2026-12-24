@@ -22,7 +22,7 @@ PanelWindow {
     property bool shown: true
     IpcHandler {
         target: "bar"
-        function toggle(): void { root.shown = !root.shown }
+        function toggle(): void { if (!FocusMode.active) root.shown = !root.shown }
     }
 
     anchors { top: !UserSettings.atBottom; bottom: UserSettings.atBottom; left: true; right: true }
@@ -50,12 +50,12 @@ PanelWindow {
         ? (modelData ? modelData.height : 0)
         : topGap + pill.height + hoverPad
 
-    // hidden bar gives its space back to windows
-    readonly property bool showBar: shown && !Overview.open
+    // hidden bar (overview or Focus Mode) gives its space back to windows
+    readonly property bool showBar: shown && !Overview.open && !FocusMode.active
     exclusiveZone: showBar ? topGap + Theme.effectiveBarHeight : 0
 
     color: "transparent"
-    visible: Theme.barStateReady && shown
+    visible: Theme.barStateReady && shown && !FocusMode.active
 
     // ── Modules ─────────────────────────────────────────────────────────────
     function sideFor(name, chosen) { return BarLayout.sideOf(name, chosen, UserSettings.barStyle) }
@@ -178,7 +178,7 @@ PanelWindow {
         anchors.rightMargin: pill.islands ? -pill.islandGap : -root.hoverPad
         HoverHandler {
             id: pillHover
-            enabled: root.isOrigin
+            enabled: root.isOrigin && !FocusMode.active
         }
         // the strip would open over the tray's icons: with the tray in the center pill, the
         // pointer on it does not count, nor on the whole end of a joined pill that holds it
@@ -229,6 +229,8 @@ PanelWindow {
         z: -10
         isOrigin: root.isOrigin
         barSpans: root.notchSpans
+        leftCornerHeight: root.leftCornerHeight
+        rightCornerHeight: root.rightCornerHeight
     }
 
     // notch and bar: the filled strip, and the two ends in the top corners. They stay put
@@ -239,7 +241,8 @@ PanelWindow {
         x: UserSettings.barInset
         width: parent.width - 2 * UserSettings.barInset
         height: Theme.effectiveBarHeight
-        y: root.fromEdge(Overview.open ? -(height + UserSettings.barGap) : UserSettings.barGap, height)
+        readonly property real flushExtra: UserSettings.barStyle === "notch" && !pill.islands ? Theme.r(10) : 0
+        y: root.fromEdge(Overview.open ? -(height + flushExtra + UserSettings.barGap) : UserSettings.barGap, height)
         Behavior on y { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
         // Where an open panel sits, the strip steps aside: two pieces around a gap as wide as the card,
@@ -326,7 +329,7 @@ PanelWindow {
             parent: root.endsInPill ? pill : corners
             x: pill.islands ? -pill.islandGap - width - pill.pushLeft : 0
             y: UserSettings.atBottom && root.endsInPill ? pill.height - height : 0
-            width: root.plan.left
+            width: Math.ceil(root.plan.left)
             dimmed: (root.isOrigin && PillState.cornerSide === "left" && !PillState.returning)
                 || (UserSettings.pill && !pill.islands && pill.contentHidden)
         }
@@ -337,7 +340,7 @@ PanelWindow {
             x: !root.endsInPill ? corners.width - width
                 : pill.islands ? pill.width + pill.islandGap + pill.pushRight : pill.width - width
             y: UserSettings.atBottom && root.endsInPill ? pill.height - height : 0
-            width: root.plan.right
+            width: Math.ceil(root.plan.right)
             dimmed: (root.isOrigin && PillState.cornerSide === "right" && !PillState.returning)
                 || (UserSettings.pill && !pill.islands && pill.contentHidden)
         }
@@ -731,6 +734,7 @@ PanelWindow {
             visible: end.width > 0 && !UserSettings.filledBar
                 && (!UserSettings.pill || UserSettings.islands)
             x: -bodyX
+            y: -bodyY
             bodyWidth: end.width
             bodyHeight: end.height
             shadow: pill.islands && !UserSettings.pill
@@ -755,25 +759,28 @@ PanelWindow {
         }
     }
 
+    readonly property real leftCornerHeight: (UserSettings.barStyle === "notch"
+        && !Overview.open && !pill.islands && leftEnd.width > 0 && leftEnd.opacity > 0)
+        ? Math.round(leftEnd.height) : 0
+    readonly property real rightCornerHeight: (UserSettings.barStyle === "notch"
+        && !Overview.open && !pill.islands && rightEnd.width > 0 && rightEnd.opacity > 0)
+        ? Math.round(rightEnd.height) : 0
+
     // screen-edge spans covered by notch islands and open bar-edge panels, so ScreenBorder
     // updates its gaps immediately whenever left, center, or right notch dimensions change.
     readonly property var notchSpans: {
         if (UserSettings.barStyle !== "notch" || Overview.open)
             return []
         const spans = []
-        const pillX = Math.round(pill.x)
-        const pillW = Math.round(pill.width)
         if (leftEnd.width > 0 && leftEnd.opacity > 0) {
-            const lw = Math.round(leftEnd.width)
-            const lx = Math.round(root.endsInPill ? pill.x + leftEnd.x : corners.x + leftEnd.x)
-            spans.push([lx, lw])
+            const lx = root.endsInPill ? pill.x + leftEnd.x : corners.x + leftEnd.x
+            spans.push([lx, leftEnd.width])
         }
-        if (pillW > 0)
-            spans.push([pillX, pillW])
+        if (pill.width > 0)
+            spans.push([pill.x, pill.width])
         if (rightEnd.width > 0 && rightEnd.opacity > 0) {
-            const rw = Math.round(rightEnd.width)
-            const rx = Math.round(root.endsInPill ? pill.x + rightEnd.x : corners.x + rightEnd.x)
-            spans.push([rx, rw])
+            const rx = root.endsInPill ? pill.x + rightEnd.x : corners.x + rightEnd.x
+            spans.push([rx, rightEnd.width])
         }
         if (root.isOrigin && PillState.centreOwned && pill.activeCardW > 0) {
             const cw = Math.round(pill.activeCardW)

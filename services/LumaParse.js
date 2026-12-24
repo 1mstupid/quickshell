@@ -99,7 +99,7 @@ function needsScreen(prompt) {
     return SCREEN_RE.test(prompt)
 }
 
-// Parses `@watch` or `@watch <N>[s]` from a prompt (default 8s, clamped 2..30s).
+// Parses `@watch` or `@watch <N>[s]` from a prompt (default 8s, clamped 2..60s).
 // Returns `{ seconds, instruction }` when present, or null otherwise.
 function parseWatchRequest(prompt) {
     if (typeof prompt !== "string")
@@ -109,13 +109,13 @@ function parseWatchRequest(prompt) {
     if (!m)
         return null
     const rawSec = m[1] !== undefined ? Number(m[1]) : 8
-    const seconds = Math.max(2, Math.min(30, Math.round(isFinite(rawSec) && rawSec > 0 ? rawSec : 8)))
+    const seconds = Math.max(2, Math.min(60, Math.round(isFinite(rawSec) && rawSec > 0 ? rawSec : 8)))
     const instruction = prompt.replace(re, " ").replace(/\s+/g, " ").trim()
     return {
         seconds: seconds,
         instruction: instruction !== ""
             ? instruction
-            : "Watch this screen recording carefully and describe what happens, noting any UI bugs, glitches, or unexpected behavior."
+            : "Inspect the screen recording and captured keystrokes carefully, describing what happened and noting any UI issues or typing/workflow optimizations."
     }
 }
 
@@ -383,20 +383,24 @@ function renderStyledText(raw, accentHex) {
 }
 
 // Default template written to `~/.local/xdg/config/luma-commands.txt` when initialized.
+// Controls ONLY commands Luma is allowed to auto-run when you ask it to execute something
+// (kind "run" or @run). Commands Luma writes for you to run yourself (kind "command" or @cmd)
+// are never auto-run or blocked by this policy.
 // `+ prefix` whitelists auto-run; `- prefix` blacklists a command; `- -flag` blacklists a flag anywhere.
 function defaultCommandPolicyText() {
     return [
         "# Luma shell command policy (~/.local/xdg/config/luma-commands.txt)",
+        "# Applies ONLY when you ask Luma to execute a command (kind \"run\" or @run).",
+        "# Commands Luma suggests for YOU to run (kind \"command\" or @cmd) are never auto-run or blocked.",
         "# + <prefix> : allow Luma to auto-run without confirmation (single simple commands only)",
-        "# - <prefix> : block a command from auto-run (always wins over whitelist)",
+        "# - <prefix> : block a command from Luma execution (always wins over whitelist)",
         "# - -<flag>  : block a dangerous flag anywhere in the command (e.g. - -delete, - -exec, - -y)",
         "# Commands with pipes, chains, or redirects (|, ;, &&, ||, >, <, $(, `) ALWAYS require confirmation.",
         "",
-        "# ── Whitelist (auto-run) ─────────────────────────────────────────────",
+        "# ── Whitelist (commands Luma may auto-run) ───────────────────────────",
         "+ fd",
         "+ find",
         "+ ffprobe",
-        "+ ffmpeg",
         "+ xdg-open",
         "+ notify-send",
         "+ magick identify",
@@ -541,6 +545,56 @@ function evaluateCommandPolicy(command, policy) {
     return { decision: "confirm", reason: "not whitelisted" }
 }
 
+// Explicit user directives to force command intent:
+//   `@run` -> ask Luma to execute the command (still gated by luma-commands.txt policy)
+//   `@cmd` -> ask Luma for a command snippet for the user to run themselves (never auto-run)
+const RUN_TAG_RE = /(?:^|\s)@run(?=\s|$|[.,!?;:])/i
+const CMD_TAG_RE = /(?:^|\s)@cmd(?=\s|$|[.,!?;:])/i
+
+function parseCommandDirective(prompt) {
+    if (typeof prompt !== "string")
+        return ""
+    if (CMD_TAG_RE.test(prompt))
+        return "suggest"
+    if (RUN_TAG_RE.test(prompt))
+        return "run"
+    return ""
+}
+
+// Matches prompts clearly asking for a command snippet/how-to rather than asking Luma to run something.
+const SUGGEST_PROMPT_RE = /\b(how\s+(?:do\s+i|to|can\s+i)|what(?:'s|\s+is)\s+(?:the\s+)?command|give\s+me\s+(?:a|the)\s+command|show\s+me\s+(?:a|the)\s+command|command\s+(?:to|for)|one-?liner\s+(?:to|for)|syntax\s+(?:for|to)|example\s+command|como\s+(?:fa(?:ço|zer)|posso)|qual\s+(?:é\s+)?(?:o\s+)?comando|comando\s+para)\b/i
+
+// Matches placeholder tokens that indicate a template command meant for the user to edit before running.
+const PLACEHOLDER_TOKEN_RE = /<[a-zA-Z][a-zA-Z0-9_.:-]*>|\bYOUR_[A-Z0-9_]+\b|\bFILE_PATH\b|(?:^|[\s"'=])\/?path\/to\//i
+const PLACEHOLDER_IO_RE = /\b(?:input|output)\.(?:mp4|mkv|webm|mov|avi|mp3|wav|flac|m4a|ogg|pdf|png|jpe?g|webp|gif|txt|csv|json|zip|tar)\b/ig
+
+// Resolves whether a parsed `command` result is meant for Luma to execute (`true`)
+// or is a suggested command for the user to run themselves (`false`).
+// Defensively downgrades recipes and placeholder commands to suggest-only unless `@run` was given.
+function resolveCommandIntent(userPrompt, parsed) {
+    if (!parsed || parsed.kind !== "command" || !parsed.command)
+        return false
+    const prompt = typeof userPrompt === "string" ? userPrompt : ""
+    const dir = parseCommandDirective(prompt)
+    if (dir === "suggest")
+        return false
+    if (dir === "run")
+        return true
+    if (!parsed.run)
+        return false
+    if (SUGGEST_PROMPT_RE.test(prompt))
+        return false
+    const cmd = String(parsed.command)
+    if (PLACEHOLDER_TOKEN_RE.test(cmd))
+        return false
+    const ioMatches = cmd.match(PLACEHOLDER_IO_RE) || []
+    for (const tok of ioMatches) {
+        if (prompt.toLowerCase().indexOf(tok.toLowerCase()) < 0)
+            return false
+    }
+    return true
+}
+
 // Escapes a string for safe inclusion inside double-quoted Lua literals.
 function luaEscape(s) {
     return String(s).replace(/\\/g, "\\\\").replace(/"/g, "\\\"").replace(/\r|\n/g, " ")
@@ -562,6 +616,8 @@ function buildPrompt(userPrompt, ctx) {
     const screenImg = typeof c.screenImage === "string" ? c.screenImage.trim() : ""
     const watchVideo = typeof c.watchVideo === "string" ? c.watchVideo.trim() : ""
     const watchSeconds = Number(c.watchSeconds) > 0 ? Math.round(Number(c.watchSeconds)) : 0
+    const watchKeys = typeof c.watchKeys === "string" ? c.watchKeys.trim() : ""
+    const watchKeysPath = typeof c.watchKeysPath === "string" ? c.watchKeysPath.trim() : ""
     const mediaFiles = []
     if (watchVideo !== "")
         mediaFiles.push(watchVideo)
@@ -576,20 +632,26 @@ function buildPrompt(userPrompt, ctx) {
         ? ("IMPORTANT: Call ONLY the `read_file` tool on each of these attached file path(s): " + mediaFiles.join(", ")
             + ". Do NOT call any other tools, do NOT search the web, and do NOT run commands. After viewing them, respond with ONLY the JSON object.")
         : "IMPORTANT: Do NOT call any tools, do NOT search the web, and do NOT inspect or read files. Answer immediately in a single turn."
+    const cmdDirective = parseCommandDirective(userPrompt)
     const lines = [
         "You are Luma, a concise desktop assistant embedded in a Linux (NixOS + Hyprland) quick launcher for a student.",
         toolRule,
         "Respond ONLY with a single raw JSON object (no markdown fences, no commentary outside the JSON).",
         "Pick the single best `kind` for the user's request:",
         '1. "answer": quick explanation, concept check, translation, or study question. ' + styleRule,
-        '2. "command": user wants a shell/CLI command (ffmpeg, nix, git, ghostscript, etc.). Put the exact runnable command in `command` and a 1-line explanation in `answer`.',
-        '3. "todo": user wants to add task(s) to todo.md. Put items in `todos` as [{"due":"YYYY-MM-DD","text":"Task title @HH:MM p1"}]. Omit @HH:MM or pN unless implied.',
-        '4. "workspaces": user wants to organize/tidy/move open Hyprland windows. Put moves in `moves` as [{"address":"<exact hex from Open windows>","workspace":"<id or name>","label":"App -> WS N"}]. Only move windows that actually change workspace.',
-        '5. "action": user wants to toggle a built-in Lumin shell control. Put items in `actions` using ONLY these targets: {"target":"nightLight","value":true|false}, {"target":"caffeine","value":true|false}, {"target":"dnd","value":true|false}, {"target":"pomodoro","value":"start"|"pause"|"resume"|"stop"|"toggle"}, {"target":"powerProfile","value":"performance"|"balanced"|"power-saver"}.',
+        '2. "command": user wants a shell/CLI command snippet to copy, edit, or run THEMSELVES (recipes, syntax, "how do I...", "ffmpeg trim...", nix/git one-liners, or anything with placeholder arguments). Put the command in `command` and a 1-line explanation in `answer`. Luma will NOT run it.',
+        '3. "run": user is explicitly asking Luma to EXECUTE a shell command on their machine RIGHT NOW to inspect, search, or open something real (e.g. "check disk space", "open ~/notes.pdf", "run git status in ~/Projects/quickshell", "find pdfs in ~/Downloads", or prompts with `@run`). Put the exact single command with real paths in `command` and a 1-line description in `answer`. NEVER use "run" for how-to questions, recipes, or placeholder filenames.',
+        '4. "todo": user wants to add task(s) to todo.md. Put items in `todos` as [{"due":"YYYY-MM-DD","text":"Task title @HH:MM p1"}]. Omit @HH:MM or pN unless implied.',
+        '5. "workspaces": user wants to organize/tidy/move open Hyprland windows. Put moves in `moves` as [{"address":"<exact hex from Open windows>","workspace":"<id or name>","label":"App -> WS N"}]. Only move windows that actually change workspace.',
+        '6. "action": user wants to toggle a built-in Lumin shell control. Put items in `actions` using ONLY these targets: {"target":"nightLight","value":true|false}, {"target":"caffeine","value":true|false}, {"target":"dnd","value":true|false}, {"target":"pomodoro","value":"start"|"pause"|"resume"|"stop"|"toggle"}, {"target":"powerProfile","value":"performance"|"balanced"|"power-saver"}.',
         "Schema:",
-        '{"kind":"answer|command|todo|workspaces|action","summary":"<=60 char title","answer":"short text","command":"","todos":[],"moves":[],"actions":[]}',
+        '{"kind":"answer|command|run|todo|workspaces|action","summary":"<=60 char title","answer":"short text","command":"","todos":[],"moves":[],"actions":[]}',
         "Rules: match the user's language; never invent window addresses; keep `summary` punchy for a desktop notification."
     ]
+    if (cmdDirective === "run")
+        lines.push('Directive `@run` is present: if a shell command fulfills the request, use `"kind":"run"` (Luma will enforce the user\'s command policy before running).')
+    else if (cmdDirective === "suggest")
+        lines.push('Directive `@cmd` is present: return `"kind":"command"` for the user to run themselves; do NOT use `"kind":"run"`.')
 
     if (today !== "" || nowTime !== "")
         lines.push("Current local date/time: " + today + (nowTime !== "" ? " " + nowTime : ""))
@@ -645,6 +707,13 @@ function buildPrompt(userPrompt, ctx) {
     if (watchVideo !== "") {
         lines.push("Attached screen recording (" + (watchSeconds > 0 ? (watchSeconds + "s, ") : "")
             + "video-only capture of the user's display via @watch): inspect the clip carefully and mention approximate timestamps when describing UI behavior, animation issues, clipping, or bugs.")
+    }
+
+    if (watchKeys !== "") {
+        lines.push("Captured keyboard strokes during @watch (synced to t=0.000s of the recording"
+            + (watchKeysPath !== "" ? (", exported to " + watchKeysPath) : "") + "):")
+        lines.push(watchKeys.slice(0, 10000))
+        lines.push("Use the exact millisecond keystroke telemetry above (WPM, burst speed, IKI cadence, dwell time, key rollover %, hand alternation vs same-finger bigrams, per-finger timing, Shift-hand pairing, correction patterns, and hesitation pauses) together with the video. When asked about typing speed or technique, cite the concrete numbers, weak fingers, slow bigrams, and specific actionable drills to optimize typing speed.")
     }
 
     lines.push("User request:")
@@ -779,6 +848,7 @@ function parseResponse(rawText, validWindows, today) {
             summary: fallbackSummary(text, "Answer"),
             answer: text,
             command: "",
+            run: false,
             todos: [],
             moves: [],
             actions: []
@@ -856,20 +926,27 @@ function parseResponse(rawText, validWindows, today) {
         }
     }
 
-    // Pick the final kind, downgrading to "answer" if an action payload came back empty
+    // Pick the final kind, downgrading to "answer" if an action payload came back empty.
+    // `"run"` normalizes to `kind: "command"` with `run: true` (subject to luma-commands.txt policy);
+    // `"command"` always keeps `run: false` (suggested for the user to run themselves).
     let kind = "answer"
+    let run = false
     if (rawKind === "lens")
         kind = "lens"
-    else if (rawKind === "command" && command !== "")
+    else if (rawKind === "run" && command !== "") {
         kind = "command"
-    else if (rawKind === "todo" && todos.length > 0)
+        run = true
+    } else if (rawKind === "command" && command !== "") {
+        kind = "command"
+        run = false
+    } else if (rawKind === "todo" && todos.length > 0)
         kind = "todo"
     else if (rawKind === "workspaces" && moves.length > 0)
         kind = "workspaces"
     else if (rawKind === "action" && actions.length > 0)
         kind = "action"
 
-    const defaultTitle = kind === "command" ? "Shell command"
+    const defaultTitle = kind === "command" ? (run ? "Run command" : "Shell command")
         : kind === "todo" ? ("Add " + todos.length + (todos.length === 1 ? " task" : " tasks"))
         : kind === "workspaces" ? ("Move " + moves.length + (moves.length === 1 ? " window" : " windows"))
         : kind === "action" ? actions[0].label
@@ -890,6 +967,7 @@ function parseResponse(rawText, validWindows, today) {
         summary: summary,
         answer: body,
         command: command,
+        run: run,
         todos: todos,
         moves: moves,
         actions: actions

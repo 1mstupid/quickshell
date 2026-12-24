@@ -46,15 +46,19 @@ PanelWindow {
 
     // task rows shown at most; what does not fit is counted in a "+N more" line
     readonly property int maxRows: 8
-    readonly property var rows: buildRows(Todo.items, Todo.today)
+    // key ("due\ttitle") of the task whose subtasks are expanded inline on the desktop card
+    property string expandedKey: ""
+    readonly property var rows: buildRows(Todo.items, Todo.today, expandedKey)
     readonly property date day: Todo.toDate(Todo.today)
+
+    function taskKey(t) { return t ? (t.due + "\t" + t.title) : "" }
 
     // p1 before p2 before p3, unprioritised last
     function rank(task) {
         return task.priority === 0 ? 4 : task.priority
     }
 
-    function buildRows(items, today) {
+    function buildRows(items, today, expKey) {
         const tomorrow = Todo.addDays(today, 1)
         const order = (a, b) => (a.done - b.done) || (rank(a) - rank(b)) || (a.line - b.line)
         const overdue = items.filter(t => !t.done && t.due < today)
@@ -73,8 +77,13 @@ PanelWindow {
             if (shown.length === 0 && !always)
                 return
             out.push({ header: text, kind: kind })
-            for (const t of shown)
+            for (const t of shown) {
                 out.push({ task: t })
+                if (expKey !== "" && taskKey(t) === expKey && t.subTotal > 0) {
+                    for (const s of t.subtasks)
+                        out.push({ sub: s, parentTask: t })
+                }
+            }
             if (tasks.length === 0)
                 out.push({ empty: true })
         }
@@ -106,12 +115,13 @@ PanelWindow {
                 readonly property bool isMore: "more" in modelData
                 readonly property bool isEmpty: "empty" in modelData
                 readonly property var task: modelData.task ?? null
+                readonly property var sub: modelData.sub ?? null
                 // done tasks are never listed as overdue, so a past day means overdue
                 readonly property bool isLate: task !== null && task.due < Todo.today
 
                 width: card.contentWidth
                 // a later section's label has room above it
-                height: isHeader ? (index === 0 ? 16 : 24) : isMore || isEmpty ? 18 : 22
+                height: isHeader ? (index === 0 ? 16 : 24) : isMore || isEmpty ? 18 : sub !== null ? 20 : 22
 
                 Text {
                     visible: row.isHeader
@@ -157,7 +167,7 @@ PanelWindow {
                     // the circle and the title tick the task
                     MouseArea {
                         anchors.fill: parent
-                        anchors.rightMargin: 30
+                        anchors.rightMargin: row.task && row.task.subTotal > 0 ? 66 : 30
                         cursorShape: Qt.PointingHandCursor
                         onClicked: Todo.toggle(row.task)
                     }
@@ -191,13 +201,44 @@ PanelWindow {
                         font.strikeout: row.task ? row.task.done : false
                     }
 
-                    // the day for overdue tasks, then the hour, then the priority
+                    // subtask count pill (click to expand inline), then overdue date, hour, priority
                     Row {
                         id: meta
                         anchors.right: del.left
                         anchors.rightMargin: 4
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 6
+
+                        Rectangle {
+                            visible: row.task !== null && row.task.subTotal > 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: subBadgeText.implicitWidth + 8
+                            height: 15
+                            radius: Theme.r(5)
+                            color: row.task && root.expandedKey === root.taskKey(row.task)
+                                ? Qt.alpha(Theme.accent, 0.22)
+                                : Qt.alpha(Theme.fg, subBadgeMa.containsMouse ? 0.14 : 0.08)
+
+                            Text {
+                                id: subBadgeText
+                                anchors.centerIn: parent
+                                text: row.task ? (row.task.subDone + "/" + row.task.subTotal) : ""
+                                color: row.task && row.task.subDone > 0 ? Theme.accent : Qt.alpha(Theme.fg, 0.65)
+                                font.family: Theme.fontFamilyNum
+                                font.pixelSize: Theme.fs(9)
+                                font.bold: true
+                            }
+                            MouseArea {
+                                id: subBadgeMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    const k = root.taskKey(row.task)
+                                    root.expandedKey = root.expandedKey === k ? "" : k
+                                }
+                            }
+                        }
 
                         Text {
                             visible: row.isLate
@@ -242,6 +283,92 @@ PanelWindow {
                             anchors.margins: -4
                             cursorShape: Qt.PointingHandCursor
                             onClicked: Todo.remove(row.task)
+                        }
+                    }
+                }
+
+                // an expanded subtask row inside the desktop card (ordered step + optional set stepper)
+                Item {
+                    visible: row.sub !== null
+                    anchors.fill: parent
+                    anchors.leftMargin: 18
+
+                    Text {
+                        id: subNum
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 14
+                        text: row.sub ? ((row.sub.order + 1) + ".") : ""
+                        color: Qt.alpha(Theme.fg, 0.35)
+                        font.family: Theme.fontFamilyNum
+                        font.pixelSize: Theme.fs(9)
+                    }
+
+                    Rectangle {
+                        id: subTick
+                        anchors.left: subNum.right
+                        anchors.leftMargin: 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 11
+                        height: 11
+                        radius: Theme.r(3)
+                        color: row.sub && row.sub.done ? Theme.accent : "transparent"
+                        border.width: Theme.bw(1.2)
+                        border.color: row.sub && row.sub.done ? Theme.accent : Qt.alpha(Theme.fg, 0.38)
+                    }
+
+                    MouseArea {
+                        anchors.left: parent.left
+                        anchors.right: subStepPill.visible ? subStepPill.left : parent.right
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: Todo.toggleSubtask(row.sub)
+                    }
+
+                    Text {
+                        anchors.left: subTick.right
+                        anchors.leftMargin: 6
+                        anchors.right: subStepPill.visible ? subStepPill.left : parent.right
+                        anchors.rightMargin: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
+                        text: row.sub ? row.sub.displayTitle : ""
+                        elide: Text.ElideRight
+                        color: row.sub && row.sub.done ? Qt.alpha(Theme.fg, 0.38) : Qt.alpha(Theme.fg, 0.85)
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(11)
+                        font.strikeout: row.sub ? row.sub.done : false
+                    }
+
+                    Rectangle {
+                        id: subStepPill
+                        visible: row.sub !== null && row.sub.countTotal > 0
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: subStepTxt.implicitWidth + 8
+                        height: 15
+                        radius: Theme.r(5)
+                        color: row.sub && row.sub.done
+                            ? Qt.alpha(Theme.accent, 0.22)
+                            : Qt.alpha(Theme.fg, subStepMa.containsMouse ? 0.16 : 0.09)
+
+                        Text {
+                            id: subStepTxt
+                            anchors.centerIn: parent
+                            text: row.sub ? (row.sub.countDone + "/" + row.sub.countTotal) : ""
+                            color: row.sub && row.sub.countDone > 0 ? Theme.accent : Qt.alpha(Theme.fg, 0.65)
+                            font.family: Theme.fontFamilyNum
+                            font.pixelSize: Theme.fs(9)
+                            font.bold: true
+                        }
+                        MouseArea {
+                            id: subStepMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: mouse => Todo.stepSubtask(row.sub, mouse.button === Qt.RightButton ? -1 : 1)
                         }
                     }
                 }

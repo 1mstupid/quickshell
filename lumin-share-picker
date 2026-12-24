@@ -1,0 +1,111 @@
+#!/bin/sh
+# Custom screen-share picker for xdg-desktop-portal-hyprland (XDPH).
+# Uses pure POSIX sh + awk so it works cleanly inside NixOS systemd user units.
+#
+# Configure in $XDG_CONFIG_HOME/hypr/xdph.conf (usually ~/.config/hypr/xdph.conf):
+#   screencopy {
+#       custom_picker_binary = /path/to/lumin-share-picker
+#   }
+# Then restart: systemctl --user restart xdg-desktop-portal-hyprland
+
+# Keep XDPH's own PATH first (for its matching hyprland-share-picker) while ensuring
+# standard NixOS coreutils/awk are reachable inside a minimal systemd user service.
+PATH="${PATH}:/run/current-system/sw/bin:/etc/profiles/per-user/${USER:-waltz}/bin"
+
+HANDOFF="/tmp/lumin-xdph-target"
+
+if [ -f "$HANDOFF" ]; then
+    ts=""
+    kind=""
+    addr_dec=""
+    addr_low=""
+    want_cls=""
+    want_title=""
+    while IFS='=' read -r k v; do
+        case "$k" in
+            ts) ts="$v" ;;
+            kind) kind="$v" ;;
+            addr_dec) addr_dec="$v" ;;
+            addr_low) addr_low="$v" ;;
+            class) want_cls="$v" ;;
+            title) want_title="$v" ;;
+        esac
+    done < "$HANDOFF"
+    rm -f "$HANDOFF"
+
+    now=$(date +%s)
+    age=$((now - ${ts:-0}))
+    if [ "$age" -ge 0 ] && [ "$age" -le 8 ]; then
+        if [ "$kind" = "screen" ] && [ -n "$want_cls" ]; then
+            printf '[SELECTION]/screen:%s\n' "$want_cls"
+            exit 0
+        elif [ "$kind" = "workspace" ] && [ -n "$addr_dec" ]; then
+            printf '[SELECTION]/workspace-id:%s\n' "$addr_dec"
+            exit 0
+        elif [ "$kind" = "window" ]; then
+            # XDPH >= 1.5 format: <handle>[HC>]<class>[HT>]<title>[HE>]<addr_dec>[HA>]
+            # Older XDPH format:  <handle>[HC>]<class>[HT>]<title>[HE>]
+            matched=$(printf '%s' "$XDPH_WINDOW_SHARING_LIST" | awk \
+                -v ad="$addr_dec" -v al="$addr_low" \
+                -v wc="$want_cls" -v wt="$want_title" '
+                BEGIN {
+                    wcl = tolower(wc)
+                    wtl = tolower(wt)
+                    best_rank = 99
+                    best_h = ""
+                    buf = ""
+                }
+                { buf = (buf == "" ? $0 : buf "\n" $0) }
+                END {
+                    sep = (index(buf, "[HA>]") > 0) ? "[HA>]" : "[HE>]"
+                    seplen = length(sep)
+                    while (length(buf) > 0) {
+                        ie = index(buf, sep)
+                        if (ie > 0) {
+                            item = substr(buf, 1, ie - 1)
+                            buf = substr(buf, ie + seplen)
+                        } else {
+                            item = buf
+                            buf = ""
+                        }
+                        ic = index(item, "[HC>]")
+                        if (ic <= 0) continue
+                        h = substr(item, 1, ic - 1)
+                        rest = substr(item, ic + 5)
+                        it = index(rest, "[HT>]")
+                        if (it <= 0) continue
+                        c = substr(rest, 1, it - 1)
+                        rest2 = substr(rest, it + 5)
+                        # Extract optional trailing Hyprland address after [HE>]
+                        ihe = index(rest2, "[HE>]")
+                        if (ihe > 0) {
+                            t = substr(rest2, 1, ihe - 1)
+                            a = substr(rest2, ihe + 5)
+                        } else {
+                            t = rest2
+                            a = ""
+                        }
+                        cl = tolower(c)
+                        tl = tolower(t)
+                        rank = 99
+                        if (ad != "" && (a == ad || h == ad || h == al)) rank = 1
+                        else if (wcl != "" && cl == wcl && t == wt) rank = 2
+                        else if (wcl != "" && wtl != "" && cl == wcl && (index(tl, wtl) > 0 || index(wtl, tl) > 0)) rank = 3
+                        else if (wcl != "" && cl == wcl) rank = 4
+                        if (rank < best_rank) {
+                            best_rank = rank
+                            best_h = h
+                        }
+                    }
+                    if (best_h != "") print best_h
+                }')
+            if [ -n "$matched" ]; then
+                printf '[SELECTION]/window:%s\n' "$matched"
+                exit 0
+            fi
+        fi
+    fi
+fi
+
+# Fallback for any non-Lumin screen share (Discord, browser, OBS, etc.)
+exec hyprland-share-picker "$@"

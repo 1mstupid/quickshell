@@ -13,7 +13,8 @@ import "../bar/media"
 import "../bar"
 
 // The Day page of the focus notch: what is left to do today, tasks and schedule blocks
-// together, with an add-task box. Its state and actions come from the notch, passed in as `notch`.
+// together, with expandable ordered subtasks (sets/reps or checklist steps) and an add-task box.
+// Its state and actions come from the notch, passed in as `notch`.
 Item {
     id: page
 
@@ -21,44 +22,169 @@ Item {
     required property var notch
 
     property int selectedIndex: 0
+    // "due\ttitle" of the currently expanded task (empty = none expanded)
+    property string expandedKey: ""
 
-    onVisibleChanged: if (visible) selectedIndex = 0
+    function rowKey(r) { return r ? (r.due + "\t" + r.title) : "" }
+
+    // Flattened model combining top-level rows with expanded subtasks and an inline add-step row.
+    readonly property var displayRows: {
+        const out = []
+        const rows = notch.rows
+        for (let i = 0; i < rows.length; i++) {
+            const r = rows[i]
+            const key = rowKey(r)
+            const exp = expandedKey !== "" && expandedKey === key
+            const info = notch.rowSubInfo(r)
+            out.push({ kind: "parent", row: r, key: key, expanded: exp, subInfo: info })
+            if (exp) {
+                const subs = r.task && Array.isArray(r.task.subtasks) ? r.task.subtasks : []
+                for (let j = 0; j < subs.length; j++) {
+                    out.push({
+                        kind: "sub",
+                        parentRow: r,
+                        parentTask: r.task,
+                        sub: subs[j],
+                        subIdx: j,
+                        subCount: subs.length,
+                        key: key
+                    })
+                }
+                out.push({ kind: "addSub", parentRow: r, parentTask: r.task, key: key })
+            }
+        }
+        return out
+    }
+
+    onDisplayRowsChanged: {
+        if (selectedIndex >= displayRows.length)
+            selectedIndex = Math.max(0, displayRows.length - 1)
+    }
+
+    onVisibleChanged: {
+        if (visible)
+            selectedIndex = 0
+    }
 
     function focusInput() { input.forceActiveFocus() }
 
-    // Keyboard navigation for Day tasks (j/k or arrows, Enter focuses, Space/x ticks, a or / adds).
+    function toggleExpand(r) {
+        if (!r)
+            return
+        const k = rowKey(r)
+        if (expandedKey === k) {
+            expandedKey = ""
+            Sounds.play("slide")
+            return
+        }
+        // Materialize schedule slots on expand so template subtasks become live editable items
+        if (r.kind === "slot")
+            notch.ensureTask(r)
+        expandedKey = k
+        Sounds.play("page")
+    }
+
+    // Keyboard navigation for Day tasks and expanded subtasks:
+    //   j/k or Up/Down : move selection
+    //   Right/l/e      : expand/collapse subtasks of selected task
+    //   Left/h         : collapse expanded subtasks
+    //   Enter          : focus parent task, or toggle subtask
+    //   Space/x        : tick parent (when clearable) or toggle subtask
+    //   +/= and -      : step subtask sets/count up/down
+    //   Shift+J/K or [ ]: reorder selected subtask up/down
+    //   a or /         : focus add-task box
     function handleKey(event): bool {
         if (input.activeFocus)
             return false
-        const n = notch.rows.length
+        const items = displayRows
+        const n = items.length
         const k = event.key
-        if (k === Qt.Key_Down || k === Qt.Key_J) {
-            if (n > 0) {
-                selectedIndex = Math.min(n - 1, selectedIndex + 1)
-                dayList.positionViewAtIndex(selectedIndex, ListView.Contain)
-            }
-            return true
-        }
-        if (k === Qt.Key_Up || k === Qt.Key_K) {
-            if (n > 0) {
-                selectedIndex = Math.max(0, selectedIndex - 1)
-                dayList.positionViewAtIndex(selectedIndex, ListView.Contain)
-            }
-            return true
-        }
-        if ((k === Qt.Key_Return || k === Qt.Key_Enter) && n > 0) {
+        const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+
+        if (n > 0) {
             const idx = Math.max(0, Math.min(n - 1, selectedIndex))
-            Sounds.play("toggle")
-            notch.focusRow(notch.rows[idx])
-            return true
-        }
-        if ((k === Qt.Key_Space || k === Qt.Key_X) && n > 0) {
-            const idx = Math.max(0, Math.min(n - 1, selectedIndex))
-            if (notch.rowClearable(notch.rows[idx])) {
-                Sounds.play("done")
-                notch.tickRow(notch.rows[idx])
+            const cur = items[idx]
+
+            // Subtask reordering with Shift+Up/Down, Shift+K/J, or [ / ]
+            if (cur.kind === "sub") {
+                if ((shift && (k === Qt.Key_Up || k === Qt.Key_K)) || k === Qt.Key_BracketLeft) {
+                    if (cur.subIdx > 0 && Todo.moveSubtask(cur.parentTask, cur.subIdx, -1)) {
+                        selectedIndex = Math.max(0, idx - 1)
+                        dayList.positionViewAtIndex(selectedIndex, ListView.Contain)
+                    }
+                    return true
+                }
+                if ((shift && (k === Qt.Key_Down || k === Qt.Key_J)) || k === Qt.Key_BracketRight) {
+                    if (cur.subIdx + 1 < cur.subCount && Todo.moveSubtask(cur.parentTask, cur.subIdx, 1)) {
+                        selectedIndex = Math.min(n - 1, idx + 1)
+                        dayList.positionViewAtIndex(selectedIndex, ListView.Contain)
+                    }
+                    return true
+                }
+                if (k === Qt.Key_Plus || k === Qt.Key_Equal) {
+                    Todo.stepSubtask(cur.sub, 1)
+                    return true
+                }
+                if (k === Qt.Key_Minus) {
+                    Todo.stepSubtask(cur.sub, -1)
+                    return true
+                }
+                if (k === Qt.Key_Backspace || k === Qt.Key_Delete) {
+                    Todo.removeSubtask(cur.sub)
+                    return true
+                }
             }
-            return true
+
+            if (k === Qt.Key_Right || k === Qt.Key_L || k === Qt.Key_E) {
+                if (cur.kind === "parent") {
+                    toggleExpand(cur.row)
+                    return true
+                }
+            }
+            if (k === Qt.Key_Left || k === Qt.Key_H) {
+                if (expandedKey !== "") {
+                    const pIdx = items.findIndex(it => it.kind === "parent" && it.key === expandedKey)
+                    expandedKey = ""
+                    if (pIdx >= 0)
+                        selectedIndex = pIdx
+                    Sounds.play("slide")
+                    return true
+                }
+            }
+            if (k === Qt.Key_Down || k === Qt.Key_J) {
+                selectedIndex = Math.min(n - 1, idx + 1)
+                dayList.positionViewAtIndex(selectedIndex, ListView.Contain)
+                return true
+            }
+            if (k === Qt.Key_Up || k === Qt.Key_K) {
+                selectedIndex = Math.max(0, idx - 1)
+                dayList.positionViewAtIndex(selectedIndex, ListView.Contain)
+                return true
+            }
+            if (k === Qt.Key_Return || k === Qt.Key_Enter) {
+                if (cur.kind === "parent") {
+                    Sounds.play("toggle")
+                    notch.focusRow(cur.row)
+                    return true
+                }
+                if (cur.kind === "sub") {
+                    Todo.toggleSubtask(cur.sub)
+                    return true
+                }
+            }
+            if (k === Qt.Key_Space || k === Qt.Key_X) {
+                if (cur.kind === "parent") {
+                    if (notch.rowClearable(cur.row)) {
+                        Sounds.play("done")
+                        notch.tickRow(cur.row)
+                    }
+                    return true
+                }
+                if (cur.kind === "sub") {
+                    Todo.toggleSubtask(cur.sub)
+                    return true
+                }
+            }
         }
         if (k === Qt.Key_A || k === Qt.Key_Slash) {
             focusInput()
@@ -101,132 +227,443 @@ Item {
             height: todoList.height - y - addRow.height - 6
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: notch.rows
+            model: page.displayRows
 
             delegate: Item {
-                id: dayRowItem
+                id: delItem
                 required property var modelData
                 required property int index
 
-                readonly property bool isSlot: modelData.kind === "slot"
-                readonly property bool inFocus: TaskFocus.sameTask(modelData)
-                readonly property bool isNow: modelData.due === Todo.today && modelData.title === Schedule.currentTitle
+                readonly property bool isParent: modelData.kind === "parent"
+                readonly property bool isSub: modelData.kind === "sub"
+                readonly property bool isAddSub: modelData.kind === "addSub"
+                readonly property var rowObj: isParent ? modelData.row : null
+                readonly property var subObj: isSub ? modelData.sub : null
                 readonly property bool selected: page.selectedIndex === index
-                // p1, p2 and p3 keep their colours; the rest get one of their own
-                readonly property color tint: modelData.late || modelData.priority === 1 ? Theme.red
-                    : modelData.priority === 2 ? Theme.accent
-                    : modelData.priority === 3 ? Theme.secondary
-                    : notch.titleTint(modelData.title)
-                // scrolled out of the list, a row gets no hint
-                readonly property bool onScreen: y + height / 2 > dayList.contentY
-                    && y + height / 2 < dayList.contentY + dayList.height
 
                 width: dayList.width
-                height: 32
+                height: isParent ? 32 : 26
 
-                HoverHandler { id: rowHover }
-
-                Rectangle {
+                // ── Top-level task or schedule slot ──────────────────────────
+                Item {
+                    id: parentBox
+                    visible: delItem.isParent
                     anchors.fill: parent
-                    anchors.topMargin: 1
-                    anchors.bottomMargin: 1
-                    radius: Theme.r(8)
-                    color: dayRowItem.inFocus ? Qt.alpha(Theme.accent, 0.14)
-                         : dayRowItem.isNow ? Qt.alpha(Theme.accent, 0.07)
-                         : rowHover.hovered || dayRowItem.selected ? Qt.alpha(Theme.fg, 0.08) : "transparent"
-                    border.width: dayRowItem.selected ? Theme.bw(1) : 0
-                    border.color: Qt.alpha(Theme.accent, 0.7)
-                    Behavior on color { ColorAnimation { duration: 120 } }
-                }
 
-                // a click puts it in focus; it does not tick it
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: notch.focusRow(dayRowItem.modelData)
-                    Accessible.role: Accessible.Button
-                    Accessible.name: dayRowItem.modelData.title
-                    Accessible.ignored: !dayRowItem.onScreen
-                }
+                    readonly property bool isSlot: delItem.rowObj && delItem.rowObj.kind === "slot"
+                    readonly property bool inFocus: delItem.rowObj !== null && TaskFocus.sameTask(delItem.rowObj)
+                    readonly property bool isNow: delItem.rowObj !== null && delItem.rowObj.due === Todo.today && delItem.rowObj.title === Schedule.currentTitle
+                    readonly property var subInfo: delItem.isParent ? delItem.modelData.subInfo : ({ done: 0, total: 0, progress: 0 })
+                    readonly property bool expanded: delItem.isParent && delItem.modelData.expanded
+                    readonly property color tint: !delItem.rowObj ? Theme.accent
+                        : delItem.rowObj.late || delItem.rowObj.priority === 1 ? Theme.red
+                        : delItem.rowObj.priority === 2 ? Theme.accent
+                        : delItem.rowObj.priority === 3 ? Theme.secondary
+                        : notch.titleTint(delItem.rowObj.title)
+                    readonly property bool onScreen: delItem.y + delItem.height / 2 > dayList.contentY
+                        && delItem.y + delItem.height / 2 < dayList.contentY + dayList.height
 
-                Rectangle {
-                    id: dot
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.left: parent.left
-                    anchors.leftMargin: 8
-                    width: 16
-                    height: 16
-                    radius: Theme.r(8)
-                    color: dayRowItem.inFocus ? dayRowItem.tint : "transparent"
-                    border.width: Theme.bw(dayRowItem.isSlot ? 1.5 : 2)
-                    border.color: dayRowItem.tint
-                }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.left: dot.right
-                    anchors.leftMargin: 12
-                    anchors.right: whenLabel.left
-                    anchors.rightMargin: 10
-                    text: dayRowItem.modelData.title
-                    color: Theme.fg
-                    font.family: Theme.fontFamilySans
-                    font.pixelSize: Theme.fs(12)
-                    font.weight: dayRowItem.inFocus || dayRowItem.isNow ? Font.DemiBold : Font.Normal
-                    elide: Text.ElideRight
-                }
-                Text {
-                    id: whenLabel
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.right: tick.left
-                    anchors.rightMargin: 6
-                    text: {
-                        const spent = notch.rowSpentMin(dayRowItem.modelData)
-                        const planned = dayRowItem.modelData.task && dayRowItem.modelData.task.estimate > 0 
-                            ? dayRowItem.modelData.task.estimate 
-                            : Schedule.minutesFor(dayRowItem.modelData.title)
+                    HoverHandler { id: rowHover }
 
-                        // If time spent > 0 or there's an active run, show spent / planned
-                        if (spent > 0 || planned > 0) {
-                            return (spent > 0 ? notch.fmtMin(Math.floor(spent)) : "0m") + (planned > 0 ? " / " + notch.fmtMin(planned) : "")
-                        }
-                        return notch.whenText(dayRowItem.modelData)
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.topMargin: 1
+                        anchors.bottomMargin: 1
+                        radius: Theme.r(8)
+                        color: parentBox.inFocus ? Qt.alpha(Theme.accent, 0.14)
+                             : parentBox.isNow ? Qt.alpha(Theme.accent, 0.07)
+                             : rowHover.hovered || delItem.selected ? Qt.alpha(Theme.fg, 0.08) : "transparent"
+                        border.width: delItem.selected ? Theme.bw(1) : 0
+                        border.color: Qt.alpha(Theme.accent, 0.7)
+                        Behavior on color { ColorAnimation { duration: 120 } }
                     }
-                    color: dayRowItem.modelData.late ? Theme.red : Qt.alpha(Theme.fg, 0.5)
-                    font.family: Theme.fontFamilyNum
-                    font.pixelSize: Theme.fs(11)
-                  }
-                  // nf-md-check: ticks it, shown on a hovered row
-                Text {
-                    id: tick
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.right: parent.right
-                    anchors.rightMargin: 8
-                    width: 16
-                    horizontalAlignment: Text.AlignHCenter
-                    text: "󰄬"
-                    opacity: rowHover.hovered && notch.rowClearable(dayRowItem.modelData) ? 1 : 0
-                    color: tickMouse.containsMouse ? Theme.accent : Qt.alpha(Theme.fg, 0.7)
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.iconSize
-                    Behavior on opacity { NumberAnimation { duration: 120 } }
+
+                    // clicking the row puts it in focus
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            page.selectedIndex = delItem.index
+                            notch.focusRow(delItem.rowObj)
+                        }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: delItem.rowObj ? delItem.rowObj.title : ""
+                        Accessible.ignored: !parentBox.onScreen
+                    }
+
+                    Rectangle {
+                        id: dot
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: parent.left
+                        anchors.leftMargin: 8
+                        width: 16
+                        height: 16
+                        radius: Theme.r(8)
+                        color: parentBox.inFocus ? parentBox.tint : "transparent"
+                        border.width: Theme.bw(parentBox.isSlot ? 1.5 : 2)
+                        border.color: parentBox.tint
+                    }
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: dot.right
+                        anchors.leftMargin: 12
+                        anchors.right: subToggle.left
+                        anchors.rightMargin: 8
+                        text: delItem.rowObj ? delItem.rowObj.title : ""
+                        color: Theme.fg
+                        font.family: Theme.fontFamilySans
+                        font.pixelSize: Theme.fs(12)
+                        font.weight: parentBox.inFocus || parentBox.isNow ? Font.DemiBold : Font.Normal
+                        elide: Text.ElideRight
+                    }
+
+                    // Subtask progress pill / expand button (always shown if task has subtasks, else on hover)
+                    Rectangle {
+                        id: subToggle
+                        readonly property bool hasSubs: parentBox.subInfo.total > 0
+                        readonly property bool shown: hasSubs || parentBox.expanded || rowHover.hovered || delItem.selected
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.right: whenLabel.left
+                        anchors.rightMargin: 8
+                        width: shown ? (subToggleRow.implicitWidth + 10) : 0
+                        height: 18
+                        radius: Theme.r(6)
+                        opacity: shown ? 1 : 0
+                        color: parentBox.expanded ? Qt.alpha(Theme.accent, 0.22)
+                             : subToggleMa.containsMouse ? Qt.alpha(Theme.fg, 0.14)
+                             : hasSubs ? Qt.alpha(Theme.fg, 0.08) : "transparent"
+                        Behavior on opacity { NumberAnimation { duration: 110 } }
+
+                        Row {
+                            id: subToggleRow
+                            anchors.centerIn: parent
+                            spacing: 4
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: parentBox.expanded ? "⌄" : (subToggle.hasSubs ? "›" : "+")
+                                color: parentBox.expanded || parentBox.subInfo.done > 0 ? Theme.accent : Qt.alpha(Theme.fg, 0.65)
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fs(11)
+                            }
+                            Text {
+                                visible: subToggle.hasSubs
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: parentBox.subInfo.done + "/" + parentBox.subInfo.total
+                                color: parentBox.subInfo.done > 0 ? Theme.accent : Qt.alpha(Theme.fg, 0.65)
+                                font.family: Theme.fontFamilyNum
+                                font.pixelSize: Theme.fs(10)
+                                font.bold: true
+                            }
+                        }
+
+                        MouseArea {
+                            id: subToggleMa
+                            anchors.fill: parent
+                            anchors.margins: -3
+                            enabled: subToggle.shown
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                page.selectedIndex = delItem.index
+                                page.toggleExpand(delItem.rowObj)
+                            }
+                        }
+                    }
+
+                    Text {
+                        id: whenLabel
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.right: tick.left
+                        anchors.rightMargin: 6
+                        text: {
+                            if (!delItem.rowObj)
+                                return ""
+                            const spent = notch.rowSpentMin(delItem.rowObj)
+                            const planned = delItem.rowObj.task && delItem.rowObj.task.estimate > 0
+                                ? delItem.rowObj.task.estimate
+                                : Schedule.minutesFor(delItem.rowObj.title)
+                            if (spent > 0 || planned > 0)
+                                return (spent > 0 ? notch.fmtMin(Math.floor(spent)) : "0m") + (planned > 0 ? " / " + notch.fmtMin(planned) : "")
+                            return notch.whenText(delItem.rowObj)
+                        }
+                        color: delItem.rowObj && delItem.rowObj.late ? Theme.red : Qt.alpha(Theme.fg, 0.5)
+                        font.family: Theme.fontFamilyNum
+                        font.pixelSize: Theme.fs(11)
+                    }
+
+                    // nf-md-check: ticks parent task, shown on hover when clearable
+                    Text {
+                        id: tick
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.right: parent.right
+                        anchors.rightMargin: 8
+                        width: 16
+                        horizontalAlignment: Text.AlignHCenter
+                        text: "󰄬"
+                        opacity: delItem.rowObj && rowHover.hovered && notch.rowClearable(delItem.rowObj) ? 1 : 0
+                        color: tickMouse.containsMouse ? Theme.accent : Qt.alpha(Theme.fg, 0.7)
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.iconSize
+                        Behavior on opacity { NumberAnimation { duration: 120 } }
+
+                        MouseArea {
+                            id: tickMouse
+                            anchors.fill: parent
+                            anchors.margins: -5
+                            enabled: delItem.rowObj !== null && rowHover.hovered && notch.rowClearable(delItem.rowObj)
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: notch.tickRow(delItem.rowObj)
+                        }
+                    }
+
+                    Item {
+                        anchors.fill: tick
+                        visible: parentBox.onScreen && delItem.rowObj !== null && notch.rowClearable(delItem.rowObj)
+                        Accessible.role: Accessible.Button
+                        Accessible.name: delItem.rowObj ? ("Done: " + delItem.rowObj.title) : ""
+                    }
+                }
+
+                // ── Ordered Subtask Row ──────────────────────────────────────
+                Item {
+                    id: subBox
+                    visible: delItem.isSub
+                    anchors.fill: parent
+                    anchors.leftMargin: 24
+
+                    HoverHandler { id: subHover }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.topMargin: 1
+                        anchors.bottomMargin: 1
+                        radius: Theme.r(6)
+                        color: subHover.hovered || delItem.selected ? Qt.alpha(Theme.fg, 0.07) : "transparent"
+                        border.width: delItem.selected ? Theme.bw(1) : 0
+                        border.color: Qt.alpha(Theme.accent, 0.6)
+                    }
+
+                    // Step order number (1., 2., 3...)
+                    Text {
+                        id: stepNum
+                        anchors.left: parent.left
+                        anchors.leftMargin: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 16
+                        text: delItem.subObj ? ((delItem.subObj.order + 1) + ".") : ""
+                        color: Qt.alpha(Theme.fg, 0.35)
+                        font.family: Theme.fontFamilyNum
+                        font.pixelSize: Theme.fs(10)
+                    }
+
+                    Rectangle {
+                        id: subCheck
+                        anchors.left: stepNum.right
+                        anchors.leftMargin: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 13
+                        height: 13
+                        radius: Theme.r(4)
+                        color: delItem.subObj && delItem.subObj.done ? Theme.accent : "transparent"
+                        border.width: Theme.bw(1.4)
+                        border.color: delItem.subObj && delItem.subObj.done ? Theme.accent : Qt.alpha(Theme.fg, 0.4)
+                        Behavior on color { ColorAnimation { duration: 110 } }
+                    }
 
                     MouseArea {
-                        id: tickMouse
-                        anchors.fill: parent
-                        anchors.margins: -5
-                        enabled: rowHover.hovered && notch.rowClearable(dayRowItem.modelData)
-                        hoverEnabled: true
+                        anchors.left: parent.left
+                        anchors.right: subRightRow.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: notch.tickRow(dayRowItem.modelData)
+                        onClicked: {
+                            page.selectedIndex = delItem.index
+                            Todo.toggleSubtask(delItem.subObj)
+                        }
+                    }
+
+                    Text {
+                        anchors.left: subCheck.right
+                        anchors.leftMargin: 8
+                        anchors.right: subRightRow.left
+                        anchors.rightMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
+                        text: delItem.subObj ? delItem.subObj.displayTitle : ""
+                        elide: Text.ElideRight
+                        color: delItem.subObj && delItem.subObj.done ? Qt.alpha(Theme.fg, 0.38) : Qt.alpha(Theme.fg, 0.9)
+                        font.family: Theme.fontFamilySans
+                        font.pixelSize: Theme.fs(11)
+                        font.strikeout: delItem.subObj ? delItem.subObj.done : false
+                    }
+
+                    Row {
+                        id: subRightRow
+                        anchors.right: parent.right
+                        anchors.rightMargin: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 4
+
+                        // Reorder up/down + delete buttons (visible on hover or keyboard selection)
+                        Row {
+                            visible: subHover.hovered || delItem.selected
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 2
+
+                            Text {
+                                width: 14
+                                horizontalAlignment: Text.AlignHCenter
+                                text: "↑"
+                                opacity: delItem.isSub && delItem.modelData.subIdx > 0 ? 1 : 0.25
+                                color: upMa.containsMouse ? Theme.accent : Qt.alpha(Theme.fg, 0.65)
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fs(11)
+                                MouseArea {
+                                    id: upMa
+                                    anchors.fill: parent
+                                    anchors.margins: -2
+                                    enabled: delItem.isSub && delItem.modelData.subIdx > 0
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Todo.moveSubtask(delItem.modelData.parentTask, delItem.modelData.subIdx, -1)
+                                }
+                            }
+                            Text {
+                                width: 14
+                                horizontalAlignment: Text.AlignHCenter
+                                text: "↓"
+                                opacity: delItem.isSub && delItem.modelData.subIdx + 1 < delItem.modelData.subCount ? 1 : 0.25
+                                color: dnMa.containsMouse ? Theme.accent : Qt.alpha(Theme.fg, 0.65)
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fs(11)
+                                MouseArea {
+                                    id: dnMa
+                                    anchors.fill: parent
+                                    anchors.margins: -2
+                                    enabled: delItem.isSub && delItem.modelData.subIdx + 1 < delItem.modelData.subCount
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Todo.moveSubtask(delItem.modelData.parentTask, delItem.modelData.subIdx, 1)
+                                }
+                            }
+                            Text {
+                                width: 14
+                                horizontalAlignment: Text.AlignHCenter
+                                text: "×"
+                                color: rmMa.containsMouse ? Theme.red : Qt.alpha(Theme.fg, 0.55)
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fs(13)
+                                MouseArea {
+                                    id: rmMa
+                                    anchors.fill: parent
+                                    anchors.margins: -2
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Todo.removeSubtask(delItem.subObj)
+                                }
+                            }
+                        }
+
+                        // Set / count stepper pill (left-click +1, right-click -1)
+                        Rectangle {
+                            visible: delItem.subObj !== null && delItem.subObj.countTotal > 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: stepPillTxt.implicitWidth + 10
+                            height: 17
+                            radius: Theme.r(5)
+                            color: delItem.subObj && delItem.subObj.done
+                                ? Qt.alpha(Theme.accent, 0.22)
+                                : Qt.alpha(Theme.fg, stepPillMa.containsMouse ? 0.16 : 0.09)
+
+                            Text {
+                                id: stepPillTxt
+                                anchors.centerIn: parent
+                                text: delItem.subObj ? (delItem.subObj.countDone + "/" + delItem.subObj.countTotal) : ""
+                                color: delItem.subObj && delItem.subObj.countDone > 0 ? Theme.accent : Qt.alpha(Theme.fg, 0.7)
+                                font.family: Theme.fontFamilyNum
+                                font.pixelSize: Theme.fs(10)
+                                font.bold: true
+                            }
+                            MouseArea {
+                                id: stepPillMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: mouse => Todo.stepSubtask(delItem.subObj, mouse.button === Qt.RightButton ? -1 : 1)
+                            }
+                        }
                     }
                 }
-                // the tick only shows under the pointer, and a hidden item gets no hint: this
-                // stands in its place, and the click lands on the tick
-                Item {
-                    anchors.fill: tick
-                    visible: dayRowItem.onScreen && notch.rowClearable(dayRowItem.modelData)
-                    Accessible.role: Accessible.Button
-                    Accessible.name: "Done: " + dayRowItem.modelData.title
+
+                // ── Inline "+ Add step" row under expanded parent ────────────
+                Rectangle {
+                    id: addSubBox
+                    visible: delItem.isAddSub
+                    anchors.fill: parent
+                    anchors.leftMargin: 24
+                    anchors.topMargin: 1
+                    anchors.bottomMargin: 1
+                    radius: Theme.r(6)
+                    color: subInput.activeFocus ? Qt.alpha(Theme.fg, 0.08) : Qt.alpha(Theme.fg, 0.03)
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.IBeamCursor
+                        onClicked: subInput.forceActiveFocus()
+                    }
+
+                    Text {
+                        id: subPlus
+                        anchors.left: parent.left
+                        anchors.leftMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "+"
+                        color: Qt.alpha(Theme.fg, 0.45)
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(12)
+                    }
+
+                    TextInput {
+                        id: subInput
+                        anchors.left: subPlus.right
+                        anchors.leftMargin: 8
+                        anchors.right: parent.right
+                        anchors.rightMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        clip: true
+                        selectByMouse: true
+                        color: Theme.fg
+                        selectionColor: Theme.accent
+                        selectedTextColor: Theme.bg
+                        font.family: Theme.fontFamilySans
+                        font.pixelSize: Theme.fs(11)
+
+                        onAccepted: {
+                            const clean = text.trim()
+                            if (clean === "")
+                                return
+                            const target = delItem.modelData.parentTask || notch.ensureTask(delItem.modelData.parentRow)
+                            if (target && Todo.addSubtask(target, clean)) {
+                                text = ""
+                                Sounds.play("toggle")
+                            }
+                        }
+                        Keys.onEscapePressed: {
+                            text = ""
+                            notch.focusKeys()
+                        }
+
+                        Text {
+                            visible: subInput.text === ""
+                            text: "Add step (e.g. Supino 4x8 or Lista 0/15)"
+                            color: Qt.alpha(Theme.fg, 0.35)
+                            font: subInput.font
+                        }
+                    }
                 }
             }
         }

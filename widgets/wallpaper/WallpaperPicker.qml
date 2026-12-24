@@ -223,6 +223,8 @@ PanelWindow {
     }
 
     function openPicker() {
+        if (FocusMode.active)
+            return
         focusCurrent()
         if (!PillState.claim("wallpapers"))
             return
@@ -245,6 +247,10 @@ PanelWindow {
     }
 
     function toggle() {
+        if (FocusMode.active) {
+            close()
+            return
+        }
         if (visible && PillState.owner === "wallpapers") {
             close()
         } else {
@@ -253,6 +259,8 @@ PanelWindow {
     }
 
     function apply(path) {
+        if (FocusMode.active)
+            return
         applyingPath = path
         if (!visible)
             openPicker()
@@ -260,6 +268,8 @@ PanelWindow {
     }
 
     function applyRandom() {
+        if (FocusMode.active)
+            return
         randomPending = true
         lister.running = true
     }

@@ -20,9 +20,18 @@ Item {
     // the notch that owns the state and the actions this page shows
     required property var notch
 
+    // Right pane mode: "" = auto (Steps when focused task has subtasks, else Tracked), "steps" | "tracked"
+    property string rightView: ""
+    readonly property bool showSteps: notch.focusOn && TaskFocus.item !== null
+        && (rightView === "steps" || (rightView === "" && notch.focusSubTotal > 0))
+
+    onVisibleChanged: if (visible) rightView = ""
+
     // Keyboard controls for Focus page: Space pauses/resumes (or starts next task),
     // d/Enter completes focused task (or starts next), x stops the timer.
     function handleKey(event): bool {
+        if (stepInput.activeFocus)
+            return false
         const k = event.key
         if (k === Qt.Key_Space) {
             if (notch.focusOn) {
@@ -188,15 +197,34 @@ Item {
                 maximumLineCount: 2
                 elide: Text.ElideRight
             }
-            // a block of the schedule counts down, any other task shows its total
+            // a block of the schedule counts down, any other task shows its total; subtasks show step count
             Text {
                 width: parent.width
-                text: notch.plannedMin > 0 ? notch.timeText
-                    : "total " + notch.totalText + (TaskFocus.item && TaskFocus.item.time !== "" ? "  ·  due " + TaskFocus.item.time : "")
+                text: {
+                    const subPart = notch.focusSubTotal > 0 ? (notch.focusSubDone + "/" + notch.focusSubTotal + " steps") : ""
+                    const timePart = notch.plannedMin > 0 ? notch.timeText
+                        : "total " + notch.totalText + (TaskFocus.item && TaskFocus.item.time !== "" ? "  ·  due " + TaskFocus.item.time : "")
+                    return subPart !== "" ? (subPart + "  ·  " + timePart) : timePart
+                }
                 color: Qt.alpha(Theme.fg, 0.5)
-                font.family: notch.plannedMin > 0 ? Theme.fontFamilyNum : Theme.fontFamilySans
+                font.family: notch.plannedMin > 0 || notch.focusSubTotal > 0 ? Theme.fontFamilyNum : Theme.fontFamilySans
                 font.pixelSize: Theme.fs(11)
                 elide: Text.ElideRight
+            }
+            Rectangle {
+                visible: notch.focusSubTotal > 0
+                width: parent.width
+                height: 3
+                radius: Theme.r(1.5)
+                color: Qt.alpha(Theme.fg, 0.14)
+
+                Rectangle {
+                    width: parent.width * notch.focusSubProgress
+                    height: parent.height
+                    radius: parent.radius
+                    color: notch.tint
+                    Behavior on width { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                }
             }
         }
 
@@ -276,14 +304,53 @@ Item {
             width: parent.width
             height: 20
 
-            Text {
-                text: "Tracked today"
-                color: Qt.alpha(Theme.fg, 0.5)
-                font.family: Theme.fontFamilySans
-                font.pixelSize: Theme.fs(11)
+            Row {
+                spacing: 10
+                anchors.verticalCenter: parent.verticalCenter
+
+                Text {
+                    visible: notch.focusOn && TaskFocus.item !== null
+                    text: notch.focusSubTotal > 0
+                        ? ("Steps " + notch.focusSubDone + "/" + notch.focusSubTotal)
+                        : "Steps"
+                    color: page.showSteps ? Theme.fg : Qt.alpha(Theme.fg, stepsTabMa.containsMouse ? 0.7 : 0.4)
+                    font.family: Theme.fontFamilySans
+                    font.pixelSize: Theme.fs(11)
+                    font.weight: page.showSteps ? Font.DemiBold : Font.Normal
+
+                    MouseArea {
+                        id: stepsTabMa
+                        anchors.fill: parent
+                        anchors.margins: -3
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: page.rightView = "steps"
+                    }
+                }
+
+                Text {
+                    text: "Tracked today"
+                    color: !page.showSteps ? (notch.focusOn && TaskFocus.item !== null ? Theme.fg : Qt.alpha(Theme.fg, 0.5))
+                        : Qt.alpha(Theme.fg, trackedTabMa.containsMouse ? 0.7 : 0.4)
+                    font.family: Theme.fontFamilySans
+                    font.pixelSize: Theme.fs(11)
+                    font.weight: !page.showSteps && notch.focusOn && TaskFocus.item !== null ? Font.DemiBold : Font.Normal
+
+                    MouseArea {
+                        id: trackedTabMa
+                        anchors.fill: parent
+                        anchors.margins: -3
+                        enabled: notch.focusOn && TaskFocus.item !== null
+                        hoverEnabled: true
+                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        onClicked: page.rightView = "tracked"
+                    }
+                }
             }
             Text {
                 anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                visible: !page.showSteps
                 text: notch.fmtMin(notch.tracked.today) + " today  ·  " + notch.fmtMin(notch.tracked.week) + " this week"
                 color: Qt.alpha(Theme.fg, 0.5)
                 font.family: Theme.fontFamilyNum
@@ -291,7 +358,259 @@ Item {
             }
         }
 
+        // Ordered checklist for the active focused task (sets/reps stepper + reorder + add step)
+        Item {
+            visible: page.showSteps
+            y: trackedHead.height + 4
+            width: parent.width
+            height: trackedList.height - y
+
+            ListView {
+                id: stepList
+                width: parent.width
+                height: parent.height - stepAddRow.height - 4
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                model: notch.focusSubtasks
+
+                delegate: Item {
+                    id: fSub
+                    required property var modelData
+                    required property int index
+
+                    width: stepList.width
+                    height: 26
+
+                    HoverHandler { id: fSubHover }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.topMargin: 1
+                        anchors.bottomMargin: 1
+                        radius: Theme.r(6)
+                        color: fSubHover.hovered ? Qt.alpha(Theme.fg, 0.07) : "transparent"
+                    }
+
+                    Text {
+                        id: fNum
+                        anchors.left: parent.left
+                        anchors.leftMargin: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 16
+                        text: (fSub.modelData.order + 1) + "."
+                        color: Qt.alpha(Theme.fg, 0.35)
+                        font.family: Theme.fontFamilyNum
+                        font.pixelSize: Theme.fs(10)
+                    }
+
+                    Rectangle {
+                        id: fChk
+                        anchors.left: fNum.right
+                        anchors.leftMargin: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 13
+                        height: 13
+                        radius: Theme.r(4)
+                        color: fSub.modelData.done ? Theme.accent : "transparent"
+                        border.width: Theme.bw(1.4)
+                        border.color: fSub.modelData.done ? Theme.accent : Qt.alpha(Theme.fg, 0.4)
+                    }
+
+                    MouseArea {
+                        anchors.left: parent.left
+                        anchors.right: fRight.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: Todo.toggleSubtask(fSub.modelData)
+                    }
+
+                    Text {
+                        anchors.left: fChk.right
+                        anchors.leftMargin: 8
+                        anchors.right: fRight.left
+                        anchors.rightMargin: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
+                        text: fSub.modelData.displayTitle
+                        elide: Text.ElideRight
+                        color: fSub.modelData.done ? Qt.alpha(Theme.fg, 0.38) : Theme.fg
+                        font.family: Theme.fontFamilySans
+                        font.pixelSize: Theme.fs(11)
+                        font.strikeout: fSub.modelData.done
+                    }
+
+                    Row {
+                        id: fRight
+                        anchors.right: parent.right
+                        anchors.rightMargin: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 4
+
+                        Row {
+                            visible: fSubHover.hovered
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 2
+
+                            Text {
+                                width: 14
+                                horizontalAlignment: Text.AlignHCenter
+                                text: "↑"
+                                opacity: fSub.index > 0 ? 1 : 0.25
+                                color: fUpMa.containsMouse ? Theme.accent : Qt.alpha(Theme.fg, 0.65)
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fs(11)
+                                MouseArea {
+                                    id: fUpMa
+                                    anchors.fill: parent
+                                    anchors.margins: -2
+                                    enabled: fSub.index > 0
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Todo.moveSubtask(TaskFocus.item, fSub.index, -1)
+                                }
+                            }
+                            Text {
+                                width: 14
+                                horizontalAlignment: Text.AlignHCenter
+                                text: "↓"
+                                opacity: fSub.index + 1 < notch.focusSubTotal ? 1 : 0.25
+                                color: fDnMa.containsMouse ? Theme.accent : Qt.alpha(Theme.fg, 0.65)
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fs(11)
+                                MouseArea {
+                                    id: fDnMa
+                                    anchors.fill: parent
+                                    anchors.margins: -2
+                                    enabled: fSub.index + 1 < notch.focusSubTotal
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Todo.moveSubtask(TaskFocus.item, fSub.index, 1)
+                                }
+                            }
+                            Text {
+                                width: 14
+                                horizontalAlignment: Text.AlignHCenter
+                                text: "×"
+                                color: fRmMa.containsMouse ? Theme.red : Qt.alpha(Theme.fg, 0.55)
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fs(13)
+                                MouseArea {
+                                    id: fRmMa
+                                    anchors.fill: parent
+                                    anchors.margins: -2
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Todo.removeSubtask(fSub.modelData)
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            visible: fSub.modelData.countTotal > 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: fStepTxt.implicitWidth + 10
+                            height: 17
+                            radius: Theme.r(5)
+                            color: fSub.modelData.done
+                                ? Qt.alpha(Theme.accent, 0.22)
+                                : Qt.alpha(Theme.fg, fStepMa.containsMouse ? 0.16 : 0.09)
+
+                            Text {
+                                id: fStepTxt
+                                anchors.centerIn: parent
+                                text: fSub.modelData.countDone + "/" + fSub.modelData.countTotal
+                                color: fSub.modelData.countDone > 0 ? Theme.accent : Qt.alpha(Theme.fg, 0.7)
+                                font.family: Theme.fontFamilyNum
+                                font.pixelSize: Theme.fs(10)
+                                font.bold: true
+                            }
+                            MouseArea {
+                                id: fStepMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: mouse => Todo.stepSubtask(fSub.modelData, mouse.button === Qt.RightButton ? -1 : 1)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text {
+                visible: notch.focusSubTotal === 0
+                y: 8
+                text: "No steps yet — add sets, reps, or checklist items below"
+                color: Qt.alpha(Theme.fg, 0.4)
+                font.family: Theme.fontFamilySans
+                font.pixelSize: Theme.fs(11)
+            }
+
+            Rectangle {
+                id: stepAddRow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 26
+                radius: Theme.r(6)
+                color: stepInput.activeFocus ? Qt.alpha(Theme.fg, 0.08) : Qt.alpha(Theme.fg, 0.03)
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.IBeamCursor
+                    onClicked: stepInput.forceActiveFocus()
+                }
+
+                Text {
+                    id: stepPlus
+                    anchors.left: parent.left
+                    anchors.leftMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "+"
+                    color: Qt.alpha(Theme.fg, 0.45)
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fs(12)
+                }
+
+                TextInput {
+                    id: stepInput
+                    anchors.left: stepPlus.right
+                    anchors.leftMargin: 8
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    clip: true
+                    selectByMouse: true
+                    color: Theme.fg
+                    selectionColor: Theme.accent
+                    selectedTextColor: Theme.bg
+                    font.family: Theme.fontFamilySans
+                    font.pixelSize: Theme.fs(11)
+
+                    onAccepted: {
+                        if (TaskFocus.item && Todo.addSubtask(TaskFocus.item, text)) {
+                            text = ""
+                            Sounds.play("toggle")
+                        }
+                    }
+                    Keys.onEscapePressed: {
+                        text = ""
+                        notch.focusKeys()
+                    }
+
+                    Text {
+                        visible: stepInput.text === ""
+                        text: "Add step (e.g. Supino 4x8)"
+                        color: Qt.alpha(Theme.fg, 0.35)
+                        font: stepInput.font
+                    }
+                }
+            }
+        }
+
         Column {
+            visible: !page.showSteps
             y: trackedHead.height + 4
             width: parent.width
 
@@ -337,7 +656,7 @@ Item {
         }
 
         Text {
-            visible: notch.tracked.rows.length === 0
+            visible: !page.showSteps && notch.tracked.rows.length === 0
             y: trackedHead.height + 12
             text: "No time tracked today"
             color: Qt.alpha(Theme.fg, 0.4)

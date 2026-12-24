@@ -53,6 +53,11 @@ Singleton {
         return ScheduleMd.fmtTime(min)
     }
 
+    // ordered template subtasks for a block/subject on today's weekday, from schedule.md's `## Subtasks`
+    function subtasksFor(title) {
+        return ScheduleMd.subtasksFor(parsed, title, weekday)
+    }
+
     // the block that is on now becomes a task in todo.md once it starts, so the day's
     // blocks are in the file without the whole day being written up front. A block
     // already in the file (open or ticked) is left alone. Waits for todo.md to load,
@@ -63,7 +68,7 @@ Singleton {
         const s = slots.find(x => x.start <= nowMin && nowMin < x.end)
         if (s === undefined || Todo.find(Todo.today, s.title) !== null)
             return
-        Todo.materialize({ due: Todo.today, title: s.title, time: s.time }, false)
+        Todo.materialize({ due: Todo.today, title: s.title, time: s.time }, false, subtasksFor(s.title))
     }
 
     // minutes planned for the block with this title today, or 0

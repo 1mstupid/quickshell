@@ -102,6 +102,7 @@ ShellRoot {
     }
 
     property var notifications: Notifications.notifications
-    // referenced so the singleton starts with the shell
+    // referenced so singletons start with the shell
     property var sleepReminder: SleepReminder
+    property var hyprOverrides: HyprOverrides
 }

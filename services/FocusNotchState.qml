@@ -35,22 +35,44 @@ Singleton {
         case "share": return UserSettings.focusShare
         case "buds": return UserSettings.focusBuds
         case "tray": return UserSettings.focusTray
+        case "record": return UserSettings.focusRecord
         default: return true
         }
     }
-    readonly property bool available: UserSettings.focusNotch
+    readonly property bool available: !FocusMode.active && UserSettings.focusNotch
         && (UserSettings.focusHome || UserSettings.focusWork || UserSettings.focusPorts
-            || UserSettings.focusUsage || UserSettings.focusShare || UserSettings.focusBuds || UserSettings.focusTray)
+            || UserSettings.focusUsage || UserSettings.focusShare || UserSettings.focusBuds
+            || UserSettings.focusTray || UserSettings.focusRecord)
 
     // the usage page, from `qs ipc call focusnotch usage`; opens it on its own
     function showUsage() {
+        if (FocusMode.active)
+            return
         page = "usage"
         show()
     }
 
-    function toggle() { openRequested = !openRequested }
+    // the record page, from `qs ipc call focusnotch record`; opens it on its own
+    function showRecord() {
+        if (FocusMode.active)
+            return
+        page = "record"
+        show()
+    }
+
+    function toggle() {
+        if (FocusMode.active) {
+            openRequested = false
+            return
+        }
+        openRequested = !openRequested
+    }
     // open on Home, where the notifications are; closes if already there
     function toggleHome() {
+        if (FocusMode.active) {
+            hide()
+            return
+        }
         if (openRequested && page === "home") {
             hide()
             return
@@ -58,7 +80,7 @@ Singleton {
         page = "home"
         show()
     }
-    function show() { openRequested = true }
+    function show() { if (!FocusMode.active) openRequested = true }
     function hide() { openRequested = false }
 
     IpcHandler {
@@ -67,5 +89,6 @@ Singleton {
         function show(): void { root.show() }
         function hide(): void { root.hide() }
         function usage(): void { root.showUsage() }
+        function record(): void { root.showRecord() }
     }
 }

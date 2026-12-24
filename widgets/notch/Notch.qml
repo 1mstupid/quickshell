@@ -76,9 +76,15 @@ Canvas {
     readonly property int shadowRoom: casts ? Theme.shadowRoom : 0
     // a pill has no shoulders, so its body starts right after the left shadow margin
     readonly property real bodyX: (leftShoulder && !asPill ? shoulder : 0) + shadowRoom
+    // concave flush fillets where a corner notch meets the left or right screen edge
+    readonly property bool bottomLeftFlush: bottomLeftSquare && !asPill && !asBar
+    readonly property bool bottomRightFlush: bottomRightSquare && !asPill && !asBar
+    readonly property real bottomShoulder: (bottomLeftFlush || bottomRightFlush) ? shoulder : 0
+    // when flipped to the bottom screen edge, the vertical fillet extends above the body
+    readonly property real bodyY: atBottom ? bottomShoulder : 0
 
     width: bodyWidth + bodyX + (rightShoulder && !asPill ? shoulder : 0) + shadowRoom
-    height: bodyHeight + shadowRoom
+    height: bodyHeight + bottomShoulder + shadowRoom
 
     layer.enabled: casts
     layer.effect: MultiEffect {
@@ -112,6 +118,8 @@ Canvas {
     onRightShoulderChanged: requestPaint()
     onBottomLeftSquareChanged: requestPaint()
     onBottomRightSquareChanged: requestPaint()
+    onBottomShoulderChanged: requestPaint()
+    onBodyYChanged: requestPaint()
     onShoulderChanged: requestPaint()
     onIslandChanged: requestPaint()
     onOfStripChanged: requestPaint()
@@ -126,7 +134,7 @@ Canvas {
         ctx.reset()
         ctx.clearRect(0, 0, width, height)
         if (atBottom) {
-            ctx.translate(0, h)
+            ctx.translate(0, bodyY + h)
             ctx.scale(1, -1)
         }
         ctx.translate(bodyX, 0)
@@ -203,6 +211,9 @@ Canvas {
         const topRight = rightShoulder ? 0 : capR
         const bottomRight = !rightShoulder && endR > 0 ? Math.max(r, endR) : bottomRightSquare ? 0 : r
         const bottomLeft = !leftShoulder && endR > 0 ? Math.max(r, endR) : bottomLeftSquare ? 0 : r
+        // concave flush fillets flaring down onto the left/right screen edge for corner notches
+        const bls = bottomLeftFlush ? Math.min(s, Math.max(0, w - bottomRight)) : 0
+        const brs = bottomRightFlush ? Math.min(s, Math.max(0, w - bottomLeft)) : 0
         // a fill uses up the path, so the outline is traced again for the glow clip and the stroke
         const trace = () => {
             ctx.beginPath()
@@ -215,10 +226,20 @@ Canvas {
                 ctx.lineTo(w + s, edge)
                 ctx.quadraticCurveTo(w, edge, w, edge + s)
             }
-            ctx.lineTo(w, h - bottomRight)
-            ctx.quadraticCurveTo(w, h, w - bottomRight, h)
-            ctx.lineTo(bottomLeft, h)
-            ctx.quadraticCurveTo(0, h, 0, h - bottomLeft)
+            if (brs > 0) {
+                ctx.lineTo(w, h + brs)
+                ctx.quadraticCurveTo(w, h, w - brs, h)
+            } else {
+                ctx.lineTo(w, h - bottomRight)
+                ctx.quadraticCurveTo(w, h, w - bottomRight, h)
+            }
+            if (bls > 0) {
+                ctx.lineTo(bls, h)
+                ctx.quadraticCurveTo(0, h, 0, h + bls)
+            } else {
+                ctx.lineTo(bottomLeft, h)
+                ctx.quadraticCurveTo(0, h, 0, h - bottomLeft)
+            }
             if (leftShoulder) {
                 ctx.lineTo(0, edge + s)
                 ctx.quadraticCurveTo(0, edge, -s, edge)
@@ -229,6 +250,46 @@ Canvas {
                 ctx.quadraticCurveTo(0, top, topLeft, top)
             }
             ctx.closePath()
+        }
+        // open path of only desktop-facing edges (omitting flush top/left/right screen edges),
+        // so borders and hairlines reach y=0 cleanly without missing corner pixels or stray edge lines
+        const traceExposed = () => {
+            ctx.beginPath()
+            if (rightShoulder && s > 0) {
+                ctx.moveTo(w + s, edge)
+                ctx.quadraticCurveTo(w, edge, w, edge + s)
+            } else if (bottomRightFlush) {
+                ctx.moveTo(w, h + brs)
+            } else {
+                ctx.moveTo(w, edge)
+            }
+            if (brs > 0) {
+                ctx.quadraticCurveTo(w, h, w - brs, h)
+            } else if (!bottomRightFlush) {
+                if (bottomRight > 0) {
+                    ctx.lineTo(w, h - bottomRight)
+                    ctx.quadraticCurveTo(w, h, w - bottomRight, h)
+                } else {
+                    ctx.lineTo(w, h)
+                }
+            }
+            if (bls > 0) {
+                ctx.lineTo(bls, h)
+                ctx.quadraticCurveTo(0, h, 0, h + bls)
+            } else if (bottomLeftFlush) {
+                ctx.lineTo(0, h)
+            } else if (bottomLeft > 0) {
+                ctx.lineTo(bottomLeft, h)
+                ctx.quadraticCurveTo(0, h, 0, h - bottomLeft)
+            } else {
+                ctx.lineTo(0, h)
+            }
+            if (leftShoulder && s > 0) {
+                ctx.lineTo(0, edge + s)
+                ctx.quadraticCurveTo(0, edge, -s, edge)
+            } else if (!bottomLeftFlush) {
+                ctx.lineTo(0, edge)
+            }
         }
         // on the strip the ring is drawn first and the body beneath it: the top of the ring thins out
         // toward its ends by a mask, which only works while the ring is all that is on the canvas
@@ -353,8 +414,10 @@ Canvas {
                 ctx.beginPath()
                 ctx.rect(-s - 1, edge + 1, w + 2 * s + 2, h)
                 ctx.clip()
+                trace()
+            } else {
+                traceExposed()
             }
-            trace()
             ctx.lineWidth = 1
             if (island) {
                 const fade = ctx.createLinearGradient(0, 0, 0, Math.min(h, 12))
@@ -399,11 +462,9 @@ Canvas {
                     ctx.stroke()
                 }
             } else {
-                // no border along the top where the body hangs flush from the screen edge
-                ctx.beginPath()
-                ctx.rect(-s - 1, outlineWidth, w + 2 * s + 2, h)
-                ctx.clip()
-                trace()
+                // desktop-facing edges only: omits flush top/side screen edges while reaching
+                // y=0 cleanly so borders join ScreenBorder with no corner gap
+                traceExposed()
                 ctx.stroke()
             }
             ctx.restore()

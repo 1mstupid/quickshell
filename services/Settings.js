@@ -19,6 +19,7 @@ const GROUPS = [
     { id: "panels", title: "Panels", glyph: "󰀻" },
     { id: "strip", title: "Strip", glyph: "󰔟" },
     { id: "appearance", title: "Appearance", glyph: "󰏘" },
+    { id: "wm", title: "Window Manager", glyph: "󱂬" },
     { id: "clock", title: "Clock", glyph: "󰅐" },
     { id: "media", title: "Media", glyph: "󰎆" },
     { id: "widgets", title: "Widgets", glyph: "󰕮" },
@@ -144,6 +145,24 @@ const SETTINGS = [
     { key: "border", type: "bool", def: false, group: "appearance", label: "Border" },
     { key: "borderWidth", type: "number", def: 1, min: 0.5, max: 4, step: 0.5, unit: "px", group: "appearance", label: "Border thickness" },
 
+    // Dynamic Hyprland overrides (~/.local/xdg/config/hypr-overrides.lua, applied live via hyprctl eval)
+    { key: "hyprOverrides", type: "bool", def: false, group: "wm", label: "Enable overrides" },
+    { key: "hyprMatchSkin", type: "bool", def: false, requires: "hyprOverrides", group: "wm", label: "Match shell skin" },
+    { key: "hyprBorderSize", type: "number", def: 0, min: 0, max: 6, step: 1, unit: "px", requires: "hyprOverrides", group: "wm", label: "Border size" },
+    { key: "hyprGapsIn", type: "number", def: 8, min: 0, max: 24, step: 1, unit: "px", requires: "hyprOverrides", group: "wm", label: "Inner gaps" },
+    { key: "hyprGapsOut", type: "number", def: 8, min: 0, max: 32, step: 1, unit: "px", requires: "hyprOverrides", group: "wm", label: "Outer gaps" },
+    { key: "hyprRounding", type: "number", def: 16, min: 0, max: 30, step: 1, unit: "px", requires: "hyprOverrides", group: "wm", label: "Window rounding" },
+    { key: "hyprActiveOpacity", type: "number", def: 1.0, min: 0.7, max: 1.0, step: 0.02, unit: "", requires: "hyprOverrides", group: "wm", label: "Active opacity" },
+    { key: "hyprInactiveOpacity", type: "number", def: 1.0, min: 0.7, max: 1.0, step: 0.02, unit: "", requires: "hyprOverrides", group: "wm", label: "Inactive opacity" },
+    { key: "hyprDimInactive", type: "bool", def: true, requires: "hyprOverrides", group: "wm", label: "Dim inactive windows" },
+    { key: "hyprDimStrength", type: "number", def: 0.12, min: 0.0, max: 0.4, step: 0.02, unit: "", requires: ["hyprOverrides", "hyprDimInactive"], group: "wm", label: "Dim strength" },
+    { key: "hyprBlur", type: "bool", def: true, requires: "hyprOverrides", group: "wm", label: "Blur" },
+    { key: "hyprBlurSize", type: "number", def: 14, min: 1, max: 24, step: 1, unit: "px", requires: ["hyprOverrides", "hyprBlur"], group: "wm", label: "Blur size" },
+    { key: "hyprBlurPasses", type: "number", def: 2, min: 1, max: 4, step: 1, unit: "", requires: ["hyprOverrides", "hyprBlur"], group: "wm", label: "Blur passes" },
+    { key: "hyprShadow", type: "bool", def: true, requires: "hyprOverrides", group: "wm", label: "Window shadows" },
+    { key: "hyprAnimations", type: "bool", def: true, requires: "hyprOverrides", group: "wm", label: "Animations" },
+    { key: "hyprAnimSpeed", type: "number", def: 1.0, min: 0.5, max: 2.0, step: 0.1, unit: "x", requires: ["hyprOverrides", "hyprAnimations"], group: "wm", label: "Animation speed" },
+
     // the bar's media module: the cover in a round frame with the track's progress round it
     { key: "mediaArt", type: "bool", def: false, group: "media", label: "Album art" },
 
@@ -180,6 +199,7 @@ const SETTINGS = [
     { key: "focusShare", type: "bool", def: true, group: "strip", label: "Share Module" },
     { key: "focusBuds", type: "bool", def: true, group: "strip", label: "Buds Module" },
     { key: "focusTray", type: "bool", def: true, group: "strip", label: "Tray Module" },
+    { key: "focusRecord", type: "bool", def: true, group: "strip", label: "Record Module" },
     { key: "todoWidget", type: "bool", def: true, layout: "todo", group: "widgets", label: "Todo" },
     { key: "habitsWidget", type: "bool", def: true, layout: "habits", group: "widgets", label: "Habits" },
     { key: "mediaWidget", type: "bool", def: true, layout: "media", group: "widgets", label: "Media player" },
@@ -208,6 +228,7 @@ const SETTINGS = [
     { key: "lumaAutoWorkspaces", type: "bool", def: true, group: "luma", label: "Auto-apply workspace moves" },
     { key: "lumaAutoTodo", type: "bool", def: true, group: "luma", label: "Auto-add tasks" },
     { key: "lumaAutoActions", type: "bool", def: true, group: "luma", label: "Auto-run shell toggles" },
+    { key: "lumaAutoCommands", type: "bool", def: true, group: "luma", label: "Auto-run allowed commands" },
     { key: "lumaFileTree", type: "bool", def: true, group: "luma", label: "File tree awareness" },
     { key: "lumaFileDepth", type: "number", def: 3, min: 1, max: 5, step: 1, group: "luma", label: "File tree depth" },
     { key: "lumaFileRoots", type: "text", def: "Documents,Downloads,Videos,Pictures,Desktop,Projects", group: "luma", label: "File tree folders" },
@@ -223,6 +244,15 @@ function find(key) {
 // whether the panel shows the setting's row while the bar has this style
 function appliesTo(s, barStyle) {
     return !s.styles || s.styles.includes(barStyle)
+}
+
+// whether a setting's `requires` (single key or array of keys) are all enabled
+function requirementsMet(s, values) {
+    if (!s.requires)
+        return true
+    if (Array.isArray(s.requires))
+        return s.requires.every(k => values[k] === true)
+    return values[s.requires] === true
 }
 
 function defaultOf(key) {

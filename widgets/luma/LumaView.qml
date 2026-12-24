@@ -37,6 +37,7 @@ Item {
     readonly property bool willFiles: UserSettings.lumaFileTree && LumaParse.needsFiles(draft)
     readonly property bool willWindows: LumaParse.needsWindows(draft)
     readonly property bool willScreen: UserSettings.lumaScreenVision && LumaParse.needsScreen(draft)
+    readonly property string cmdDirective: LumaParse.parseCommandDirective(draft)
     // Always included when enabled (in-memory & compact, no brittle keyword guessing).
     readonly property bool willStudy: UserSettings.lumaStudyContext && Luma.studyContextTokens > 0
 
@@ -80,12 +81,17 @@ Item {
     function kindBadgeLabel(entry) {
         if (entry.error) return "Error"
         if (entry.muted) return "Muted"
-        if (entry.result?.kind === "command" && entry.applied) return "Auto-ran ✓"
-        if (entry.result?.kind === "command" && entry.cmdPolicy === "blocked") return "Blocked"
+        if (entry.result?.kind === "command") {
+            if (entry.applied) return entry.cmdRanManually ? "Ran ✓" : "Auto-ran ✓"
+            if (entry.result.run) {
+                if (entry.cmdPolicy === "blocked") return "Blocked"
+                if (entry.cmdPolicy === "confirm") return "Confirm"
+            }
+            return "Command"
+        }
         if (entry.applied) return "Applied ✓"
         if (entry.autoCopied) return "Copied ✓"
         const k = entry.result?.kind
-        if (k === "command") return "Shell"
         if (k === "todo") return "Todo"
         if (k === "workspaces") return "Workspaces"
         if (k === "action") return "Toggle"
@@ -990,8 +996,10 @@ Item {
                                         textFormat: Text.PlainText
                                         font.family: Theme.fontFamilyAlt
                                         font.pixelSize: Theme.fs(10)
-                                        color: (modelData.error || modelData.cmdPolicy === "blocked") ? Theme.alert
-                                            : (modelData.applied || modelData.autoCopied) ? Theme.primary : Qt.alpha(Theme.fg, 0.6)
+                                        color: (modelData.error || (entryItem.res?.kind === "command" && entryItem.res.run && modelData.cmdPolicy === "blocked")) ? Theme.alert
+                                            : (modelData.applied || modelData.autoCopied) ? Theme.primary
+                                            : (entryItem.res?.kind === "command" && entryItem.res.run && modelData.cmdPolicy === "confirm") ? Theme.accent
+                                            : Qt.alpha(Theme.fg, 0.6)
                                     }
                                 }
                             }
@@ -1119,6 +1127,22 @@ Item {
                                             root.flash("Copied")
                                     }
                                 }
+                            }
+
+                            // Policy note shown only when Luma was asked to run a command that was not auto-allowed
+                            Text {
+                                visible: !modelData.error && entryItem.res?.kind === "command"
+                                    && !!entryItem.res.run && !modelData.applied
+                                    && !!modelData.cmdReason && modelData.cmdReason !== ""
+                                Layout.fillWidth: true
+                                text: modelData.cmdPolicy === "blocked"
+                                    ? ("Luma blocked (" + modelData.cmdReason + ") · load in > to run yourself")
+                                    : ("Not auto-run (" + modelData.cmdReason + ")")
+                                textFormat: Text.PlainText
+                                wrapMode: Text.WordWrap
+                                font.family: Theme.fontFamilyAlt
+                                font.pixelSize: Theme.fs(10)
+                                color: modelData.cmdPolicy === "blocked" ? Qt.alpha(Theme.alert, 0.85) : Qt.alpha(Theme.fg, 0.52)
                             }
 
                             // Captured stdout when a whitelisted command auto-ran
@@ -1264,9 +1288,16 @@ Item {
                                 spacing: 5
 
                                 Chip {
+                                    visible: entryItem.res?.kind === "command" && !!entryItem.res.run
+                                        && modelData.cmdPolicy === "confirm" && !modelData.applied
+                                    label: "Run"
+                                    primary: true
+                                    onClicked: if (Luma.runEntryCommand(entryItem.res.command, modelData.id)) root.flash("Running…")
+                                }
+                                Chip {
                                     visible: entryItem.res?.kind === "command"
                                     label: "Load > run"
-                                    primary: true
+                                    primary: !modelData.applied && !(!!entryItem.res?.run && modelData.cmdPolicy === "confirm")
                                     onClicked: Luma.loadCommandToLauncher(entryItem.res.command)
                                 }
                                 Chip {
@@ -1404,10 +1435,12 @@ Item {
 
         // ── 5. Live Context Attachment Badges while typing ─────────────────
         Flow {
-            visible: root.willClip || root.willFiles || root.willWindows || root.willScreen
+            visible: root.willClip || root.willFiles || root.willWindows || root.willScreen || root.cmdDirective !== ""
             Layout.fillWidth: true
             spacing: 5
 
+            Chip { visible: root.cmdDirective === "run"; label: "@run · policy"; active: true; dimmed: true }
+            Chip { visible: root.cmdDirective === "suggest"; label: "@cmd · suggest only"; active: true; dimmed: true }
             Chip { visible: root.willScreen; label: "+ screen ~750"; active: true; dimmed: true }
             Chip { visible: root.willClip; label: "+ @clip ~350"; active: true; dimmed: true }
             Chip { visible: root.willFiles; label: "+ files ~1.1k"; active: true; dimmed: true }

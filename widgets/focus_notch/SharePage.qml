@@ -1,13 +1,15 @@
 import QtQuick
 import "../../services"
 
-// The Share page of the focus notch: the files queued for a LocalSend send, each with a
-// remove x, and cancel and send under them. A file dropped on the page joins the queue.
+// The Share page of the focus notch: the files queued for a Taildrop send, each with a
+// remove x, target device switcher, and cancel/send under them. A file dropped on the page joins the queue.
 Item {
     id: page
 
     readonly property int pad: 18
     readonly property int actionsH: 28
+
+    onVisibleChanged: if (visible) ShareService.refreshTargets()
 
     // the queued files as tiles, wrapping; the area is clipped so a long queue scrolls away
     Item {
@@ -87,24 +89,74 @@ Item {
         }
     }
 
-    // why nothing went, or what is going: shown bottom-left, beside the actions
-    Text {
+    // target device switcher + status: shown bottom-left, beside the actions
+    Row {
         anchors.left: parent.left
         anchors.leftMargin: page.pad
         anchors.right: actions.left
         anchors.rightMargin: 10
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 14
-        elide: Text.ElideRight
-        text: ShareService.expanding ? "Preparing files…"
-            : ShareService.sending ? "Sending…"
-            : ShareService.selectedDevice === "" ? "set shareDevice in settings"
-            : ShareService.lastError !== "" ? ShareService.lastError
-            : ShareService.queuedFiles.length > 0 ? ShareService.totalFileCount + " files (" + ShareService.formatSize(ShareService.totalSize) + ")"
-            : ""
-        color: Qt.alpha(Theme.fg, 0.5)
-        font.family: Theme.fontFamilySans
-        font.pixelSize: Theme.fs(11)
+        anchors.bottomMargin: 10
+        height: page.actionsH
+        spacing: 8
+
+        Rectangle {
+            id: targetChip
+            visible: ShareService.selectedDevice !== ""
+            anchors.verticalCenter: parent.verticalCenter
+            height: 22
+            width: Math.min(180, targetRow.implicitWidth + 16)
+            radius: Theme.full(height)
+            color: Qt.alpha(Theme.fg, targetMa.containsMouse && ShareService.targets.length > 1 ? 0.14 : 0.08)
+            Behavior on color { ColorAnimation { duration: 120 } }
+
+            Row {
+                id: targetRow
+                anchors.centerIn: parent
+                spacing: 6
+
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 6
+                    height: 6
+                    radius: Theme.full(width)
+                    color: ShareService.selectedTarget && ShareService.selectedTarget.online
+                        ? Theme.green : Theme.disabled
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(148, implicitWidth)
+                    elide: Text.ElideRight
+                    text: ShareService.selectedTargetLabel
+                    color: Qt.alpha(Theme.fg, 0.8)
+                    font.family: Theme.fontFamilySans
+                    font.pixelSize: Theme.fs(10)
+                }
+            }
+
+            MouseArea {
+                id: targetMa
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: ShareService.targets.length > 1 ? Qt.PointingHandCursor : Qt.ArrowCursor
+                onClicked: ShareService.cycleTarget()
+            }
+        }
+
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.max(0, parent.width - (targetChip.visible ? targetChip.width + 8 : 0))
+            elide: Text.ElideRight
+            text: ShareService.expanding ? "Preparing files…"
+                : ShareService.sending ? "Sending…"
+                : ShareService.selectedDevice === "" ? "no Taildrop peer"
+                : ShareService.lastError !== "" ? ShareService.lastError
+                : ShareService.queuedFiles.length > 0 ? ShareService.totalFileCount + " files (" + ShareService.formatSize(ShareService.totalSize) + ")"
+                : ""
+            color: Qt.alpha(Theme.fg, 0.5)
+            font.family: Theme.fontFamilySans
+            font.pixelSize: Theme.fs(11)
+        }
     }
 
     Row {

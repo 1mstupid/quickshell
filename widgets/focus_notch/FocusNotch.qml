@@ -63,7 +63,7 @@ Item {
     // "tray", remembered across openings
     // a page the settings turn off is not shown; the first one that is on takes its place
     readonly property string tab: FocusNotchState.pageOn(FocusNotchState.page) ? FocusNotchState.page : (pages[0] ?? "home")
-    readonly property var pages: ["home", "day", "week", "focus", "ports", "usage", "share", "buds", "tray"].filter(FocusNotchState.pageOn)
+    readonly property var pages: ["home", "day", "week", "focus", "ports", "usage", "share", "buds", "tray", "record"].filter(FocusNotchState.pageOn)
     // the strip's tabs, minus the pages the settings turn off
     readonly property var tabList: [{ key: "home", glyph: "󰋜", name: "Home" },
                                     { key: "work", glyph: "󰸗", name: "Work" },
@@ -71,7 +71,8 @@ Item {
                                     { key: "usage", glyph: "󰄧", name: "Usage" },
                                     { key: "share", glyph: "󰈔", name: "Share" },
                                     { key: "buds", glyph: "󰋋", name: "Buds" },
-                                    { key: "tray", glyph: "󰉋", name: "Tray" }].filter(t => FocusNotchState.pageOn(t.key))
+                                    { key: "tray", glyph: "󰉋", name: "Tray" },
+                                    { key: "record", glyph: "󰑊", name: "Record" }].filter(t => FocusNotchState.pageOn(t.key))
     readonly property int pageIndex: Math.max(0, pages.indexOf(tab))
     // Work is Day or Week; the Work tab returns to the one last shown
     property string lastWork: "day"
@@ -107,6 +108,12 @@ Item {
         target: Buds
         property: "watching"
         value: root.stage === "open" && root.tab === "buds"
+    }
+    // Recent recordings list refreshes lazily while the Record page is on screen
+    Binding {
+        target: Recorder
+        property: "watching"
+        value: root.stage === "open" && root.tab === "record"
     }
     onStageChanged: if (stage === "open") keyHost.forceActiveFocus()
     // 0 = the bar pill, 1 = the strip; 0 = the strip, 1 = the full panel
@@ -182,9 +189,22 @@ Item {
         return fmtClock(leftMs) + " left" + (TaskFocus.running
             ? "  ·  ends " + Qt.formatTime(new Date(TaskFocus.now + leftMs), "HH:mm") : "")
     }
-    readonly property string nextText: nextRow !== null
-        ? "Next: " + nextRow.title + (nextRow.time !== "" && !nextRow.late ? "  " + nextRow.time : "")
-        : "Nothing else today"
+    readonly property var focusSubtasks: TaskFocus.item && Array.isArray(TaskFocus.item.subtasks) ? TaskFocus.item.subtasks : []
+    readonly property int focusSubTotal: focusSubtasks.length
+    readonly property int focusSubDone: TaskFocus.item ? (TaskFocus.item.subDone || 0) : 0
+    readonly property real focusSubProgress: TaskFocus.item ? (TaskFocus.item.subProgress || 0) : 0
+    readonly property var focusNextSub: focusSubtasks.find(s => !s.done) ?? null
+
+    readonly property string nextText: {
+        if (focusOn && focusSubTotal > 0) {
+            if (focusNextSub)
+                return focusSubDone + "/" + focusSubTotal + "  ·  " + (focusNextSub.order + 1) + ". " + focusNextSub.displayTitle
+            return focusSubDone + "/" + focusSubTotal + " steps done"
+        }
+        return nextRow !== null
+            ? "Next: " + nextRow.title + (nextRow.time !== "" && !nextRow.late ? "  " + nextRow.time : "")
+            : "Nothing else today"
+    }
     // The time tracked: tasks due today with time on them (and the one in focus,
     // live), against the minutes the schedule planned for them, and the total for
     // today and for this week, Monday to Sunday like the Usage page. The
@@ -275,17 +295,38 @@ Item {
         return est > 0 ? fmtMin(est) : ""
     }
 
-    // starts timing a row; a block of the schedule becomes a task first
+    // ensures a row (task or unmaterialized schedule slot) exists in todo.md and returns its task
+    function ensureTask(r) {
+        if (r.task)
+            return r.task
+        return Todo.materialize(r, false, Schedule.subtasksFor(r.title))
+    }
+
+    // subtask summary for a row (materialized task, or preview from schedule.md ## Subtasks)
+    function rowSubInfo(r) {
+        if (r.task && r.task.subTotal > 0)
+            return { done: r.task.subDone, total: r.task.subTotal, progress: r.task.subProgress, template: false }
+        if (r.kind === "slot") {
+            const tmpl = Schedule.subtasksFor(r.title)
+            if (tmpl.length > 0)
+                return { done: 0, total: tmpl.length, progress: 0, template: true }
+        }
+        return { done: 0, total: 0, progress: 0, template: false }
+    }
+
+    // starts timing a row; a block of the schedule becomes a task first (with any template subtasks)
     function focusRow(r) {
         if (r.kind === "slot")
-            Todo.materialize(r, false)
+            Todo.materialize(r, false, Schedule.subtasksFor(r.title))
         TaskFocus.focus(r)
     }
 
-    // A task clears once half its expected time is spent. Expected time is the
-    // =estimate typed on the task, else the length of its schedule block; a task
-    // with neither clears at any time.
-    function clearableAt(planned, spentMin) {
+    // A task clears once half its expected time is spent OR half its subtasks/sets are done.
+    // Expected time is the =estimate typed on the task, else the length of its schedule block;
+    // a task with neither clears at any time.
+    function clearableAt(planned, spentMin, subTotal, subProgress) {
+        if (subTotal > 0 && subProgress >= 0.5)
+            return true
         return planned === 0 || spentMin >= planned / 2
     }
 
@@ -296,19 +337,23 @@ Item {
 
     function rowClearable(r) {
         const planned = r.task && r.task.estimate > 0 ? r.task.estimate : Schedule.minutesFor(r.title)
-        return clearableAt(planned, rowSpentMin(r))
+        const subTotal = r.task ? (r.task.subTotal || 0) : 0
+        const subProgress = r.task ? (r.task.subProgress || 0) : 0
+        return clearableAt(planned, rowSpentMin(r), subTotal, subProgress)
     }
 
     readonly property bool focusClearable: focusOn && clearableAt(
         TaskFocus.item && TaskFocus.item.estimate > 0 ? TaskFocus.item.estimate : Schedule.minutesFor(TaskFocus.title),
-        (TaskFocus.item ? TaskFocus.item.spent : 0) + TaskFocus.elapsedMs / 60000)
+        (TaskFocus.item ? TaskFocus.item.spent : 0) + TaskFocus.elapsedMs / 60000,
+        focusSubTotal,
+        focusSubProgress)
 
     // ticks a row; a block of the schedule is added to the file already ticked
     function tickRow(r) {
         if (!rowClearable(r))
             return
         if (r.kind === "slot")
-            Todo.materialize(r, true)
+            Todo.materialize(r, true, Schedule.subtasksFor(r.title))
         else
             Todo.toggle(r.task)
     }
@@ -316,7 +361,7 @@ Item {
     // ── Open / close ───────────────────────────────────────────────────────
     // the pill is free, or still ours while the strip closes, so a reopen is not held back
     readonly property bool canTake: (PillState.owner === "" || PillState.owner === "focus")
-        && !Overview.open && FocusNotchState.available
+        && !Overview.open && !FocusMode.active && FocusNotchState.available
 
     // The open sound plays when the strip reaches full size for its stage, not when it starts,
     // so a pointer that leaves early makes no sound: a stopped animation never finishes.
@@ -575,7 +620,7 @@ Item {
         height: root.shrinking
             ? PillState.pillHeight + (root.openH - PillState.pillHeight) * Math.max(0, root.shrinkP)
             : startH + (root.openH - startH) * Math.max(0, root.expand)
-        x: (root.width - width) / 2
+        x: Math.round((root.width - width) / 2)
         // In filled-bar style, float cleanly clear of the bar strip so there is no overlapping seam line.
         y: UserSettings.filledBar
             ? (UserSettings.atBottom
@@ -632,7 +677,8 @@ Item {
                 if (root.tab === "tray") {
                     trayPage.stepBy(-1)
                     event.accepted = true
-                } else if (root.tab === "home" && homePage.handleKey(event)) {
+                } else if ((root.tab === "home" && homePage.handleKey(event))
+                        || (root.tab === "day" && dayPage.handleKey(event))) {
                     event.accepted = true
                 }
             }
@@ -640,7 +686,8 @@ Item {
                 if (root.tab === "tray") {
                     trayPage.stepBy(1)
                     event.accepted = true
-                } else if (root.tab === "home" && homePage.handleKey(event)) {
+                } else if ((root.tab === "home" && homePage.handleKey(event))
+                        || (root.tab === "day" && dayPage.handleKey(event))) {
                     event.accepted = true
                 }
             }
@@ -651,7 +698,8 @@ Item {
                 } else if ((root.tab === "home" && homePage.handleKey(event))
                         || (root.tab === "day" && dayPage.handleKey(event))
                         || (root.tab === "focus" && focusPage.handleKey(event))
-                        || (root.tab === "ports" && portsPage.handleKey(event))) {
+                        || (root.tab === "ports" && portsPage.handleKey(event))
+                        || (root.tab === "record" && recordPage.handleKey(event))) {
                     event.accepted = true
                 }
             }
@@ -674,16 +722,16 @@ Item {
                         return
                     }
                 }
-                if (root.tab === "home"
+                if ((root.tab === "home" || root.tab === "day")
                         && (event.modifiers === Qt.NoModifier || event.modifiers === Qt.ShiftModifier)
-                        && homePage.handleKey(event)) {
+                        && (root.tab === "home" ? homePage.handleKey(event) : dayPage.handleKey(event))) {
                     event.accepted = true
                     return
                 }
                 if (event.modifiers === Qt.NoModifier) {
-                    if ((root.tab === "day" && dayPage.handleKey(event))
-                            || (root.tab === "focus" && focusPage.handleKey(event))
-                            || (root.tab === "ports" && portsPage.handleKey(event))) {
+                    if ((root.tab === "focus" && focusPage.handleKey(event))
+                            || (root.tab === "ports" && portsPage.handleKey(event))
+                            || (root.tab === "record" && recordPage.handleKey(event))) {
                         event.accepted = true
                         return
                     }
@@ -717,7 +765,8 @@ Item {
                     event.accepted = true
                 } else if ((root.tab === "home" && homePage.handleKey(event))
                         || (root.tab === "day" && dayPage.handleKey(event))
-                        || (root.tab === "ports" && portsPage.handleKey(event))) {
+                        || (root.tab === "ports" && portsPage.handleKey(event))
+                        || (root.tab === "record" && recordPage.handleKey(event))) {
                     event.accepted = true
                 }
             }
@@ -727,7 +776,8 @@ Item {
                     event.accepted = true
                 } else if ((root.tab === "home" && homePage.handleKey(event))
                         || (root.tab === "day" && dayPage.handleKey(event))
-                        || (root.tab === "ports" && portsPage.handleKey(event))) {
+                        || (root.tab === "ports" && portsPage.handleKey(event))
+                        || (root.tab === "record" && recordPage.handleKey(event))) {
                     event.accepted = true
                 }
             }
@@ -796,16 +846,19 @@ Item {
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
                     }
-                    // progress through the planned time, only for a block of the schedule
+                    // progress through planned time or subtasks
                     Rectangle {
-                        visible: root.plannedMin > 0
+                        visible: root.plannedMin > 0 || root.focusSubTotal > 0
                         width: parent.width
                         height: 3
                         radius: Theme.r(1.5)
                         color: Qt.alpha(Theme.fg, 0.15)
 
                         Rectangle {
-                            width: parent.width * root.planFraction
+                            width: parent.width * (root.focusSubTotal > 0 && root.plannedMin <= 0
+                                ? root.focusSubProgress
+                                : root.focusSubTotal > 0 ? Math.max(root.planFraction, root.focusSubProgress)
+                                : root.planFraction)
                             height: parent.height
                             radius: parent.radius
                             color: root.tint
@@ -1288,7 +1341,7 @@ Item {
                 height: panel.height - y
             }
 
-            // ── Share: the files queued for a LocalSend send ───────────────
+            // ── Share: the files queued for a Taildrop send ────────────────
             SharePage {
                 visible: root.tab === "share"
                 y: 40
@@ -1310,6 +1363,16 @@ Item {
                 id: trayPage
                 visible: root.tab === "tray"
                 y: 40
+                width: panel.width
+                height: panel.height - y
+            }
+
+            // ── Record: GPU screen, isolated window (portal) & region capture ──
+            RecordPage {
+                id: recordPage
+                notch: root
+                visible: root.tab === "record"
+                y: 44
                 width: panel.width
                 height: panel.height - y
             }

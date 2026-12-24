@@ -244,6 +244,31 @@ Item {
                 ctx.closePath()
             }
 
+            const traceExposed = () => {
+                ctx.beginPath()
+                if (sh > 0) {
+                    ctx.moveTo(bw + sh, 0)
+                    ctx.quadraticCurveTo(bw, 0, bw, sh)
+                } else {
+                    ctx.moveTo(bw, 0)
+                }
+                if (r > 0) {
+                    ctx.lineTo(bw, bh - r)
+                    ctx.quadraticCurveTo(bw, bh, bw - r, bh)
+                    ctx.lineTo(r, bh)
+                    ctx.quadraticCurveTo(0, bh, 0, bh - r)
+                } else {
+                    ctx.lineTo(bw, bh)
+                    ctx.lineTo(0, bh)
+                }
+                if (sh > 0) {
+                    ctx.lineTo(0, sh)
+                    ctx.quadraticCurveTo(0, 0, -sh, 0)
+                } else {
+                    ctx.lineTo(0, 0)
+                }
+            }
+
             trace()
             ctx.fillStyle = String(bg)
             ctx.fill()
@@ -265,25 +290,20 @@ Item {
             // Hairline edge (Liquid glass, Soft skin, or Default glow hairline), omitting the flush screen edge.
             if (glowOn || softEdge || glassEdge) {
                 ctx.save()
-                ctx.beginPath()
-                ctx.rect(-sh - 1, 1, bw + 2 * sh + 2, bh + 1)
-                ctx.clip()
-                trace()
+                traceExposed()
                 ctx.lineWidth = 1
                 ctx.strokeStyle = String(hairlineCol)
                 ctx.stroke()
                 ctx.restore()
             }
 
-            // Outlined skin (16-bit / Border setting): inner border omitting the flush screen edge.
+            // Outlined skin (16-bit / Border setting): inner border omitting the flush screen edge,
+            // reaching y=0 cleanly so corners join ScreenBorder without a gap.
             if (outlined) {
                 ctx.save()
                 trace()
                 ctx.clip()
-                ctx.beginPath()
-                ctx.rect(-sh - 1, outlineW, bw + 2 * sh + 2, bh + 1)
-                ctx.clip()
-                trace()
+                traceExposed()
                 ctx.lineWidth = 2 * outlineW
                 ctx.strokeStyle = String(outlineCol)
                 ctx.stroke()

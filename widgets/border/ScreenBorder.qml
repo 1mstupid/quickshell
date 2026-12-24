@@ -11,8 +11,11 @@ Canvas {
     property bool isOrigin: false
     // Live [x, width] spans along the bar edge from Bar.qml (`notchSpans`).
     property var barSpans: []
+    // Side-edge heights covered by corner-attached left/right bar notches (0 for islands or hidden).
+    property real leftCornerHeight: 0
+    property real rightCornerHeight: 0
 
-    visible: UserSettings.barStyle === "notch" && !Overview.open
+    visible: UserSettings.barStyle === "notch" && !Overview.open && !FocusMode.active
 
     readonly property int thickness: 2
     // the inner corners' radius (squared by a skin with radiusScale 0, e.g. 16-bit)
@@ -20,6 +23,9 @@ Canvas {
     readonly property real t: thickness
     readonly property real r: corner
     readonly property real inset: r > 0 ? t : 0
+    // On square outlined skins (16-bit), match the dark backing strip to the outline width
+    // so no stray black strip peeks inside a thin border and thicker borders stay evenly backed.
+    readonly property real frameT: (outlined && r === 0) ? bw : t
     readonly property color fillCol: Qt.alpha(Theme.notchBg, Theme.barAlpha)
     readonly property bool outlined: Theme.outlined
     readonly property real bw: Theme.outlineWidth
@@ -31,12 +37,15 @@ Canvas {
     onHeightChanged: requestPaint()
     onTChanged: requestPaint()
     onRChanged: requestPaint()
+    onFrameTChanged: requestPaint()
     onFillColChanged: requestPaint()
     onOutlinedChanged: requestPaint()
     onBwChanged: requestPaint()
     onColChanged: requestPaint()
     onAtBottomChanged: requestPaint()
     onBarSpansChanged: requestPaint()
+    onLeftCornerHeightChanged: requestPaint()
+    onRightCornerHeightChanged: requestPaint()
     onCutsRevChanged: requestPaint()
     onVisibleChanged: if (visible) requestPaint()
 
@@ -66,23 +75,30 @@ Canvas {
             ctx.closePath()
         }
 
-        // 1. Filled screen frame with rounded inner corners (fill + destination-out cutout)
-        ctx.fillStyle = String(fillCol)
-        ctx.fillRect(0, 0, w, h)
-        ctx.save()
-        ctx.globalCompositeOperation = "destination-out"
-        ctx.beginPath()
-        traceInner(t, t, w - 2 * t, h - 2 * t, r)
-        ctx.fillStyle = "#000000"
-        ctx.fill()
-        ctx.restore()
+        // 1. Filled screen frame (with rounded inner corners when r > 0)
+        if (frameT > 0) {
+            ctx.fillStyle = String(fillCol)
+            ctx.fillRect(0, 0, w, h)
+            ctx.save()
+            ctx.globalCompositeOperation = "destination-out"
+            ctx.beginPath()
+            traceInner(frameT, frameT, w - 2 * frameT, h - 2 * frameT, r)
+            ctx.fillStyle = "#000000"
+            ctx.fill()
+            ctx.restore()
+        }
 
-        // Gather live bar-edge spans + any flush edge-panel cuts on the origin screen
+        // Gather live bar-edge spans, corner notch side spans, and flush edge-panel cuts
         const edgeSpans = { top: [], bottom: [], left: [], right: [] }
         const barEdge = atBottom ? "bottom" : "top"
         const spans = Array.isArray(barSpans) ? barSpans : []
         for (const [cx, cw] of spans)
             if (cw > 0) edgeSpans[barEdge].push([cx, cw])
+
+        if (leftCornerHeight > 0)
+            edgeSpans.left.push([atBottom ? h - leftCornerHeight : 0, leftCornerHeight])
+        if (rightCornerHeight > 0)
+            edgeSpans.right.push([atBottom ? h - rightCornerHeight : 0, rightCornerHeight])
 
         if (isOrigin) {
             const pc = PillState.panelCuts
@@ -93,11 +109,28 @@ Canvas {
             }
         }
 
-        // Clear the 2px filled frame across notch/panel spans so translucent notches never double-blend
-        for (const [cx, cw] of edgeSpans.top)    ctx.clearRect(Math.round(cx), 0, Math.round(cw), t)
-        for (const [cx, cw] of edgeSpans.bottom) ctx.clearRect(Math.round(cx), h - t, Math.round(cw), t)
-        for (const [cy, ch] of edgeSpans.left)   ctx.clearRect(0, Math.round(cy), t, Math.round(ch))
-        for (const [cy, ch] of edgeSpans.right)  ctx.clearRect(w - t, Math.round(cy), t, Math.round(ch))
+        const spanBounds = (start, len) => {
+            const a = Math.round(start)
+            const b = Math.round(start + len)
+            return [a, Math.max(0, b - a)]
+        }
+
+        // Clear the filled frame across notch/panel spans so translucent notches never double-blend
+        const ft = Math.ceil(frameT)
+        if (ft > 0) {
+            for (const [cx, cw] of edgeSpans.top)    { const [a, l] = spanBounds(cx, cw); if (l > 0) ctx.clearRect(a, 0, l, ft) }
+            for (const [cx, cw] of edgeSpans.bottom) { const [a, l] = spanBounds(cx, cw); if (l > 0) ctx.clearRect(a, h - ft, l, ft) }
+            for (const [cy, ch] of edgeSpans.left)   { const [a, l] = spanBounds(cy, ch); if (l > 0) ctx.clearRect(0, a, ft, l) }
+            for (const [cy, ch] of edgeSpans.right)  { const [a, l] = spanBounds(cy, ch); if (l > 0) ctx.clearRect(w - ft, a, ft, l) }
+        }
+        if (r > 0) {
+            const cornerSize = Math.ceil(frameT + r)
+            const cornerY = atBottom ? h - cornerSize : 0
+            if (leftCornerHeight >= cornerSize)
+                ctx.clearRect(0, cornerY, cornerSize, cornerSize)
+            if (rightCornerHeight >= cornerSize)
+                ctx.clearRect(w - cornerSize, cornerY, cornerSize, cornerSize)
+        }
 
         // 2. Optional crisp border outline (16-bit skin or Border setting)
         if (!outlined)
@@ -119,26 +152,20 @@ Canvas {
         ctx.stroke()
         ctx.restore()
 
-        // Open the outline along every edge where a notch island or flush panel attaches
-        for (const [cx, cw] of edgeSpans.top) {
-            const x0 = Math.round(cx)
-            const gw = Math.round(cw) - 2 * bw
-            if (gw > 0) ctx.clearRect(x0 + bw, inset, gw, bw)
-        }
-        for (const [cx, cw] of edgeSpans.bottom) {
-            const x0 = Math.round(cx)
-            const gw = Math.round(cw) - 2 * bw
-            if (gw > 0) ctx.clearRect(x0 + bw, h - inset - bw, gw, bw)
-        }
-        for (const [cy, ch] of edgeSpans.left) {
-            const y0 = Math.round(cy)
-            const gh = Math.round(ch) - 2 * bw
-            if (gh > 0) ctx.clearRect(inset, y0 + bw, bw, gh)
-        }
-        for (const [cy, ch] of edgeSpans.right) {
-            const y0 = Math.round(cy)
-            const gh = Math.round(ch) - 2 * bw
-            if (gh > 0) ctx.clearRect(w - inset - bw, y0 + bw, bw, gh)
+        // Open the outline cleanly across every attached notch or flush panel span;
+        // Notch and PanelFrame paint their own perpendicular borders all the way to the screen edge.
+        const obw = Math.ceil(bw)
+        for (const [cx, cw] of edgeSpans.top)    { const [a, l] = spanBounds(cx, cw); if (l > 0) ctx.clearRect(a, inset, l, obw) }
+        for (const [cx, cw] of edgeSpans.bottom) { const [a, l] = spanBounds(cx, cw); if (l > 0) ctx.clearRect(a, h - inset - obw, l, obw) }
+        for (const [cy, ch] of edgeSpans.left)   { const [a, l] = spanBounds(cy, ch); if (l > 0) ctx.clearRect(inset, a, obw, l) }
+        for (const [cy, ch] of edgeSpans.right)  { const [a, l] = spanBounds(cy, ch); if (l > 0) ctx.clearRect(w - inset - obw, a, obw, l) }
+        if (r > 0) {
+            const cornerSize = Math.ceil(inset + r + obw)
+            const cornerY = atBottom ? h - cornerSize : 0
+            if (leftCornerHeight >= cornerSize)
+                ctx.clearRect(0, cornerY, cornerSize, cornerSize)
+            if (rightCornerHeight >= cornerSize)
+                ctx.clearRect(w - cornerSize, cornerY, cornerSize, cornerSize)
         }
     }
 }

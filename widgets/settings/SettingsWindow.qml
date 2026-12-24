@@ -41,7 +41,7 @@ PanelWindow {
     // Currently visible rows on the active page (for keyboard navigation).
     readonly property var visibleRows: rows.filter(s =>
         Schema.appliesTo(s, UserSettings.barStyle)
-        && (!s.requires || UserSettings[s.requires] === true)
+        && Schema.requirementsMet(s, UserSettings)
     )
     property int selectedRow: 0
     readonly property string selectedKey: visibleRows.length > 0
@@ -116,6 +116,8 @@ PanelWindow {
     property real t: 0
 
     function open() {
+        if (FocusMode.active)
+            return
         if (!visible)
             Sounds.play("open-settings")
         visible = true
@@ -186,6 +188,14 @@ PanelWindow {
         target: PillState
         function onLockingChanged() {
             if (PillState.locking && root.visible)
+                root.close()
+        }
+    }
+
+    Connections {
+        target: FocusMode
+        function onActiveChanged() {
+            if (FocusMode.active && root.visible)
                 root.close()
         }
     }
@@ -453,7 +463,7 @@ PanelWindow {
                                 // hidden, not taken out of the model, so that the row of
                                 // the bar style is not rebuilt under the click that changes it
                                 visible: Schema.appliesTo(modelData, UserSettings.barStyle)
-                                    && (!modelData.requires || UserSettings[modelData.requires] === true)
+                                    && Schema.requirementsMet(modelData, UserSettings)
 
                                 // a thin rule between the rows
                                 Rectangle {
@@ -487,6 +497,87 @@ PanelWindow {
                 BarOrder {
                     visible: root.group === "bar"
                     width: parent.width
+                }
+
+                // Actions footer for Window Manager overrides (reset defaults / inspect override file)
+                Row {
+                    visible: root.group === "wm"
+                    width: parent.width
+                    spacing: 8
+
+                    Rectangle {
+                        height: 32
+                        width: resetRow.implicitWidth + 24
+                        radius: Theme.r(10)
+                        color: resetMa.containsMouse ? Qt.alpha(Theme.fg, 0.14) : Qt.alpha(Theme.fg, 0.08)
+                        border.width: Theme.softSkin ? Theme.bw(1) : 0
+                        border.color: Theme.surfaceBorder
+                        Behavior on color { ColorAnimation { duration: 120 } }
+
+                        Row {
+                            id: resetRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "󰑓"
+                                color: Theme.fg
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.iconSm
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Reset defaults"
+                                color: Theme.fg
+                                font.family: Theme.fontFamilySans
+                                font.pixelSize: Theme.fs(12)
+                            }
+                        }
+                        MouseArea {
+                            id: resetMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: HyprOverrides.resetDefaults()
+                        }
+                    }
+
+                    Rectangle {
+                        height: 32
+                        width: openFileRow.implicitWidth + 24
+                        radius: Theme.r(10)
+                        color: openFileMa.containsMouse ? Qt.alpha(Theme.fg, 0.14) : Qt.alpha(Theme.fg, 0.08)
+                        border.width: Theme.softSkin ? Theme.bw(1) : 0
+                        border.color: Theme.surfaceBorder
+                        Behavior on color { ColorAnimation { duration: 120 } }
+
+                        Row {
+                            id: openFileRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "󰏫"
+                                color: Theme.fg
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.iconSm
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Open hypr-overrides.lua"
+                                color: Theme.fg
+                                font.family: Theme.fontFamilySans
+                                font.pixelSize: Theme.fs(12)
+                            }
+                        }
+                        MouseArea {
+                            id: openFileMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: HyprOverrides.openFile()
+                        }
+                    }
                 }
             }
         }

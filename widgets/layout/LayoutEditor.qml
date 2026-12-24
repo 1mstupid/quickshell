@@ -120,7 +120,13 @@ PanelWindow {
 
     IpcHandler {
         target: "layout"
-        function toggle(): void { root.editing = !root.editing }
+        function toggle(): void {
+            if (FocusMode.active) {
+                root.editing = false
+                return
+            }
+            root.editing = !root.editing
+        }
     }
 
     // where a w x h box sits for an anchor and cell offset, as the compositor
