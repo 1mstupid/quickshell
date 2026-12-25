@@ -25,7 +25,9 @@ Singleton {
 
     readonly property string path: Quickshell.env("HOME") + "/.local/state/lumin/layout.json"
 
-    readonly property int cell: Math.round(20 * Theme.autoScale)
+    // Fixed 20px logical grid cell: desktop widgets stay 240px logical wide across scales,
+    // so shrinking `cell` below 20px on 720p/1.5x screens would overlap neighbouring slots.
+    readonly property int cell: 20
     // the least room between two widgets, and where the edit mode's guides settle them
     readonly property int gap: cell
     readonly property var corners: ["top-left", "top-right", "bottom-left", "bottom-right", "bottom-center"]
@@ -61,6 +63,15 @@ Singleton {
 
     property var entries: ({})
 
+    // Edge-docked widgets: stick flush to the left/right border in `notch` style
+    // and float beside the edge in `pill` and `bar` styles. Stored in layout.json as
+    // `{ "edge": "left"|"right", "edgePos": 0..1, "visible": true }`.
+    readonly property var edgeWidgets: ["quota"]
+    readonly property var edgeDefaults: ({
+        quota: { edge: "right", pos: 0.42 }
+    })
+    readonly property int edgeFloatGap: 10
+
     // the widgets that draw themselves at their scale, and the range it is held to
     readonly property var scalable: ["clock", "lyrics", "media"]
     readonly property real minScale: 0.75
@@ -84,17 +95,17 @@ Singleton {
     // what config.toml says, for a widget with no `visible` of its own
     readonly property var legacy: ({
         todo: UserSettings.todoWidget,
-        journal: true,
+        journal: UserSettings.journalWidget,
         habits: UserSettings.habitsWidget,
         focus: UserSettings.focusWidget,
         usage: UserSettings.usageRing,
         study: UserSettings.studyWidget,
         clock: UserSettings.clockWidget,
-        progress: false,
-        metrics: false,
+        progress: UserSettings.progressWidget,
+        metrics: UserSettings.metricsWidget,
         quota: UserSettings.quotaWidget,
         media: UserSettings.mediaWidget,
-        lyrics: false
+        lyrics: UserSettings.lyricsWidget
     })
 
     function parse(t) {
@@ -108,6 +119,21 @@ Singleton {
     }
 
     function isFrame(id) { return /^frame-[0-9]+$/.test(id) }
+    function isEdge(id) { return edgeWidgets.includes(id) }
+
+    function edgeOf(id) {
+        const e = entries[id]
+        if (e && (e.edge === "left" || e.edge === "right"))
+            return e.edge
+        return edgeDefaults[id]?.edge ?? "right"
+    }
+
+    function edgePosOf(id) {
+        const e = entries[id]
+        if (e && typeof e.edgePos === "number" && isFinite(e.edgePos))
+            return Math.max(0, Math.min(1, e.edgePos))
+        return edgeDefaults[id]?.pos ?? 0.42
+    }
 
     // `frames` only changes when one is added or removed, so that moving or
     // resizing a widget does not build the frame windows and outlines again
@@ -133,11 +159,15 @@ Singleton {
         const e = entries[id]
         if (e && typeof e[key] === "number" && isFinite(e[key]) && e[key] >= 0)
             return e[key]
-        // the study widget shares the usage widget's corner, the clock the todo widget's,
-        // progress the habits' and metrics the pomodoro's, so until placed each starts one
-        // cell in from that neighbour, which is 240 px wide
-        if (["study", "clock", "progress", "metrics", "quota"].includes(id) && key === "x" && !(e && e.anchor))
-            return Math.ceil(240 / cell) + 1
+        // Until explicitly placed, co-located corner widgets get non-overlapping default slots:
+        // horizontal neighbours sit one cell past a 240px widget; vertical stack neighbours
+        // (journal above usage, metrics above focus) sit cleanly clear of the card below them.
+        if (!(e && e.anchor)) {
+            if (key === "x" && ["study", "clock", "progress", "quota"].includes(id))
+                return Math.ceil(240 / cell) + 1
+            if (key === "y" && (id === "journal" || id === "metrics"))
+                return Math.ceil(190 / cell)
+        }
         return 0
     }
 
@@ -235,7 +265,22 @@ Singleton {
         write(next)
     }
 
+    // restores a previously removed frame entry (used by LayoutEditor undo)
+    function restoreFrame(id, entry) {
+        if (!id || !entry)
+            return
+        const next = Object.assign({}, entries)
+        next[id] = Object.assign({}, entry)
+        write(next)
+    }
+
     function place(id, anchor, x, y) { save(id, { anchor: anchor, x: x, y: y }) }
+    function placeEdge(id, edge, pos) {
+        save(id, {
+            edge: edge === "left" ? "left" : "right",
+            edgePos: Math.max(0, Math.min(1, Number(pos.toFixed(4))))
+        })
+    }
     function toggle(id) { if (!FocusMode.active) save(id, { visible: !shownRaw(id) }) }
     function resize(id, scale) { save(id, { scale: clampScale(id, scale) }) }
 
@@ -245,9 +290,40 @@ Singleton {
     function hasTop(id) { return anchor(id).startsWith("top") }
     function hasBottom(id) { return anchor(id).startsWith("bottom") }
 
+    // Clearance reserved on whichever edge holds the bar so desktop widgets
+    // (which use ExclusionMode.Ignore on the Bottom layer) never sit underneath it.
+    readonly property int barClearance: {
+        if (!PillState.barShown)
+            return 0
+        const gap = UserSettings.pill ? 8 : UserSettings.barGap
+        return Math.round(gap + Theme.effectiveBarHeight)
+    }
+    readonly property int topInset: Theme.edgeInset + (!UserSettings.atBottom ? barClearance : 0)
+    readonly property int bottomInset: Theme.edgeInset + (UserSettings.atBottom ? barClearance : 0)
+    function edgeInsetYForAnchor(anchorName) {
+        return anchorName.startsWith("top") ? topInset : bottomInset
+    }
+
+    // Safe top/bottom clearance for edge-docked widgets so concave notch shoulders
+    // never collide with the bar, its corner notches, or the screen border's inner radius.
+    readonly property int edgeClearTop: Math.max(topInset + 8, Math.round(Theme.r(12) + Theme.r(16) + 12))
+    readonly property int edgeClearBottom: Math.max(bottomInset + 8, Math.round(Theme.r(12) + Theme.r(16) + 12))
+
+    function edgeX(id, screenW, dockW) {
+        const flush = UserSettings.barStyle === "notch"
+        const gap = flush ? 0 : edgeFloatGap
+        return edgeOf(id) === "left" ? gap : Math.round(screenW - dockW - gap)
+    }
+
+    function edgeY(id, screenH, dockH) {
+        const minY = edgeClearTop
+        const maxY = Math.max(minY, screenH - edgeClearBottom - dockH)
+        return Math.round(minY + edgePosOf(id) * (maxY - minY))
+    }
+
     // margin from the anchored edges (the other two are ignored by the compositor)
     function insetX(id) { return Math.round(Theme.edgeInset + cells(id, "x") * cell) }
-    function insetY(id) { return Math.round(Theme.edgeInset + cells(id, "y") * cell) }
+    function insetY(id) { return Math.round(edgeInsetYForAnchor(anchor(id)) + cells(id, "y") * cell) }
 
     FileView {
         id: file

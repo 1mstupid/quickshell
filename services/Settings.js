@@ -66,7 +66,7 @@ const SETTINGS = [
     // the filled bar floated off the screen: from its two sides, and from the edge it sits on
     { key: "barOffsetX", type: "number", def: 0, min: 0, max: 800, step: 1, unit: "px", styles: ["bar"], group: "bar", label: "Bar offset X" },
     { key: "barOffsetY", type: "number", def: 0, min: 0, max: 40, step: 1, unit: "px", styles: ["bar"], group: "bar", label: "Bar offset Y" },
-    { key: "islandGap", type: "number", def: 6, min: 0, max: 100, step: 1, unit: "px", styles: ["pill", "notch"], group: "bar", label: "Island spacing" },
+    { key: "islandGap", type: "number", def: 6, min: 0, max: 100, step: 1, unit: "px", styles: ["pill", "notch"], requires: "islands", group: "bar", label: "Island spacing" },
     { key: "wave", type: "bool", def: false, group: "bar", label: "Media Module" },
     { key: "workspaces", type: "bool", def: false, group: "bar", label: "Workspaces Module" },
     { key: "recording", type: "bool", def: false, group: "bar", label: "Recording Module" },
@@ -78,10 +78,10 @@ const SETTINGS = [
     { key: "battery", type: "bool", def: false, group: "bar", label: "Battery Module" },
     // one module with up to four small readouts, each with its own switch
     { key: "statsModule", type: "bool", def: false, group: "bar", label: "Stats Module" },
-    { key: "statNet", type: "bool", def: true, group: "bar", label: "Stats: network speed" },
-    { key: "statCpu", type: "bool", def: true, group: "bar", label: "Stats: processor and memory" },
-    { key: "statDisk", type: "bool", def: false, group: "bar", label: "Stats: disk space free" },
-    { key: "statTemp", type: "bool", def: false, group: "bar", label: "Stats: temperature" },
+    { key: "statNet", type: "bool", def: true, requires: "statsModule", group: "bar", label: "Stats: network speed" },
+    { key: "statCpu", type: "bool", def: true, requires: "statsModule", group: "bar", label: "Stats: processor and memory" },
+    { key: "statDisk", type: "bool", def: false, requires: "statsModule", group: "bar", label: "Stats: disk space free" },
+    { key: "statTemp", type: "bool", def: false, requires: "statsModule", group: "bar", label: "Stats: temperature" },
     { key: "quotaModule", type: "bool", def: true, group: "bar", label: "Quota Module" },
     // apps' tray icons; the strip's "Tray Module" is its page of files
     { key: "systemTray", type: "bool", def: false, group: "bar", label: "System Tray Module" },
@@ -116,6 +116,8 @@ const SETTINGS = [
     panelPosSetting("clipboardPos", "Clipboard", "center"),
     panelPosSetting("layoutPos", "Layout editor", "bottom"),
     panelPosSetting("lumaPos", "Luma panel", "left"),
+    panelPosSetting("trayPos", "Tray panel", "right"),
+    panelPosSetting("musicPos", "Music crate", "right"),
 
     // the shape and type of the shell, apart from its colours (Skins.js lists them)
     { key: "skin", type: "choice", def: "default", group: "appearance", label: "Skin",
@@ -142,7 +144,7 @@ const SETTINGS = [
     { key: "shadowStrength", type: "number", def: 100, min: 20, max: 160, step: 10, unit: "%", requires: "panelShadow", group: "appearance", label: "Shadow strength" },
     // solid border around surfaces (panels, islands, cards and windows), and its thickness in px
     { key: "border", type: "bool", def: false, group: "appearance", label: "Border" },
-    { key: "borderWidth", type: "number", def: 1, min: 0.5, max: 4, step: 0.5, unit: "px", group: "appearance", label: "Border thickness" },
+    { key: "borderWidth", type: "number", def: 1, min: 0.5, max: 4, step: 0.5, unit: "px", requires: "border", group: "appearance", label: "Border thickness" },
 
     // Dynamic Hyprland overrides (~/.local/xdg/config/hypr-overrides.lua, applied live via hyprctl eval)
     { key: "hyprOverrides", type: "bool", def: false, group: "wm", label: "Enable overrides" },
@@ -191,18 +193,25 @@ const SETTINGS = [
     { key: "clockWidget", type: "bool", def: true, layout: "clock", group: "widgets", label: "Clock" },
     // the strip and its modules, one page per module like the bar's modules above
     { key: "focusNotch", type: "bool", def: true, group: "strip", label: "Strip" },
-    { key: "focusHome", type: "bool", def: true, group: "strip", label: "Home Module" },
-    { key: "focusWork", type: "bool", def: true, group: "strip", label: "Work Module" },
-    { key: "focusPorts", type: "bool", def: true, group: "strip", label: "Ports Module" },
-    { key: "focusUsage", type: "bool", def: true, group: "strip", label: "Usage Module" },
-    { key: "focusShare", type: "bool", def: true, group: "strip", label: "Share Module" },
-    { key: "focusBuds", type: "bool", def: true, group: "strip", label: "Buds Module" },
-    { key: "focusTray", type: "bool", def: true, group: "strip", label: "Tray Module" },
-    { key: "focusRecord", type: "bool", def: true, group: "strip", label: "Record Module" },
+    { key: "focusHome", type: "bool", def: true, requires: "focusNotch", group: "strip", label: "Home Module" },
+    { key: "focusWork", type: "bool", def: true, requires: "focusNotch", group: "strip", label: "Work Module" },
+    { key: "focusPorts", type: "bool", def: true, requires: "focusNotch", group: "strip", label: "Ports Module" },
+    { key: "focusUsage", type: "bool", def: true, requires: "focusNotch", group: "strip", label: "Usage Module" },
+    { key: "focusShare", type: "bool", def: true, requires: "focusNotch", group: "strip", label: "Share Module" },
+    { key: "focusBuds", type: "bool", def: true, requires: "focusNotch", group: "strip", label: "Buds Module" },
+    { key: "focusRecord", type: "bool", def: true, requires: "focusNotch", group: "strip", label: "Record Module" },
     { key: "todoWidget", type: "bool", def: true, layout: "todo", group: "widgets", label: "Todo" },
     { key: "habitsWidget", type: "bool", def: true, layout: "habits", group: "widgets", label: "Habits" },
+    { key: "journalWidget", type: "bool", def: true, layout: "journal", group: "widgets", label: "Journal" },
+    { key: "progressWidget", type: "bool", def: false, layout: "progress", group: "widgets", label: "Progress" },
+    { key: "metricsWidget", type: "bool", def: false, layout: "metrics", group: "widgets", label: "Metrics" },
     { key: "mediaWidget", type: "bool", def: true, layout: "media", group: "widgets", label: "Media player" },
+    { key: "lyricsWidget", type: "bool", def: false, layout: "lyrics", group: "widgets", label: "Lyrics" },
     { key: "quotaWidget", type: "bool", def: true, layout: "quota", group: "widgets", label: "AI Quota" },
+    { key: "edgeWidgetLayer", type: "choice", def: "desktop", group: "widgets", label: "Edge widgets layer",
+      options: [{ value: "desktop", label: "Desktop" },
+                { value: "top", label: "On top" },
+                { value: "reserved", label: "Reserved" }] },
 
     // what the control panel offers
     { key: "wifi", type: "bool", def: true, group: "controlCenter", label: "Wi-Fi" },
@@ -231,8 +240,8 @@ const SETTINGS = [
     { key: "lumaAutoActions", type: "bool", def: true, group: "luma", label: "Auto-run shell toggles" },
     { key: "lumaAutoCommands", type: "bool", def: true, group: "luma", label: "Auto-run allowed commands" },
     { key: "lumaFileTree", type: "bool", def: true, group: "luma", label: "File tree awareness" },
-    { key: "lumaFileDepth", type: "number", def: 3, min: 1, max: 5, step: 1, group: "luma", label: "File tree depth" },
-    { key: "lumaFileRoots", type: "text", def: "Documents,Downloads,Videos,Pictures,Desktop,Projects", group: "luma", label: "File tree folders" },
+    { key: "lumaFileDepth", type: "number", def: 3, min: 1, max: 5, step: 1, requires: "lumaFileTree", group: "luma", label: "File tree depth" },
+    { key: "lumaFileRoots", type: "text", def: "Documents,Downloads,Videos,Pictures,Desktop,Projects", requires: "lumaFileTree", group: "luma", label: "File tree folders" },
     { key: "lumaStudyContext", type: "bool", def: true, group: "luma", label: "Todo & schedule context" },
     { key: "lumaScreenVision", type: "bool", def: true, group: "luma", label: "Screen vision (@screen)" },
     { key: "lumaTimeout", type: "number", def: 45, min: 10, max: 120, step: 5, unit: "s", group: "luma", label: "Request timeout" }

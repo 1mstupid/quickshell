@@ -18,12 +18,8 @@ PanelWindow {
     property var modelData
     screen: modelData
 
-    // toggled by: qs ipc call bar toggle
-    property bool shown: true
-    IpcHandler {
-        target: "bar"
-        function toggle(): void { if (!FocusMode.active) root.shown = !root.shown }
-    }
+    // Shared bar visibility across all monitors, toggled by `qs ipc call bar toggle` in PillState.
+    readonly property bool shown: PillState.barShown
 
     anchors { top: !UserSettings.atBottom; bottom: UserSettings.atBottom; left: true; right: true }
 
@@ -228,6 +224,7 @@ PanelWindow {
         anchors.fill: parent
         z: -10
         isOrigin: root.isOrigin
+        screenName: root.modelData ? root.modelData.name : ""
         barSpans: root.notchSpans
         leftCornerHeight: root.leftCornerHeight
         rightCornerHeight: root.rightCornerHeight

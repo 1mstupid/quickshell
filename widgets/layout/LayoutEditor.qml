@@ -71,6 +71,76 @@ PanelWindow {
             selectedId = shownIds[0]
     }
 
+    // Undo buffer for removed ImageFrames (5s window before orphaned copied images are cleaned up).
+    property var removedFrame: null
+    readonly property string frameCachePrefix: Quickshell.env("HOME") + "/.local/state/lumin/frames/"
+
+    Timer {
+        id: frameUndoTimer
+        interval: 5000
+        onTriggered: root.commitRemovedFrame()
+    }
+
+    function commitRemovedFrame() {
+        if (!removedFrame)
+            return
+        const img = removedFrame.entry && typeof removedFrame.entry.image === "string"
+            ? removedFrame.entry.image : ""
+        removedFrame = null
+        frameUndoTimer.stop()
+        if (img.startsWith(frameCachePrefix)) {
+            const stillUsed = Object.keys(WidgetLayout.entries)
+                .some(k => WidgetLayout.entries[k] && WidgetLayout.entries[k].image === img)
+            if (!stillUsed)
+                Quickshell.execDetached(["rm", "-f", img])
+        }
+    }
+
+    function removeFrameWithUndo(id) {
+        if (!WidgetLayout.isFrame(id))
+            return
+        commitRemovedFrame()
+        const snap = WidgetLayout.entries[id] ? Object.assign({}, WidgetLayout.entries[id]) : null
+        WidgetLayout.remove(id)
+        if (snap) {
+            removedFrame = { id: id, entry: snap }
+            frameUndoTimer.restart()
+        }
+    }
+
+    function undoRemovedFrame(): bool {
+        if (!removedFrame)
+            return false
+        const snap = removedFrame
+        removedFrame = null
+        frameUndoTimer.stop()
+        WidgetLayout.restoreFrame(snap.id, snap.entry)
+        selectedId = snap.id
+        focusArea = "canvas"
+        Sounds.play("toggle")
+        return true
+    }
+
+    function ensureDockVisible() {
+        if (root.verticalDock) {
+            const itemH = 62
+            const top = dockIndex * itemH
+            if (top < dockFlick.contentY)
+                dockFlick.contentY = top
+            else if (top + itemH > dockFlick.contentY + dockFlick.height)
+                dockFlick.contentY = Math.max(0, top + itemH - dockFlick.height)
+        } else {
+            const itemW = 56
+            const left = dockIndex * itemW
+            if (left < dockFlick.contentX)
+                dockFlick.contentX = left
+            else if (left + itemW > dockFlick.contentX + dockFlick.width)
+                dockFlick.contentX = Math.max(0, left + itemW - dockFlick.width)
+        }
+    }
+
+    onDockIndexChanged: ensureDockVisible()
+
     onEditingChanged: {
         morph.stop()
         if (editing) {
@@ -81,6 +151,7 @@ PanelWindow {
                 focusArea = "canvas"
             scene.forceActiveFocus()
         } else {
+            commitRemovedFrame()
             guideClear.stop()
             guideX = -1
             guideY = -1
@@ -129,6 +200,57 @@ PanelWindow {
         }
     }
 
+    // Effective layout footprint of a widget window: edge-docked widgets expose their
+    // slim dock dimensions separately from their wider callout-capable PanelWindow.
+    function widgetW(id, win) {
+        if (!win)
+            return 0
+        if (WidgetLayout.isEdge(id) && typeof win.dockWidth === "number" && win.dockWidth > 0)
+            return win.dockWidth
+        return win.implicitWidth
+    }
+    function widgetH(id, win) {
+        if (!win)
+            return 0
+        if (WidgetLayout.isEdge(id) && typeof win.dockHeight === "number" && win.dockHeight > 0)
+            return win.dockHeight
+        return win.implicitHeight
+    }
+
+    // Current screen-space top-left of any widget (corner-anchored or edge-docked).
+    function boxOf(id, win) {
+        const w = widgetW(id, win)
+        const h = widgetH(id, win)
+        if (WidgetLayout.isEdge(id)) {
+            return {
+                x: WidgetLayout.edgeX(id, root.width, w),
+                y: WidgetLayout.edgeY(id, root.height, h)
+            }
+        }
+        return boxAt(WidgetLayout.anchor(id), WidgetLayout.cells(id, "x"), WidgetLayout.cells(id, "y"), w, h)
+    }
+
+    // Snaps an edge widget's dragged top-left (px, py) to the Left or Right edge and clamps vertically,
+    // with a gentle center snap along the vertical axis.
+    function edgeSnap(id, px, py, w, h) {
+        const targetEdge = (px + w / 2) < root.width / 2 ? "left" : "right"
+        const flush = UserSettings.barStyle === "notch"
+        const gap = flush ? 0 : WidgetLayout.edgeFloatGap
+        const tx = targetEdge === "left" ? gap : Math.round(root.width - w - gap)
+        const minY = WidgetLayout.edgeClearTop
+        const maxY = Math.max(minY, root.height - WidgetLayout.edgeClearBottom - h)
+        let ty = Math.min(maxY, Math.max(minY, py))
+        let gy = -1
+        const centerY = Math.round((root.height - h) / 2)
+        if (Math.abs((ty + h / 2) - root.height / 2) <= Math.round(10 * Theme.autoScale)
+                && centerY >= minY && centerY <= maxY) {
+            ty = centerY
+            gy = root.height / 2
+        }
+        const pos = maxY > minY ? (ty - minY) / (maxY - minY) : 0.5
+        return { edge: targetEdge, pos: Math.max(0, Math.min(1, pos)), px: tx, py: Math.round(ty), gy: gy }
+    }
+
     // where a w x h box sits for an anchor and cell offset, as the compositor
     // places it. The outlines and the overlap check both use it, so they agree.
     function boxAt(anchorName, cx, cy, w, h) {
@@ -139,7 +261,7 @@ PanelWindow {
         const center = anchorName === "bottom-center"
         return {
             x: left ? inset + cx * cell : center ? (root.width - w) / 2 : root.width - w - inset - cx * cell,
-            y: top ? inset + cy * cell : root.height - h - inset - cy * cell
+            y: top ? WidgetLayout.topInset + cy * cell : root.height - h - WidgetLayout.bottomInset - cy * cell
         }
     }
 
@@ -148,14 +270,23 @@ PanelWindow {
     function overlapsOther(id, x, y, w, h) {
         // half a pixel of grace, so a box exactly one gap away is not lost to rounding
         const gap = WidgetLayout.gap - 0.5
+        const movingEdge = WidgetLayout.isEdge(id)
         for (const other of WidgetLayout.ids) {
             const win = WidgetLayout.windows[other]
             if (other === id || !win || !WidgetLayout.shown(other) || WidgetLayout.isSticker(other))
                 continue
-            const b = boxAt(WidgetLayout.anchor(other), WidgetLayout.cells(other, "x"),
-                WidgetLayout.cells(other, "y"), win.implicitWidth, win.implicitHeight)
-            if (x < b.x + win.implicitWidth + gap && b.x < x + w + gap
-                    && y < b.y + win.implicitHeight + gap && b.y < y + h + gap)
+            const otherEdge = WidgetLayout.isEdge(other)
+            // Edge widgets only collide with other edge widgets; desktop cards only collide
+            // with edge widgets when edge widgets share the desktop layer.
+            if (movingEdge && !otherEdge)
+                continue
+            if (!movingEdge && otherEdge && UserSettings.edgeWidgetLayer !== "desktop")
+                continue
+            const ow = widgetW(other, win)
+            const oh = widgetH(other, win)
+            const b = boxOf(other, win)
+            if (x < b.x + ow + gap && b.x < x + w + gap
+                    && y < b.y + oh + gap && b.y < y + h + gap)
                 return true
         }
         return false
@@ -181,20 +312,21 @@ PanelWindow {
 
     // one step bigger (1) or smaller (-1). The new size is estimated from the
     // current one, as the widget only has it once it has drawn itself again.
-    function rescale(id, step) {
+    function rescale(id, step): bool {
         const win = WidgetLayout.windows[id]
         const from = WidgetLayout.scaleOf(id)
         const to = WidgetLayout.clampScale(id, from + step * WidgetLayout.scaleStep)
         if (to === from)
-            return
+            return false
         if (to > from && !canResize(id, win.implicitWidth * to / from,
                 win.implicitHeight * to / from, WidgetLayout.shapeOf(id)))
-            return
+            return false
         WidgetLayout.resize(id, to)
+        return true
     }
 
     // a widget's next shape, passing over one that does not fit
-    function reshape(id) {
+    function reshape(id): bool {
         const win = WidgetLayout.windows[id]
         const names = WidgetLayout.shapeNames(id)
         const at = names.indexOf(WidgetLayout.shapeOf(id))
@@ -206,9 +338,10 @@ PanelWindow {
                 : WidgetLayout.shapes[name].map(v => Math.round(v * zoom))
             if (canResize(id, size[0], size[1], name)) {
                 WidgetLayout.save(id, { shape: name })
-                return
+                return true
             }
         }
+        return false
     }
 
     // the free place for a w x h box nearest the middle of the screen, as an anchor
@@ -217,7 +350,7 @@ PanelWindow {
         const cell = WidgetLayout.cell
         const inset = Theme.edgeInset
         const maxX = Math.floor((root.width - w - 2 * inset) / cell)
-        const maxY = Math.floor((root.height - h - 2 * inset) / cell)
+        const maxY = Math.floor((root.height - h - WidgetLayout.topInset - WidgetLayout.bottomInset) / cell)
         let best = null
         for (const anchorName of ["top-left", "top-right", "bottom-left", "bottom-right"]) {
             for (let cx = 0; cx <= maxX; cx++) {
@@ -332,10 +465,12 @@ PanelWindow {
         const sticker = WidgetLayout.isSticker(id)
         const left = px + w / 2 < root.width / 2
         const top = py + h / 2 < root.height / 2
+        const insetY = top ? WidgetLayout.topInset : WidgetLayout.bottomInset
+        const vertSpan = root.height - h - WidgetLayout.topInset - WidgetLayout.bottomInset
         const maxX = Math.max(0, (sticker || snapX) ? (root.width - w - 2 * inset) / cell : Math.floor((root.width - w - 2 * inset) / cell))
-        const maxY = Math.max(0, (sticker || snapY) ? (root.height - h - 2 * inset) / cell : Math.floor((root.height - h - 2 * inset) / cell))
+        const maxY = Math.max(0, (sticker || snapY) ? vertSpan / cell : Math.floor(vertSpan / cell))
         const gx = left ? px - inset : root.width - px - w - inset
-        const gy = top ? py - inset : root.height - py - h - inset
+        const gy = top ? py - insetY : root.height - py - h - insetY
         const cx = Math.min(maxX, Math.max(0, (sticker || snapX) ? gx / cell : Math.round(gx / cell)))
         const cy = Math.min(maxY, Math.max(0, (sticker || snapY) ? gy / cell : Math.round(gy / cell)))
         const anchorName = (top ? "top" : "bottom") + "-" + (left ? "left" : "right")
@@ -358,6 +493,49 @@ PanelWindow {
         const win = WidgetLayout.windows[id]
         if (!win)
             return
+        if (WidgetLayout.isEdge(id)) {
+            const w = widgetW(id, win)
+            const h = widgetH(id, win)
+            const curEdge = WidgetLayout.edgeOf(id)
+            if (dxCells !== 0) {
+                const targetEdge = dxCells < 0 ? "left" : "right"
+                if (targetEdge !== curEdge) {
+                    const pos = WidgetLayout.edgePosOf(id)
+                    const flush = UserSettings.barStyle === "notch"
+                    const gap = flush ? 0 : WidgetLayout.edgeFloatGap
+                    const tx = targetEdge === "left" ? gap : Math.round(root.width - w - gap)
+                    const ty = WidgetLayout.edgeY(id, root.height, h)
+                    if (!overlapsOther(id, tx, ty, w, h)) {
+                        WidgetLayout.placeEdge(id, targetEdge, pos)
+                        Sounds.play("slide")
+                    }
+                }
+                return
+            }
+            if (dyCells !== 0) {
+                const minY = WidgetLayout.edgeClearTop
+                const maxY = Math.max(minY, root.height - WidgetLayout.edgeClearBottom - h)
+                const curY = WidgetLayout.edgeY(id, root.height, h)
+                let ty = Math.min(maxY, Math.max(minY, curY + dyCells * WidgetLayout.cell))
+                let gy = -1
+                const centerY = Math.round((root.height - h) / 2)
+                if (Math.abs((ty + h / 2) - root.height / 2) <= Math.round(10 * Theme.autoScale)
+                        && centerY >= minY && centerY <= maxY) {
+                    ty = centerY
+                    gy = root.height / 2
+                }
+                if (Math.abs(ty - curY) < 0.5)
+                    return
+                const tx = WidgetLayout.edgeX(id, root.width, w)
+                if (!overlapsOther(id, tx, ty, w, h)) {
+                    const pos = maxY > minY ? (ty - minY) / (maxY - minY) : 0.5
+                    WidgetLayout.placeEdge(id, curEdge, pos)
+                    flashGuides(-1, gy)
+                    Sounds.play("slide")
+                }
+            }
+            return
+        }
         const w = win.implicitWidth
         const h = win.implicitHeight
         const cell = WidgetLayout.cell
@@ -403,6 +581,14 @@ PanelWindow {
         const win = WidgetLayout.windows[id]
         if (!win)
             return
+        if (WidgetLayout.isEdge(id)) {
+            const targetEdge = cornerName.endsWith("left") ? "left" : "right"
+            const targetPos = cornerName.startsWith("top") ? 0 : 1
+            WidgetLayout.placeEdge(id, targetEdge, targetPos)
+            flashGuides(-1, -1)
+            Sounds.play("slide")
+            return
+        }
         const w = win.implicitWidth
         const h = win.implicitHeight
         const sticker = WidgetLayout.isSticker(id)
@@ -432,6 +618,11 @@ PanelWindow {
     function handleKey(event): bool {
         const k = event.key
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+        const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+
+        if (((ctrl && k === Qt.Key_Z) || k === Qt.Key_U) && removedFrame !== null) {
+            return undoRemovedFrame()
+        }
 
         if (k === Qt.Key_D) {
             if (focusArea === "dock" && shownIds.length > 0) {
@@ -508,18 +699,18 @@ PanelWindow {
         if (k === Qt.Key_4) { anchorCorner(selectedId, "bottom-right"); return true }
 
         if ((k === Qt.Key_Plus || k === Qt.Key_Equal) && WidgetLayout.canScale(selectedId)) {
-            rescale(selectedId, 1)
-            Sounds.play("slide")
+            if (rescale(selectedId, 1))
+                Sounds.play("slide")
             return true
         }
         if ((k === Qt.Key_Minus || k === Qt.Key_Underscore) && WidgetLayout.canScale(selectedId)) {
-            rescale(selectedId, -1)
-            Sounds.play("slide")
+            if (rescale(selectedId, -1))
+                Sounds.play("slide")
             return true
         }
         if (k === Qt.Key_S && WidgetLayout.shapeNames(selectedId).length > 0) {
-            reshape(selectedId)
-            Sounds.play("toggle")
+            if (reshape(selectedId))
+                Sounds.play("toggle")
             return true
         }
         if (k === Qt.Key_P && WidgetLayout.isFrame(selectedId)) {
@@ -531,7 +722,7 @@ PanelWindow {
             const nextList = list.filter(x => x !== id)
             Sounds.play("close")
             if (WidgetLayout.isFrame(id))
-                WidgetLayout.remove(id)
+                removeFrameWithUndo(id)
             else
                 WidgetLayout.toggle(id)
             selectedId = nextList.length > 0 ? nextList[0] : ""
@@ -577,12 +768,15 @@ PanelWindow {
             const win = WidgetLayout.windows[other]
             if (other === id || !win || !WidgetLayout.shown(other) || WidgetLayout.isSticker(other))
                 continue
-            const b = boxAt(WidgetLayout.anchor(other), WidgetLayout.cells(other, "x"),
-                WidgetLayout.cells(other, "y"), win.implicitWidth, win.implicitHeight)
-            const right = b.x + win.implicitWidth
-            const bottom = b.y + win.implicitHeight
-            xs.push(b.x, b.x + win.implicitWidth / 2, right)
-            ys.push(b.y, b.y + win.implicitHeight / 2, bottom)
+            if (WidgetLayout.isEdge(other) && UserSettings.edgeWidgetLayer !== "desktop")
+                continue
+            const ow = widgetW(other, win)
+            const oh = widgetH(other, win)
+            const b = boxOf(other, win)
+            const right = b.x + ow
+            const bottom = b.y + oh
+            xs.push(b.x, b.x + ow / 2, right)
+            ys.push(b.y, b.y + oh / 2, bottom)
             if (y < bottom && b.y < y + h) {
                 lefts.push(right + gap)
                 rights.push(b.x - gap)
@@ -658,8 +852,8 @@ PanelWindow {
                 const xs = [], ys = []
                 for (let x = inset; x < width / 2; x += cell) xs.push(x)
                 for (let x = width - inset; x >= width / 2; x -= cell) xs.push(x)
-                for (let y = inset; y < height / 2; y += cell) ys.push(y)
-                for (let y = height - inset; y >= height / 2; y -= cell) ys.push(y)
+                for (let y = WidgetLayout.topInset; y < height / 2; y += cell) ys.push(y)
+                for (let y = height - WidgetLayout.bottomInset; y >= height / 2; y -= cell) ys.push(y)
                 ctx.reset()
                 ctx.fillStyle = String(Qt.alpha(Theme.fg, 0.3))
                 for (const x of xs)
@@ -678,12 +872,14 @@ PanelWindow {
 
                 readonly property var win: WidgetLayout.windows[modelData] ? WidgetLayout.windows[modelData] : null
                 // a widget with nothing to show (no apps yet) has no outline
+                readonly property bool isEdge: WidgetLayout.isEdge(modelData)
+                readonly property string edgeSide: isEdge ? WidgetLayout.edgeOf(modelData) : ""
+                readonly property bool edgeFlush: isEdge && UserSettings.barStyle === "notch"
                 readonly property bool present: win !== null && win.visible
-                readonly property real w: win ? win.implicitWidth : 0
-                readonly property real h: win ? win.implicitHeight : 0
+                readonly property real w: root.widgetW(modelData, win)
+                readonly property real h: root.widgetH(modelData, win)
 
-                readonly property var home: root.boxAt(WidgetLayout.anchor(modelData),
-                    WidgetLayout.cells(modelData, "x"), WidgetLayout.cells(modelData, "y"), w, h)
+                readonly property var home: root.boxOf(modelData, win)
                 readonly property real homeX: home.x
                 readonly property real homeY: home.y
 
@@ -696,9 +892,15 @@ PanelWindow {
                 property real dy: 0
 
                 readonly property bool dragging: pointer.pressed
-                readonly property var landing: dragging ? snap(frame.x, frame.y) : null
+                readonly property var landing: dragging
+                    ? (isEdge ? root.edgeSnap(modelData, frame.x, frame.y, w, h) : snap(frame.x, frame.y))
+                    : null
                 readonly property bool blocked: landing !== null && !sticker
                     && root.overlapsOther(modelData, landing.px, landing.py, w, h)
+
+                readonly property real outlineR: isEdge
+                    ? (edgeFlush ? Theme.r(Math.min(24, w * 0.45)) : Theme.r(Math.min(UserSettings.cornerRadius, w / 2)))
+                    : Theme.cardRadius
 
                 // nearest corner for a top-left position, then whole cells in
                 // from it, never past the opposite edge. Where the nearest cell
@@ -709,11 +911,12 @@ PanelWindow {
                     const inset = Theme.edgeInset
                     const left = px + w / 2 < root.width / 2
                     const top = py + h / 2 < root.height / 2
+                    const insetY = top ? WidgetLayout.topInset : WidgetLayout.bottomInset
                     const room = v => Math.max(0, sticker ? v / cell : Math.floor(v / cell))
                     const maxX = room(root.width - w - 2 * inset)
-                    const maxY = room(root.height - h - 2 * inset)
+                    const maxY = room(root.height - h - WidgetLayout.topInset - WidgetLayout.bottomInset)
                     const gx = left ? px - inset : root.width - px - w - inset
-                    const gy = top ? py - inset : root.height - py - h - inset
+                    const gy = top ? py - insetY : root.height - py - h - insetY
                     const anchorName = (top ? "top" : "bottom") + "-" + (left ? "left" : "right")
                     const clampX = v => Math.min(maxX, Math.max(0, v))
                     const clampY = v => Math.min(maxY, Math.max(0, v))
@@ -746,7 +949,10 @@ PanelWindow {
                     y: slot.landing ? slot.landing.py : 0
                     width: slot.w
                     height: slot.h
-                    radius: Theme.cardRadius
+                    topLeftRadius: slot.edgeFlush && slot.landing && slot.landing.edge === "left" ? 0 : slot.outlineR
+                    bottomLeftRadius: topLeftRadius
+                    topRightRadius: slot.edgeFlush && slot.landing && slot.landing.edge === "right" ? 0 : slot.outlineR
+                    bottomRightRadius: topRightRadius
                     color: "transparent"
                     border.width: Theme.bw(1)
                     border.color: slot.blocked ? Theme.alert : Qt.alpha(Theme.fg, 0.35)
@@ -761,7 +967,10 @@ PanelWindow {
                     y: slot.homeY + slot.dy
                     width: slot.w
                     height: slot.h
-                    radius: Theme.cardRadius
+                    topLeftRadius: slot.edgeFlush && slot.edgeSide === "left" ? 0 : slot.outlineR
+                    bottomLeftRadius: topLeftRadius
+                    topRightRadius: slot.edgeFlush && slot.edgeSide === "right" ? 0 : slot.outlineR
+                    bottomRightRadius: topRightRadius
                     color: Qt.alpha(Theme.accent, slot.dragging || kbSelected ? 0.14 : 0.05)
                     border.width: Theme.bw(kbSelected ? 2.5 : 1)
                     border.color: kbSelected ? Theme.accent : Qt.alpha(Theme.accent, 0.55)
@@ -790,6 +999,8 @@ PanelWindow {
                         }
 
                         onPressed: m => {
+                            root.selectedId = slot.modelData
+                            root.focusArea = "canvas"
                             const p = mapToItem(scene, m.x, m.y)
                             startX = p.x
                             startY = p.y
@@ -800,6 +1011,14 @@ PanelWindow {
                             const p = mapToItem(scene, m.x, m.y)
                             const nx = Math.max(-slot.homeX, Math.min(root.width - slot.w - slot.homeX, p.x - startX))
                             const ny = Math.max(-slot.homeY, Math.min(root.height - slot.h - slot.homeY, p.y - startY))
+                            if (slot.isEdge) {
+                                const es = root.edgeSnap(slot.modelData, slot.homeX + nx, slot.homeY + ny, slot.w, slot.h)
+                                slot.dx = nx
+                                slot.dy = es.py - slot.homeY
+                                root.guideX = -1
+                                root.guideY = es.gy
+                                return
+                            }
                             // settled on a guide: lined up, or one gap from a neighbour
                             const a = root.align(slot.modelData, slot.homeX + nx, slot.homeY + ny, slot.w, slot.h)
                             slot.dx = a.x - slot.homeX
@@ -808,13 +1027,28 @@ PanelWindow {
                             root.guideY = a.gy
                         }
                         onReleased: {
-                            const t = slot.snap(frame.x, frame.y)
                             const moved = slot.dx !== 0 || slot.dy !== 0
+                            const id = slot.modelData
+                            if (slot.isEdge) {
+                                const es = root.edgeSnap(id, frame.x, frame.y, slot.w, slot.h)
+                                root.guideX = -1
+                                root.guideY = -1
+                                slot.dx = 0
+                                slot.dy = 0
+                                if (root.overlapsOther(id, es.px, es.py, slot.w, slot.h))
+                                    return
+                                if (moved && (es.edge !== WidgetLayout.edgeOf(id)
+                                        || Math.abs(es.pos - WidgetLayout.edgePosOf(id)) > 0.0005)) {
+                                    WidgetLayout.placeEdge(id, es.edge, es.pos)
+                                    Sounds.play("slide")
+                                }
+                                return
+                            }
+                            const t = slot.snap(frame.x, frame.y)
                             root.guideX = -1
                             root.guideY = -1
                             slot.dx = 0
                             slot.dy = 0
-                            const id = slot.modelData
                             // a drop onto another widget is refused, so it goes back home
                             if (!slot.sticker && root.overlapsOther(id, t.px, t.py, slot.w, slot.h))
                                 return
@@ -859,7 +1093,7 @@ PanelWindow {
                                 visible: WidgetLayout.isFrame(slot.modelData)
                                 glyph: "󰅖"
                                 label: "remove frame"
-                                onToggled: WidgetLayout.remove(slot.modelData)
+                                onToggled: root.removeFrameWithUndo(slot.modelData)
                             }
                         }
                     }
@@ -885,6 +1119,50 @@ PanelWindow {
             color: Theme.accent
         }
 
+        // Minimal floating undo pill shown briefly after deleting an ImageFrame.
+        Rectangle {
+            id: undoPill
+            visible: root.editing && root.removedFrame !== null
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: root.verticalDock ? 24 : picker.contentH + 28
+            width: undoRow.implicitWidth + 24
+            height: 32
+            radius: Theme.full(height)
+            color: Qt.alpha(Theme.notchBg, 0.94)
+            border.width: Theme.bw(1)
+            border.color: Theme.accent
+
+            Row {
+                id: undoRow
+                anchors.centerIn: parent
+                spacing: 10
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Frame removed"
+                    color: Theme.fgMuted
+                    font.family: Theme.fontFamilySans
+                    font.pixelSize: Theme.fs(11)
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Undo (^z)"
+                    color: Theme.accent
+                    font.family: Theme.fontFamilySans
+                    font.pixelSize: Theme.fs(11)
+                    font.weight: Font.DemiBold
+                }
+            }
+            Accessible.role: Accessible.Button
+            Accessible.name: "Undo remove frame"
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.undoRemovedFrame()
+            }
+        }
+
         // Widget toggle dock positioned dynamically by `UserSettings.layoutPos` (default: bottom drawer).
         // Switches automatically to a vertical column on left/right edges.
         PanelFrame {
@@ -907,6 +1185,7 @@ PanelWindow {
             }
 
             Flickable {
+                id: dockFlick
                 anchors.fill: parent
                 anchors.leftMargin: picker.padX
                 anchors.rightMargin: picker.padX

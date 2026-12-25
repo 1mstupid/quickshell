@@ -31,6 +31,8 @@ import "./widgets/usage"
 import "./widgets/wallpaper"
 import "./widgets/colorscheme"
 import "./widgets/share"
+import "./widgets/tray"
+import "./widgets/music"
 import "./widgets/screenshot"
 
 ShellRoot {
@@ -50,6 +52,10 @@ ShellRoot {
     ClipboardPanel {}
 
     SharePanel {}
+
+    TrayPanel {}
+
+    MusicPanel {}
 
     NotifyStack {}
 

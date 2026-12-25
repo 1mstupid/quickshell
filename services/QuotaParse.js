@@ -37,13 +37,19 @@ function parseResetMs(iso) {
 // Normalizes a single quota bucket into UI-ready fields.
 function normalizeBucket(b) {
     const remaining = clampFraction(b?.remaining_fraction)
+    const pct = Math.round(remaining * 100)
+    const used = clampFraction(1 - remaining)
+    const usedPct = Math.max(0, Math.min(100, 100 - pct))
     const win = typeof b?.window === "string" ? b.window : ""
     return {
         id: typeof b?.id === "string" ? b.id : win,
         window: win,
         label: win === "5h" ? "5h" : win === "weekly" ? "Weekly" : (b?.name ?? win),
+        calloutLabel: win === "5h" ? "Current session" : win === "weekly" ? "All models" : (b?.name ?? win),
         remaining: remaining,
-        pct: Math.round(remaining * 100),
+        pct: pct,
+        used: used,
+        usedPct: usedPct,
         resetMs: parseResetMs(b?.reset_time)
     }
 }
@@ -113,4 +119,53 @@ function fmtReset(resetMs, remaining, nowMs) {
     if (hours > 0)
         return mins > 0 ? hours + "h " + mins + "m" : hours + "h"
     return mins + "m"
+}
+
+// Formats a friendly reset label for the quota callout card:
+// short windows (< 24h) show relative time ("Resets in 51 min", "Resets in 3h 12m");
+// longer windows (>= 24h) show the weekday & clock time ("Resets Thu 12:00 AM" / "Resets Thu 00:00").
+function fmtResetCallout(resetMs, remaining, nowMs, clock24) {
+    if (remaining >= 0.999 || !resetMs || resetMs <= 0)
+        return "Full capacity"
+    const diffMs = resetMs - nowMs
+    if (diffMs <= 0)
+        return "Refreshing"
+
+    const totalMin = Math.floor(diffMs / 60000)
+    if (totalMin < 1)
+        return "Resets in <1 min"
+    if (totalMin < 60)
+        return "Resets in " + totalMin + " min"
+
+    const hours = Math.floor(totalMin / 60)
+    const mins = totalMin % 60
+    if (hours < 24)
+        return "Resets in " + hours + "h" + (mins > 0 ? " " + mins + "m" : "")
+
+    const d = new Date(resetMs)
+    const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    const day = days[d.getDay()]
+    const hh = d.getHours()
+    const mm = String(d.getMinutes()).padStart(2, "0")
+    if (clock24)
+        return "Resets " + day + " " + String(hh).padStart(2, "0") + ":" + mm
+    const h12 = hh % 12 || 12
+    const ampm = hh >= 12 ? "PM" : "AM"
+    return "Resets " + day + " " + h12 + ":" + mm + " " + ampm
+}
+
+// Picks a visual provider icon key for a model group name.
+function iconKind(name) {
+    const lower = String(name ?? "").toLowerCase()
+    if (lower.includes("gemini") && lower.includes("flash"))
+        return "gemini-flash"
+    if (lower.includes("gemini"))
+        return "gemini"
+    if (lower.includes("claude"))
+        return "claude"
+    if (lower.includes("gpt") || lower.includes("openai") || lower.includes("codex"))
+        return "openai"
+    if (lower.includes("perplexity"))
+        return "perplexity"
+    return "spark"
 }

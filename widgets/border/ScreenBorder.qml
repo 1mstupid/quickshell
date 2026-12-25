@@ -9,6 +9,7 @@ Canvas {
     id: root
 
     property bool isOrigin: false
+    property string screenName: ""
     // Live [x, width] spans along the bar edge from Bar.qml (`notchSpans`).
     property var barSpans: []
     // Side-edge heights covered by corner-attached left/right bar notches (0 for islands or hidden).
@@ -38,6 +39,7 @@ Canvas {
     onColChanged: requestPaint()
     onAtBottomChanged: requestPaint()
     onBarSpansChanged: requestPaint()
+    onScreenNameChanged: requestPaint()
     onLeftCornerHeightChanged: requestPaint()
     onRightCornerHeightChanged: requestPaint()
     onCutsRevChanged: requestPaint()
@@ -103,13 +105,14 @@ Canvas {
         if (rightCornerHeight > 0)
             edgeSpans.right.push([atBottom ? h - rightCornerHeight : 0, rightCornerHeight])
 
-        if (isOrigin) {
-            const pc = PillState.panelCuts
-            for (const k in pc) {
-                const c = pc[k]
-                if (c && edgeSpans[c.edge] && c.length > 0)
-                    edgeSpans[c.edge].push([c.start, c.length])
-            }
+        const pc = PillState.panelCuts
+        for (const k in pc) {
+            const c = pc[k]
+            if (!c || !edgeSpans[c.edge] || c.length <= 0)
+                continue
+            const match = c.screenName ? (c.screenName === screenName) : isOrigin
+            if (match)
+                edgeSpans[c.edge].push([c.start, c.length])
         }
 
         const spanBounds = (start, len, limit) => {

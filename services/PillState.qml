@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Hyprland
 import "BarLayout.js" as BarLayout
 
@@ -8,8 +9,20 @@ import "BarLayout.js" as BarLayout
 // app launcher, control drawer, power menu, lockscreen). The bar hides its pill while a panel
 // owns it, and the owning panel grows out of the origin pill. The panels that belong to the
 // clock grow out of it instead where it is not in the center: a corner (not in the pill style).
-QtObject {
+Singleton {
     id: root
+
+    // Global bar visibility shared across all monitor Bar instances (`qs ipc call bar toggle`).
+    property bool barShown: true
+    function toggleBar() {
+        if (!FocusMode.active)
+            barShown = !barShown
+    }
+
+    IpcHandler {
+        target: "bar"
+        function toggle(): void { root.toggleBar() }
+    }
 
     // which panel is open: "", "wallpapers", "colorschemes", "applauncher", "clipboard", "focus",
     // "share", "drawer", "powermenu", "layout", or "lock". One at a time, wherever it grows from.
@@ -91,7 +104,8 @@ QtObject {
     // Brief status text shown inside the center pill (e.g. "Copied" for 1 s).
     property string flashText: ""
     readonly property bool flashShown: flashText !== ""
-    property Timer _flashTimer: Timer {
+    Timer {
+        id: _flashTimer
         interval: 1000
         onTriggered: root.flashText = ""
     }
@@ -193,14 +207,14 @@ QtObject {
         cutsRevision++
     }
 
-    function setPanelCut(key, edge, start, length) {
+    function setPanelCut(key, edge, start, length, screenName) {
         if (!key)
             return
         const next = Object.assign({}, panelCuts)
         if (!edge || length <= 0)
             delete next[key]
         else
-            next[key] = { edge: edge, start: start, length: length }
+            next[key] = { edge: edge, start: start, length: length, screenName: screenName || "" }
         panelCuts = next
         cutsRevision++
     }

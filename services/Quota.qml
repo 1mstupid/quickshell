@@ -21,6 +21,10 @@ Singleton {
     property real nowMs: Date.now()
     property real updatedMs: 0
 
+    // Keyboard inspection signals forwarded from IPC to the Quota edge widget.
+    signal inspectRequested()
+    signal nextRequested()
+
     // Triggers a non-overlapping quota fetch with a hang guard.
     function refresh() {
         if (probe.running)
@@ -37,6 +41,19 @@ Singleton {
         if (!bucket)
             return ""
         return QuotaParse.fmtReset(bucket.resetMs, bucket.remaining, now)
+    }
+
+    // Callout-style reset string ("Resets in 51 min" / "Resets Thu 12:00 AM"), respecting clock24.
+    function fmtResetCallout(bucket) {
+        const now = root.nowMs
+        const c24 = UserSettings.clock24
+        if (!bucket)
+            return ""
+        return QuotaParse.fmtResetCallout(bucket.resetMs, bucket.remaining, now, c24)
+    }
+
+    function iconKind(group) {
+        return QuotaParse.iconKind(group ? group.name : "")
     }
 
     onActiveChanged: if (active && !loaded) refresh()
@@ -101,10 +118,12 @@ Singleton {
         }
     }
 
-    // qs ipc call quota refresh | toggle
+    // qs ipc call quota refresh | toggle | inspect | next
     IpcHandler {
         target: "quota"
         function refresh(): void { root.refresh() }
         function toggle(): void { WidgetLayout.toggle("quota") }
+        function inspect(): void { root.inspectRequested() }
+        function next(): void { root.nextRequested() }
     }
 }

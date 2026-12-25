@@ -28,3 +28,5 @@ singleton Luma Luma.qml
 singleton MpcQueue MpcQueue.qml
 singleton HyprOverrides HyprOverrides.qml
 singleton WallpaperPreview WallpaperPreview.qml
+singleton TrayService TrayService.qml
+singleton MusicService MusicService.qml
