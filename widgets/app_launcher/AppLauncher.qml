@@ -221,10 +221,10 @@ PanelWindow {
     }
 
     function fileRow(e) {
-        // pictures, videos and audio covers show themselves in place of the glyph
-        const clip = !e.dir && TrayGlyphs.isMedia(e.path)
+        // pictures, videos, audio covers, PDFs, office/ebook docs, and fonts show thumbnails
+        const clip = !e.dir && TrayGlyphs.isThumbable(e.path)
         const media = clip || (!e.dir && /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(e.path))
-        return { kind: "file", key: "file:" + e.path, title: e.name, subtitle: FileSearch.describe(e, Files.meta[e.path], Date.now()), icon: "", glyph: e.glyph, value: e.path, media: media, clip: clip, dir: e.dir }
+        return { kind: "file", key: "file:" + e.path, title: e.name, subtitle: FileSearch.describe(e, Files.meta[e.path], Date.now(), UserSettings.clock24), icon: "", glyph: e.glyph, value: e.path, media: media, clip: clip, dir: e.dir }
     }
 
     readonly property string emptyText: isRun ? "Type a command"
@@ -243,8 +243,8 @@ PanelWindow {
             return "↵ focus window" + (canShift ? "    ⇧↵ open new instance" : "") + "    esc close"
         }
         if (browsing)
-            return (current.dir ? "↵ open folder" : "↵ open") + "    ⌫ up    ^c copy    esc back"
-        const kept = ShareService.favorites.indexOf(current.value) >= 0
+            return (current.dir ? "↵ open folder" : "↵ open") + "    ⌫ up    ^c copy    ^t tray    esc back"
+        const kept = TrayService.inDrops(current.value)
         return "↵ open    ^↵ browse    ^c copy    " + (kept ? "✓ in tray" : "^t add to tray") + "    esc close"
     }
 
@@ -438,11 +438,10 @@ PanelWindow {
         Sounds.play("close");
     }
 
-    // keeps a found file or folder in the strip's tray
+    // keeps a found file or folder in the Tray panel's Drops shelf
     function addToTray(r) {
-        if (!r || r.kind !== "file" || ShareService.favorites.indexOf(r.value) >= 0) return;
-        ShareService.addFavorites([ShareService.fileUrl(r.value)]);
-        Sounds.play("done");
+        if (!r || r.kind !== "file" || TrayService.inDrops(r.value)) return;
+        TrayService.addToDrops([r.value]);
     }
 
     function reveal() {
@@ -553,17 +552,25 @@ PanelWindow {
                         } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Tab
                                 || (ctrl && (event.key === Qt.Key_N || event.key === Qt.Key_J))) {
                             root.navigate(1);
-                        } else if (ctrl && event.key === Qt.Key_D) {
+                        } else if (event.key === Qt.Key_PageDown || (ctrl && event.key === Qt.Key_D)) {
                             root.navigate(root.maxVisible);
-                        } else if (ctrl && event.key === Qt.Key_U) {
+                        } else if (event.key === Qt.Key_PageUp) {
                             root.navigate(-root.maxVisible);
+                        } else if (ctrl && event.key === Qt.Key_U) {
+                            if (searchInput.text !== "") {
+                                const rest = searchInput.text.slice(searchInput.cursorPosition);
+                                searchInput.text = rest;
+                                searchInput.cursorPosition = 0;
+                            } else {
+                                root.navigate(-root.maxVisible);
+                            }
                         } else if (ctrl && event.key === Qt.Key_C && searchInput.selectedText === ""
                                 && root.current?.kind === "file") {
                             // with text selected, ^c stays the box's own copy
                             root.copyFile(root.current);
-                        } else if (event.key === Qt.Key_Home) {
+                        } else if (event.key === Qt.Key_Home && (ctrl || searchInput.text === "")) {
                             root.navigate(-root.results.length);
-                        } else if (event.key === Qt.Key_End) {
+                        } else if (event.key === Qt.Key_End && (ctrl || searchInput.text === "")) {
                             root.navigate(root.results.length);
                         } else if (ctrl && event.key === Qt.Key_T) {
                             root.addToTray(root.current);

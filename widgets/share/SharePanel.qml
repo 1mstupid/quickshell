@@ -223,8 +223,8 @@ PanelWindow {
                         width: 100
                         horizontalAlignment: Text.AlignHCenter
                         elide: Text.ElideRight
-                        text: ShareService.favorites.length === 0 ? "drop to keep"
-                            : ShareService.favorites.length + (ShareService.favorites.length === 1 ? " file kept" : " files kept")
+                        text: TrayService.dropsCount === 0 ? "drop to keep"
+                            : TrayService.dropsCount + (TrayService.dropsCount === 1 ? " file kept" : " files kept")
                         color: Qt.alpha(Theme.fg, 0.5)
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fs(10)
@@ -238,7 +238,8 @@ PanelWindow {
                     onEntered: ShareService.cancelClose()
                     onExited: ShareService.scheduleClose()
                     onDropped: drop => {
-                        ShareService.addFavorites(drop.urls)
+                        ShareService.dropped = true
+                        TrayService.addToDrops(drop.urls)
                         drop.accept(Qt.CopyAction)
                     }
                 }

@@ -34,7 +34,6 @@ Singleton {
         case "usage": return UserSettings.focusUsage
         case "share": return UserSettings.focusShare
         case "buds": return UserSettings.focusBuds
-        case "tray": return UserSettings.focusTray
         case "record": return UserSettings.focusRecord
         default: return true
         }
@@ -42,7 +41,7 @@ Singleton {
     readonly property bool available: !FocusMode.active && UserSettings.focusNotch
         && (UserSettings.focusHome || UserSettings.focusWork || UserSettings.focusPorts
             || UserSettings.focusUsage || UserSettings.focusShare || UserSettings.focusBuds
-            || UserSettings.focusTray || UserSettings.focusRecord)
+            || UserSettings.focusRecord)
 
     // the usage page, from `qs ipc call focusnotch usage`; opens it on its own
     function showUsage() {

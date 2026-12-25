@@ -7,6 +7,7 @@ import Quickshell.Services.Notifications
 import Quickshell.Services.Pipewire
 import Quickshell.Services.Mpris
 import "../../services"
+import "../../services/Format.js" as Format
 import "../../services/data"
 import "../notch"
 import "../bar/media"
@@ -33,8 +34,6 @@ import "../bar"
 //   Ports  what is listening on this machine, and which of it the network can reach.
 //   Usage  time per app for today, this week or this month, charted by hour or by day.
 //   Buds   the battery of the Galaxy Buds, left, right and case, and how they are worn.
-//   Tray   favourite files as a carousel: a search, a click opens one with xdg-open, and a
-//          file dropped on the page is kept. Kept apart from the queue of the Share page.
 // The strip closes when the pointer leaves it; the open panel closes on Escape
 // or a click outside.
 Item {
@@ -60,10 +59,10 @@ Item {
     // "" closed, "hover" the strip, "open" the full panel
     property string stage: ""
     // the open panel's page: "home", "day", "week", "focus", "ports", "usage", "share", "buds" or
-    // "tray", remembered across openings
+    // "record", remembered across openings
     // a page the settings turn off is not shown; the first one that is on takes its place
     readonly property string tab: FocusNotchState.pageOn(FocusNotchState.page) ? FocusNotchState.page : (pages[0] ?? "home")
-    readonly property var pages: ["home", "day", "week", "focus", "ports", "usage", "share", "buds", "tray", "record"].filter(FocusNotchState.pageOn)
+    readonly property var pages: ["home", "day", "week", "focus", "ports", "usage", "share", "buds", "record"].filter(FocusNotchState.pageOn)
     // the strip's tabs, minus the pages the settings turn off
     readonly property var tabList: [{ key: "home", glyph: "󰋜", name: "Home" },
                                     { key: "work", glyph: "󰸗", name: "Work" },
@@ -71,7 +70,6 @@ Item {
                                     { key: "usage", glyph: "󰄧", name: "Usage" },
                                     { key: "share", glyph: "󰈔", name: "Share" },
                                     { key: "buds", glyph: "󰋋", name: "Buds" },
-                                    { key: "tray", glyph: "󰉋", name: "Tray" },
                                     { key: "record", glyph: "󰑊", name: "Record" }].filter(t => FocusNotchState.pageOn(t.key))
     readonly property int pageIndex: Math.max(0, pages.indexOf(tab))
     // Work is Day or Week; the Work tab returns to the one last shown
@@ -255,8 +253,7 @@ Item {
     readonly property string leftText: rows.length + " left" + (freeText !== "" ? "  ·  " + freeText : "")
 
     function fmtHours(m) {
-        const h = Math.floor(m / 60)
-        return h > 0 ? h + " h" + (m % 60 > 0 ? " " + m % 60 + " m" : "") : m + " m"
+        return Format.fmtMinutes(m)
     }
 
     // A colour of its own for a row without a priority: the hue comes from the title, so
@@ -279,17 +276,15 @@ Item {
     }
 
     function fmtMin(m) {
-        const h = Math.floor(m / 60)
-        return h > 0 ? h + "h" + String(m % 60).padStart(2, "0") + "m" : m + "m"
+        return Format.fmtMinutes(m)
     }
 
-    // the right-hand label of a row: the hour for today's, the date for overdue
-// the right-hand label of a row: the hour for today's, the date for overdue, or the estimate if no time is set
+    // the right-hand label of a row: the hour for today's, the date for overdue, or the estimate if no time is set
     function whenText(r) {
         if (r.late) 
             return Qt.formatDate(Todo.toDate(r.due), "d MMM")
         if (r.time !== "") 
-            return r.time
+            return Format.fmtTimeStr(r.time, UserSettings.clock24)
         // Fall back to showing the task's estimate/duration if it exists
         const est = r.task && r.task.estimate > 0 ? r.task.estimate : Schedule.minutesFor(r.title)
         return est > 0 ? fmtMin(est) : ""
@@ -670,39 +665,31 @@ Item {
                     return
                 root.close()
             }
-            // Left, Right, Up, Down, Enter, X and S are the tray's, on its page; Tab and Shift+Tab move between pages
+            // Active page handles directional and action keys; Tab and Shift+Tab move between pages
             Keys.onLeftPressed: event => {
-                if (root.tab === "tray") {
-                    trayPage.stepBy(-1)
-                    event.accepted = true
-                } else if ((root.tab === "home" && homePage.handleKey(event))
-                        || (root.tab === "day" && dayPage.handleKey(event))) {
+                if ((root.tab === "home" && homePage.handleKey(event))
+                        || (root.tab === "day" && dayPage.handleKey(event))
+                        || (root.tab === "share" && sharePage.handleKey(event))) {
                     event.accepted = true
                 }
             }
             Keys.onRightPressed: event => {
-                if (root.tab === "tray") {
-                    trayPage.stepBy(1)
-                    event.accepted = true
-                } else if ((root.tab === "home" && homePage.handleKey(event))
-                        || (root.tab === "day" && dayPage.handleKey(event))) {
+                if ((root.tab === "home" && homePage.handleKey(event))
+                        || (root.tab === "day" && dayPage.handleKey(event))
+                        || (root.tab === "share" && sharePage.handleKey(event))) {
                     event.accepted = true
                 }
             }
             Keys.onReturnPressed: event => {
-                if (root.tab === "tray") {
-                    trayPage.openCurrent()
-                    event.accepted = true
-                } else if ((root.tab === "home" && homePage.handleKey(event))
+                if ((root.tab === "home" && homePage.handleKey(event))
                         || (root.tab === "day" && dayPage.handleKey(event))
                         || (root.tab === "focus" && focusPage.handleKey(event))
                         || (root.tab === "ports" && portsPage.handleKey(event))
+                        || (root.tab === "share" && sharePage.handleKey(event))
                         || (root.tab === "record" && recordPage.handleKey(event))) {
                     event.accepted = true
                 }
             }
-            // X takes the centre favourite off the tray, S cycles its sort, Backspace goes up a
-            // folder, Home and End jump to the ends; typing in the search box never reaches here.
             // On Work and Usage, 1/2/3 jump directly to the 1st/2nd/3rd subpage.
             Keys.onPressed: event => {
                 if (event.modifiers === Qt.NoModifier
@@ -729,52 +716,27 @@ Item {
                 if (event.modifiers === Qt.NoModifier) {
                     if ((root.tab === "focus" && focusPage.handleKey(event))
                             || (root.tab === "ports" && portsPage.handleKey(event))
+                            || (root.tab === "share" && sharePage.handleKey(event))
                             || (root.tab === "record" && recordPage.handleKey(event))) {
                         event.accepted = true
                         return
                     }
                 }
-                if (root.tab !== "tray" || event.modifiers !== Qt.NoModifier)
-                    return
-                if (event.key === Qt.Key_Backspace) {
-                    trayPage.up()
-                    event.accepted = true
-                } else if (event.key === Qt.Key_Home) {
-                    trayPage.stepTo(0)
-                    event.accepted = true
-                } else if (event.key === Qt.Key_End) {
-                    trayPage.stepTo(trayPage.shown.length - 1)
-                    event.accepted = true
-                } else if (event.key === Qt.Key_X) {
-                    trayPage.removeCurrent()
-                    event.accepted = true
-                } else if (event.key === Qt.Key_S) {
-                    trayPage.cycleSort()
-                    event.accepted = true
-                // "/" or a printable key opens the search; control keys (Enter, Escape, Tab) have no printable text
-                } else if (event.text.length === 1 && event.text >= " " && event.text !== "\x7f") {
-                    trayPage.startSearch(event.key === Qt.Key_Slash ? "" : event.text)
-                    event.accepted = true
-                }
             }
             Keys.onUpPressed: event => {
-                if (root.tab === "tray") {
-                    trayPage.up()
-                    event.accepted = true
-                } else if ((root.tab === "home" && homePage.handleKey(event))
+                if ((root.tab === "home" && homePage.handleKey(event))
                         || (root.tab === "day" && dayPage.handleKey(event))
                         || (root.tab === "ports" && portsPage.handleKey(event))
+                        || (root.tab === "share" && sharePage.handleKey(event))
                         || (root.tab === "record" && recordPage.handleKey(event))) {
                     event.accepted = true
                 }
             }
             Keys.onDownPressed: event => {
-                if (root.tab === "tray") {
-                    trayPage.enterCurrent()
-                    event.accepted = true
-                } else if ((root.tab === "home" && homePage.handleKey(event))
+                if ((root.tab === "home" && homePage.handleKey(event))
                         || (root.tab === "day" && dayPage.handleKey(event))
                         || (root.tab === "ports" && portsPage.handleKey(event))
+                        || (root.tab === "share" && sharePage.handleKey(event))
                         || (root.tab === "record" && recordPage.handleKey(event))) {
                     event.accepted = true
                 }
@@ -940,8 +902,8 @@ Item {
                 Text {
                     text: Qt.formatDateTime(idleClock.date, UserSettings.clockFormat)
                     color: Theme.fg
-                    // SF Rounded bold, as the bar's and the lock's clock, so the two read as one clock
-                    font.family: Theme.fontFamilyRounded
+                    // SF Rounded bold (or skin display font when overridden, e.g. 16-bit)
+                    font.family: Theme.skin.font !== "" ? Theme.fontFamilyDisplay : Theme.fontFamilyRounded
                     font.pixelSize: Theme.fs(34)
                     font.bold: true
                 }
@@ -1342,6 +1304,7 @@ Item {
 
             // ── Share: the files queued for a Taildrop send ────────────────
             SharePage {
+                id: sharePage
                 visible: root.tab === "share"
                 y: 40
                 width: panel.width
@@ -1351,16 +1314,6 @@ Item {
             // ── Buds: the battery of the Galaxy Buds ───────────────────────
             BudsPage {
                 visible: root.tab === "buds"
-                y: 40
-                width: panel.width
-                height: panel.height - y
-            }
-
-            // ── Tray: favourite files, a carousel to open them from ───────
-            TrayPage {
-                onSearchLeft: keyHost.forceActiveFocus()
-                id: trayPage
-                visible: root.tab === "tray"
                 y: 40
                 width: panel.width
                 height: panel.height - y

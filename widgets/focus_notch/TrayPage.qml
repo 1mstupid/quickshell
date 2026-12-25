@@ -293,9 +293,7 @@ FocusScope {
             onTextChanged: {
                 page.query = text
                 page.current = 0
-                if (UserSettings.sounds) {
-                    Quickshell.execDetached(["paplay", "--volume=" + Sounds.volume, Quickshell.shellDir + "/assets/reusables/input/type.wav"])
-                }
+                Sounds.play("type")
             }
 
             Keys.onReturnPressed: page.openCurrent()
