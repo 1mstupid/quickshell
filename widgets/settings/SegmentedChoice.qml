@@ -14,8 +14,20 @@ Rectangle {
     property string name: ""
     signal picked(string value)
 
-    // Shrinks per-option width for 4-5 choices (e.g. panel positions) so rows never crowd labels.
-    readonly property int segmentW: options.length >= 5 ? 54 : options.length === 4 ? 62 : 72
+    // Shrinks base width for 4-5 choices while guaranteeing longer labels ("Time and date") never clip.
+    FontMetrics {
+        id: labelMetrics
+        font.family: Theme.fontFamilySans
+        font.pixelSize: Theme.fs(choice.options.length >= 5 ? 11 : 12)
+    }
+    readonly property int baseSegW: options.length >= 5 ? 54 : options.length === 4 ? 62 : 72
+    readonly property int longestLabelW: {
+        let m = 0
+        for (let i = 0; i < options.length; i++)
+            m = Math.max(m, Math.ceil(labelMetrics.advanceWidth(options[i].label ?? "")))
+        return m
+    }
+    readonly property int segmentW: Math.max(baseSegW, longestLabelW + 20)
     readonly property int pad: 2
     readonly property int index: options.findIndex(o => o.value === value)
 
@@ -62,7 +74,7 @@ Rectangle {
                     text: option.modelData.label
                     color: Theme.softSkin
                         ? (option.on ? Theme.fg : Theme.fgMuted)
-                        : (option.on ? Theme.bg : Theme.fg)
+                        : (option.on ? Theme.onAccent : Theme.fg)
                     font.family: Theme.fontFamilySans
                     font.pixelSize: Theme.fs(choice.options.length >= 5 ? 11 : 12)
                     font.weight: Theme.softSkin && option.on ? Font.DemiBold : Font.Normal

@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import "../../services"
 
 // The Share page of the focus notch: the files queued for a Taildrop send, each with a
@@ -8,20 +9,89 @@ Item {
 
     readonly property int pad: 18
     readonly property int actionsH: 28
+    property int selectedIndex: 0
 
-    onVisibleChanged: if (visible) ShareService.refreshTargets()
+    onVisibleChanged: {
+        if (visible) {
+            selectedIndex = 0
+            ShareService.refreshTargets()
+        }
+    }
 
-    // the queued files as tiles, wrapping; the area is clipped so a long queue scrolls away
-    Item {
+    Connections {
+        target: ShareService
+        function onQueuedFilesChanged() {
+            if (page.selectedIndex >= ShareService.queuedFiles.length)
+                page.selectedIndex = Math.max(0, ShareService.queuedFiles.length - 1)
+        }
+    }
+
+    function openPicker() {
+        Quickshell.execDetached([Quickshell.shellDir + "/lumin-share-picker"])
+    }
+
+    // Keyboard controls: j/k/h/l/arrows select queued file, x/Del remove, a add files, t cycle target, Enter send/pick.
+    function handleKey(event): bool {
+        const k = event.key
+        const n = ShareService.queuedFiles.length
+        if (k === Qt.Key_A) {
+            openPicker()
+            return true
+        }
+        if (k === Qt.Key_T && ShareService.targets.length > 1) {
+            ShareService.cycleTarget()
+            Sounds.play("slide")
+            return true
+        }
+        if (k === Qt.Key_Down || k === Qt.Key_J || k === Qt.Key_Right || k === Qt.Key_L) {
+            if (n > 0) {
+                selectedIndex = Math.min(n - 1, selectedIndex + 1)
+                return true
+            }
+            return false
+        }
+        if (k === Qt.Key_Up || k === Qt.Key_K || k === Qt.Key_Left || k === Qt.Key_H) {
+            if (n > 0) {
+                selectedIndex = Math.max(0, selectedIndex - 1)
+                return true
+            }
+            return false
+        }
+        if ((k === Qt.Key_X || k === Qt.Key_Delete || k === Qt.Key_Backspace) && n > 0) {
+            const f = ShareService.queuedFiles[Math.max(0, Math.min(n - 1, selectedIndex))]
+            if (f) {
+                Sounds.play("slide")
+                ShareService.removeFile(f)
+            }
+            return true
+        }
+        if (k === Qt.Key_Return || k === Qt.Key_Enter) {
+            if (n > 0 && !ShareService.sending && !ShareService.expanding && ShareService.selectedDevice !== "") {
+                ShareService.send()
+            } else if (n === 0) {
+                openPicker()
+            }
+            return true
+        }
+        return false
+    }
+
+    // the queued files as scrollable tiles, wrapping cleanly past 2 rows
+    Flickable {
         id: queue
         x: page.pad
         y: 12
         width: page.width - 2 * page.pad
         height: page.height - y - page.actionsH - 24
+        contentWidth: width
+        contentHeight: tileFlow.implicitHeight
         clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: contentHeight > height
 
         Flow {
-            width: parent.width
+            id: tileFlow
+            width: queue.width
             spacing: 8
 
             Repeater {
@@ -30,11 +100,15 @@ Item {
                 Rectangle {
                     id: tile
                     required property string modelData
+                    required property int index
+                    readonly property bool selected: page.selectedIndex === index
 
                     width: 150
                     height: 40
                     radius: Theme.r(10)
-                    color: Qt.alpha(Theme.fg, 0.06)
+                    color: selected ? Qt.alpha(Theme.accent, 0.14) : Qt.alpha(Theme.fg, 0.06)
+                    border.width: selected ? Theme.bw(1) : 0
+                    border.color: Theme.accent
 
                     Text {
                         anchors.left: parent.left
@@ -73,7 +147,8 @@ Item {
                         Accessible.role: Accessible.Button
                         Accessible.name: "Remove " + tile.modelData.split("/").pop()
                         // not for a tile cut off below the area
-                        Accessible.ignored: tile.y + tile.height / 2 > queue.height
+                        Accessible.ignored: tile.y + tile.height / 2 < queue.contentY
+                            || tile.y + tile.height / 2 > queue.contentY + queue.height
                     }
                 }
             }
@@ -82,11 +157,22 @@ Item {
         Text {
             visible: ShareService.queuedFiles.length === 0
             anchors.centerIn: parent
-            text: "drop files here"
+            text: "Drop files here or press a to pick"
             color: Theme.fgFaint
             font.family: Theme.fontFamilySans
             font.pixelSize: Theme.fs(12)
         }
+    }
+
+    // Subtle scrollbar when the queue grows beyond the visible rows.
+    Rectangle {
+        visible: queue.contentHeight > queue.height + 1
+        anchors.right: queue.right
+        y: queue.y + (queue.contentY / Math.max(1, queue.contentHeight)) * queue.height
+        width: 2
+        height: Math.max(16, (queue.height / Math.max(1, queue.contentHeight)) * queue.height)
+        radius: 1
+        color: Qt.alpha(Theme.fg, 0.28)
     }
 
     // target device switcher + status: shown bottom-left, beside the actions
@@ -140,6 +226,8 @@ Item {
                 hoverEnabled: true
                 cursorShape: ShareService.targets.length > 1 ? Qt.PointingHandCursor : Qt.ArrowCursor
                 onClicked: ShareService.cycleTarget()
+                Accessible.role: Accessible.Button
+                Accessible.name: "Target device " + ShareService.selectedTargetLabel
             }
         }
 
@@ -153,7 +241,7 @@ Item {
                 : ShareService.lastError !== "" ? ShareService.lastError
                 : ShareService.queuedFiles.length > 0 ? ShareService.totalFileCount + " files (" + ShareService.formatSize(ShareService.totalSize) + ")"
                 : ""
-            color: Theme.fgFaint
+            color: ShareService.lastError !== "" ? Theme.alert : Theme.fgFaint
             font.family: Theme.fontFamilySans
             font.pixelSize: Theme.fs(11)
         }

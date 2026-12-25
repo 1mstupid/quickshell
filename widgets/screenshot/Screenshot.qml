@@ -175,8 +175,15 @@ Scope {
         const args = [];
         for (const s of Quickshell.screens)
             args.push(s.name, root.tempPath(s.name));
-        // grim runs per screen at once; -l 0 skips compression, which costs far more than the capture
-        grim.command = ["sh", "-c", 'while [ $# -gt 0 ]; do grim -l 0 -o "$1" "$2" & shift 2; done; wait', "sh", ...args];
+        if (args.length === 0)
+            return;
+        // grim runs per screen at once; -l 0 skips compression, which costs far more than the capture.
+        // Track each background PID so any grim failure propagates a non-zero exit code.
+        grim.command = [
+            "sh", "-c",
+            'pids=""; while [ $# -gt 0 ]; do grim -l 0 -o "$1" "$2" & pids="$pids $!"; shift 2; done; rc=0; for p in $pids; do wait "$p" || rc=1; done; exit $rc',
+            "sh", ...args
+        ];
         grim.running = true;
     }
 
@@ -237,10 +244,12 @@ Scope {
     Process {
         id: grim
         onExited: exitCode => {
-            if (exitCode === 0)
+            if (exitCode === 0) {
                 root.active = true;
-            else
+            } else {
+                Quickshell.execDetached(["rm", "-f", ...Quickshell.screens.map(s => root.tempPath(s.name))]);
                 Quickshell.execDetached(["notify-send", "-a", "Screenshot", "Capture failed"]);
+            }
         }
     }
 

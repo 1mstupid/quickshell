@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import "../../services"
+import "../../services/Format.js" as Format
 import "../common"
 import "../../services/data"
 import "../../services/data/StudyMath.js" as StudyMath
@@ -36,22 +37,33 @@ PanelWindow {
     // only the card takes pointer events, so the rest of the wallpaper stays clickable
     mask: Region { item: card }
 
-    Component.onCompleted: WidgetLayout.register("study", root)
+    Component.onCompleted: {
+        WidgetLayout.register("study", root)
+        rev = AppUsage.revision
+    }
 
     visible: WidgetLayout.shown("study") && !Overview.open
 
-    // passing AppUsage.revision makes these re-evaluate each tick and at midnight
+    // Track AppUsage.revision only while visible so hidden StudyWidget never recomputes at 1Hz.
+    property int rev: 0
+    onVisibleChanged: if (visible) rev = AppUsage.revision
+    Connections {
+        target: AppUsage
+        enabled: root.visible
+        function onRevisionChanged() { root.rev = AppUsage.revision }
+    }
+
     readonly property string today: {
-        AppUsage.revision
+        rev
         return AppUsage.dayKey()
     }
     readonly property double now: {
-        AppUsage.revision
+        rev
         return Math.max(Date.now(), TaskFocus.now)
     }
     // the saved runs, and the one on the clock now
     readonly property var runs: {
-        const out = AppUsage.studyOf(today, AppUsage.revision)
+        const out = AppUsage.studyOf(today, rev)
         if (TaskFocus.running)
             out.push({ title: TaskFocus.title, start: TaskFocus.startMs, end: now })
         return out
@@ -111,8 +123,9 @@ PanelWindow {
             readonly property int gap: 3
             readonly property int rowH: cellH + gap
             readonly property real corner: Theme.r(4)
-            // whole pixels, so the cells stay sharp; the hours take what is left
-            readonly property int cellW: Math.floor((width - 22 - 5 * gap) / 6)
+            // whole pixels, so the cells stay sharp; leave room for 12h labels like "12p"
+            readonly property int gutterW: UserSettings.clock24 ? 22 : 28
+            readonly property int cellW: Math.floor((width - gutterW - 5 * gap) / 6)
             readonly property int gridX: width - 6 * cellW - 5 * gap
 
             function xOf(cell) { return gridX + cell * (cellW + gap) }
@@ -128,8 +141,8 @@ PanelWindow {
                     y: index * chart.rowH
                     height: chart.cellH
                     verticalAlignment: Text.AlignVCenter
-                    text: String(root.day.first + index).padStart(2, "0")
-                    color: Qt.alpha(Theme.fg, 0.45)
+                    text: Format.fmtHourAxis(root.day.first + index, UserSettings.clock24)
+                    color: Theme.fgFaint
                     font.family: Theme.fontFamilyNum
                     font.pixelSize: Theme.fs(10)
                 }

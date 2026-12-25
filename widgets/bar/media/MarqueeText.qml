@@ -46,7 +46,7 @@ Item {
 
     SequentialAnimation {
         id: anim
-        running: root.overflow > 0
+        running: root.overflow > 0 && root.visible
         loops: Animation.Infinite
 
         PauseAnimation { duration: 800 }

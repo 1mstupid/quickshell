@@ -28,13 +28,29 @@ Singleton {
         launch: "assets/network/switch.wav",
         apply: "assets/system/quick_click.wav",
         notify: "assets/notifications/Progress.wav",
-        done: "assets/reusables/clickbutton/click.wav"
+        done: "assets/reusables/clickbutton/click.wav",
+        type: "assets/reusables/input/type.wav"
     })
+
+    // Minimum ms between repeated plays of bursty sounds to prevent overlapping paplay forks.
+    readonly property var cooldownMs: ({
+        slide: 60,
+        type: 50,
+        notify: 400
+    })
+    property var _lastPlayed: ({})
 
     function play(name) {
         const f = files[name]
         if (!UserSettings.sounds || f === undefined)
             return
+        const cd = cooldownMs[name] ?? 0
+        if (cd > 0) {
+            const now = Date.now()
+            if (now - (_lastPlayed[name] ?? 0) < cd)
+                return
+            _lastPlayed[name] = now
+        }
         Quickshell.execDetached(["paplay", "--volume=" + volume, Quickshell.shellDir + "/" + f])
     }
 }

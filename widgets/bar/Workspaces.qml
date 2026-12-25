@@ -104,11 +104,11 @@ Row {
                 return Qt.alpha(Theme.fg, hovered ? 0.42 : 0.22)
             }
 
-            layer.enabled: workspaceIndicator.focused && Theme.skin.glow
-            layer.smooth: workspaceIndicator.focused && Theme.skin.glow
+            layer.enabled: workspaceIndicator.focused && Theme.glow
+            layer.smooth: workspaceIndicator.focused && Theme.glow
 
             layer.effect: MultiEffect {
-                shadowEnabled: workspaceIndicator.focused && Theme.skin.glow
+                shadowEnabled: workspaceIndicator.focused && Theme.glow
                 shadowBlur: 1.0
                 shadowScale: 1.25
                 shadowOpacity: workspaceIndicator.focused ? 0.85 : 0.0
@@ -133,7 +133,7 @@ Row {
                 font.family: root.style === "numbers" ? Theme.fontFamilyNum : Theme.fontFamilySans
                 font.pixelSize: Theme.fs(Math.round(11 * root.uiScale))
                 font.weight: workspaceIndicator.focused ? Font.Bold : (workspaceIndicator.occupied ? Font.Medium : Font.Normal)
-                color: workspaceIndicator.focused ? Theme.bg
+                color: workspaceIndicator.focused ? Theme.onAccent
                     : workspaceIndicator.occupied ? Theme.fg
                     : Qt.alpha(Theme.fg, workspaceIndicator.hovered ? 0.72 : 0.36)
                 Behavior on color { ColorAnimation { duration: 140 } }
@@ -142,12 +142,17 @@ Row {
             MouseArea {
                 id: wsMouse
                 anchors.fill: parent
-                anchors.margins: root.isText ? -1 : -2
+                anchors.leftMargin: root.isText ? -2 : -5
+                anchors.rightMargin: root.isText ? -2 : -5
+                anchors.topMargin: -8
+                anchors.bottomMargin: -8
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: Hyprland.dispatch(
                     'hl.dsp.focus({ workspace = "' + modelData.id + '" })'
                 )
+                Accessible.role: Accessible.Button
+                Accessible.name: "Workspace " + workspaceIndicator.modelData.id
             }
         }
     }

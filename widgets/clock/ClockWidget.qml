@@ -50,6 +50,7 @@ PanelWindow {
     readonly property real zoom: WidgetLayout.scaleOf("clock")
     readonly property bool minimal: WidgetLayout.shapeOf("clock") === "minimal"
     readonly property bool square: WidgetLayout.shapeOf("clock") === "square"
+    readonly property string clockFontFamily: Theme.skin.font !== "" ? Theme.fontFamilyDisplay : Theme.fontFamilyRounded
 
     // a length of the square card's design at scale 1, in pixels at this size
     function px(v) { return Math.round(v * zoom) }
@@ -92,8 +93,8 @@ PanelWindow {
             x: (col.width - width) * root.align
             text: Qt.formatDateTime(clock.date, UserSettings.clockFormat)
             color: Theme.fg
-            // SF Rounded bold, as the bar's, the strip's and the lock's clock
-            font.family: Theme.fontFamilyRounded
+            // SF Rounded bold (or skin display font when overridden, e.g. 16-bit)
+            font.family: root.clockFontFamily
             font.pixelSize: Math.round(64 * root.zoom)
             font.bold: true
             font.features: ({ "tnum": 1 })
@@ -116,10 +117,12 @@ PanelWindow {
         visible: root.square
         anchors.fill: parent
         radius: Theme.cardRadius
-        // translucent under the Liquid glass setting, so a compositor blur shows through the card
-        color: Qt.alpha(Theme.bg, UserSettings.liquidGlass ? 0.72 : 0.92)
-        border.width: Theme.outlined ? Theme.outlineWidth : 0
-        border.color: Theme.outlineColor
+        // Match WidgetCard surface and border styling across skins and translucency modes.
+        color: Qt.alpha(Theme.surfaceBg, Theme.surfaceAlpha)
+        border.width: Theme.outlined ? Theme.outlineWidth : (Theme.softSkin || Theme.glass ? Theme.bw(1) : 0)
+        border.color: Theme.outlined ? Theme.outlineColor
+            : Theme.glass ? Qt.alpha("#ffffff", Theme.light ? 0.55 : 0.22)
+            : Theme.surfaceBorder
 
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -128,7 +131,7 @@ PanelWindow {
             text: UserSettings.clock24 ? Qt.formatDateTime(clock.date, "HH")
                 : String(clock.date.getHours() % 12 || 12)
             color: Theme.fg
-            font.family: Theme.fontFamilyRounded
+            font.family: root.clockFontFamily
             font.pixelSize: root.px(100)
             font.bold: true
             font.features: ({ "tnum": 1 })
@@ -139,7 +142,7 @@ PanelWindow {
             y: root.px(182) - baselineOffset
             text: Qt.formatDateTime(clock.date, "mm")
             color: Theme.fg
-            font.family: Theme.fontFamilyRounded
+            font.family: root.clockFontFamily
             font.pixelSize: root.px(100)
             font.bold: true
             font.features: ({ "tnum": 1 })

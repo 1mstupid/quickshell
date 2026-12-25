@@ -25,12 +25,40 @@ Item {
     property string mediaView: "player"
     property int listIdx: 0
     property bool _queueSynced: false
-    onVisibleChanged: if (!visible) mediaView = "player"
+    // Two-tap arm state for destructive `c` clear-all notifications shortcut.
+    property bool clearArmed: false
+
+    Timer {
+        id: clearArmTimer
+        interval: 3000
+        onTriggered: page.clearArmed = false
+    }
+
+    function disarmClear() {
+        clearArmed = false
+        clearArmTimer.stop()
+    }
+
+    onVisibleChanged: {
+        if (!visible) {
+            mediaView = "player"
+            disarmClear()
+        }
+    }
     onMediaViewChanged: {
         listIdx = 0
         _queueSynced = false
+        disarmClear()
         if (mediaView === "queue")
             syncQueueSelection(true)
+    }
+
+    Connections {
+        target: Notifications
+        function onCountChanged() {
+            if (Notifications.count === 0)
+                page.disarmClear()
+        }
     }
 
     // Keeps MpcQueue polling ONLY while the queue subview is on screen.
@@ -76,8 +104,12 @@ Item {
     // the outputs, bound only while their list is on screen
     readonly property var sinks: Pipewire.nodes.values.filter(n => n.isSink && !n.isStream)
 
-    // Leaves the sources/output subview; returns false when already on the main player view.
+    // Leaves the sources/output subview (or cancels armed notification clear); returns false when idle on player view.
     function leaveSubView(): bool {
+        if (clearArmed) {
+            disarmClear()
+            return true
+        }
         if (mediaView === "player")
             return false
         mediaView = "player"
@@ -200,6 +232,21 @@ Item {
         }
 
         // Main player view
+        if (k === Qt.Key_C && Notifications.count > 0) {
+            if (clearArmed) {
+                disarmClear()
+                Sounds.play("close")
+                Notifications.clearAll()
+            } else {
+                clearArmed = true
+                clearArmTimer.restart()
+                Sounds.play("slide")
+            }
+            return true
+        }
+        if (clearArmed)
+            disarmClear()
+
         if (k === Qt.Key_Space && (media.player?.canTogglePlaying ?? false)) {
             media.player.togglePlaying()
             return true
@@ -233,10 +280,6 @@ Item {
         if (k === Qt.Key_F && !notch.focusOn && notch.nextRow !== null) {
             Sounds.play("toggle")
             notch.focusRow(notch.nextRow)
-            return true
-        }
-        if (k === Qt.Key_C && Notifications.count > 0) {
-            Notifications.clearAll()
             return true
         }
         return false
@@ -1132,13 +1175,14 @@ Item {
             Text {
                 visible: Notifications.count > 0
                 anchors.right: parent.right
-                text: "Clear"
-                color: Qt.alpha(Theme.fg, clearHit.containsMouse ? 0.9 : 0.5)
+                text: page.clearArmed ? "Clear all? (c)" : "Clear"
+                color: page.clearArmed ? Theme.alert : Qt.alpha(Theme.fg, clearHit.containsMouse ? 0.9 : 0.65)
                 font.family: Theme.fontFamilySans
                 font.pixelSize: Theme.fs(10)
+                font.weight: page.clearArmed ? Font.DemiBold : Font.Normal
 
                 Accessible.role: Accessible.Button
-                Accessible.name: "Clear notifications"
+                Accessible.name: page.clearArmed ? "Confirm clear all notifications" : "Clear notifications"
 
                 MouseArea {
                     id: clearHit
@@ -1146,7 +1190,10 @@ Item {
                     anchors.margins: -4
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: Notifications.clearAll()
+                    onClicked: {
+                        page.disarmClear()
+                        Notifications.clearAll()
+                    }
                 }
             }
         }

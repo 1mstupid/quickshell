@@ -108,6 +108,9 @@ Item {
         Sounds.play("page")
     }
 
+    // Emitted by Shift+A / `s` to jump keyboard focus straight into the expanded task's "+ Add step" box.
+    signal focusSubRequested()
+
     // Keyboard navigation for Day tasks and expanded subtasks:
     //   j/k or Up/Down : move selection
     //   Right/l/e      : expand/collapse subtasks of selected task
@@ -117,6 +120,7 @@ Item {
     //   +/= and -      : step subtask sets/count up/down
     //   Shift+J/K or [ ]: reorder selected subtask up/down
     //   a or /         : focus add-task box
+    //   Shift+A or s   : expand selected task and focus "+ Add step" box
     function handleKey(event): bool {
         if (input.activeFocus)
             return false
@@ -217,6 +221,26 @@ Item {
                     Todo.toggleSubtask(cur.sub)
                     return true
                 }
+            }
+        }
+        if ((shift && k === Qt.Key_A) || k === Qt.Key_S) {
+            if (n > 0) {
+                const idx = Math.max(0, Math.min(n - 1, selectedIndex))
+                const cur = items[idx]
+                const parentRow = cur.kind === "parent" ? cur.row : cur.parentRow
+                const parentKey = cur.kind === "parent" ? cur.key : cur.parentKey
+                if (parentRow && expandedKey !== parentKey) {
+                    if (parentRow.kind === "slot")
+                        notch.ensureTask(parentRow)
+                    expandedKey = parentKey
+                }
+                Qt.callLater(() => {
+                    const addIdx = page.displayRows.findIndex(it => it.kind === "addSub")
+                    if (addIdx >= 0)
+                        dayList.positionViewAtIndex(addIdx, ListView.Contain)
+                    page.focusSubRequested()
+                })
+                return true
             }
         }
         if (k === Qt.Key_A || k === Qt.Key_Slash) {
@@ -694,6 +718,14 @@ Item {
                             notch.focusKeys()
                         }
 
+                        Connections {
+                            target: page
+                            function onFocusSubRequested() {
+                                if (delItem.isAddSub)
+                                    subInput.forceActiveFocus()
+                            }
+                        }
+
                         Text {
                             visible: subInput.text === ""
                             text: "Add step (e.g. Supino 4x8 or Lista 0/15)"
@@ -702,6 +734,28 @@ Item {
                         }
                     }
                 }
+            }
+        }
+
+        // Subtle scroll cue when more tasks lie below the visible viewport.
+        Rectangle {
+            visible: dayList.contentHeight > dayList.height + 1
+            anchors.right: dayList.right
+            y: dayList.y + (dayList.contentY / Math.max(1, dayList.contentHeight)) * dayList.height
+            width: 2
+            height: Math.max(18, (dayList.height / Math.max(1, dayList.contentHeight)) * dayList.height)
+            radius: 1
+            color: Qt.alpha(Theme.fg, 0.28)
+        }
+        Rectangle {
+            visible: dayList.contentHeight > dayList.height + 1 && !dayList.atYEnd
+            x: dayList.x
+            y: dayList.y + dayList.height - 16
+            width: dayList.width
+            height: 16
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "transparent" }
+                GradientStop { position: 1.0; color: Qt.alpha(Theme.notchBg, 0.9) }
             }
         }
 

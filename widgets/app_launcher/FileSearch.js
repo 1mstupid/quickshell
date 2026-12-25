@@ -32,11 +32,18 @@ function fmtSize(bytes) {
 }
 
 // the time of today's files, the date of older ones; seconds since the epoch in, text out
-function fmtDate(epochSec, nowMs) {
+function fmtDate(epochSec, nowMs, clock24) {
     const d = new Date(epochSec * 1000)
     const n = new Date(nowMs)
-    if (d.toDateString() === n.toDateString())
-        return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0")
+    if (d.toDateString() === n.toDateString()) {
+        const h = d.getHours()
+        const min = String(d.getMinutes()).padStart(2, "0")
+        if (clock24 !== false)
+            return String(h).padStart(2, "0") + ":" + min
+        const ap = h >= 12 ? "PM" : "AM"
+        const h12 = h % 12 === 0 ? 12 : h % 12
+        return h12 + ":" + min + " " + ap
+    }
     const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     return d.getDate() + " " + months[d.getMonth()] + " " + d.getFullYear()
 }
@@ -52,12 +59,12 @@ function parseBrowse(out, dir, home) {
 
 // the row's second line: where it lives, then a file's size and when it changed.
 // meta is the stat of the path, or undefined while it is still being read.
-function describe(e, meta, nowMs) {
+function describe(e, meta, nowMs, clock24) {
     const parts = e.dir ? ["Folder", e.sub] : [e.sub]
     if (meta) {
         if (!e.dir)
             parts.push(fmtSize(meta.size))
-        parts.push(fmtDate(meta.mtime, nowMs))
+        parts.push(fmtDate(meta.mtime, nowMs, clock24))
     }
     return parts.join("  ·  ")
 }

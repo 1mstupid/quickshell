@@ -85,15 +85,16 @@ Scope {
         }
     }
 
+    // Buffer keystrokes even while PAM auth delay is running so immediate retries are never dropped.
     function type(text) {
-        if (busy || unlocking)
+        if (unlocking)
             return
         failed = false
         buffer += text
     }
 
     function backspace() {
-        if (busy || unlocking)
+        if (unlocking)
             return
         failed = false
         // by characters, not UTF-16 units, so an emoji or accent is removed whole
@@ -101,8 +102,10 @@ Scope {
     }
 
     function clear() {
-        if (!busy && !unlocking)
+        if (!unlocking) {
+            failed = false
             buffer = ""
+        }
     }
 
     function submit() {

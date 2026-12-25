@@ -35,11 +35,31 @@ Singleton {
     function expire(n) {
         meta = Meta.expired(meta, n.id)
         delete deadlines[n.id]
+        delete pausedRemaining[n.id]
     }
 
     // when each toast ends, by id: a toast's own lifetime runs from its arrival, so a later one
     // does not hold the earlier ones back, and they do not all end together
     property var deadlines: ({})
+    // Remaining ms for toasts currently paused by pointer hover.
+    property var pausedRemaining: ({})
+    property double _lastSoundMs: 0
+
+    function pauseToast(id) {
+        if (deadlines[id] === undefined)
+            return
+        pausedRemaining[id] = Math.max(1000, deadlines[id] - Date.now())
+        delete deadlines[id]
+        scheduleToasts()
+    }
+
+    function resumeToast(id) {
+        if (pausedRemaining[id] === undefined)
+            return
+        deadlines[id] = Date.now() + pausedRemaining[id]
+        delete pausedRemaining[id]
+        scheduleToasts()
+    }
 
     // one timer, set to the next deadline (no polling)
     Timer {
@@ -127,7 +147,11 @@ Singleton {
                 if (n.urgency !== NotificationUrgency.Critical)
                     root.deadlines[n.id] = Date.now() + root.toastLifetime
                 root.scheduleToasts()
-                Sounds.play("notify")
+                const now = Date.now()
+                if (now - root._lastSoundMs >= 400) {
+                    root._lastSoundMs = now
+                    Sounds.play("notify")
+                }
             }
 
             // nothing times out of the list, so cap it

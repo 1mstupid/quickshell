@@ -32,8 +32,10 @@ PanelWindow {
     WlrLayershell.keyboardFocus: root.visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     WlrLayershell.namespace: "quickshell-settings"
 
-    readonly property int panelW: 720
-    readonly property int panelH: 460
+    readonly property int screenW: root.width > 0 ? root.width : (root.screen ? root.screen.width : 1920)
+    readonly property int screenH: root.height > 0 ? root.height : (root.screen ? root.screen.height : 1080)
+    readonly property int panelW: Math.min(720, Math.max(480, screenW - 32))
+    readonly property int panelH: Math.min(520, Math.max(360, screenH - 48))
     readonly property int sideW: 200
 
     // the page in view: an id from Schema.GROUPS
@@ -45,10 +47,34 @@ PanelWindow {
         && Schema.requirementsMet(s, UserSettings)
     )
     property int selectedRow: 0
-    // Focus ring stays hidden until the user presses a navigation key.
-    property bool keyboardFocus: false
+    // Start with visible keyboard focus on open so the first Enter/Space/Left/Right acts immediately.
+    property bool keyboardFocus: true
     readonly property string selectedKey: keyboardFocus && visibleRows.length > 0
         ? visibleRows[Math.max(0, Math.min(selectedRow, visibleRows.length - 1))].key : ""
+
+    // Undo buffer for keyboard `R` resets (5s window).
+    property var resetUndo: null
+    Timer {
+        id: resetUndoTimer
+        interval: 5000
+        onTriggered: root.resetUndo = null
+    }
+
+    function undoReset(): bool {
+        if (!resetUndo)
+            return false
+        const u = resetUndo
+        resetUndo = null
+        resetUndoTimer.stop()
+        Sounds.play("toggle")
+        if (u.layout) {
+            if (WidgetLayout.shown(u.layout) !== u.prev)
+                WidgetLayout.toggle(u.layout)
+        } else {
+            UserSettings.set(u.key, u.prev)
+        }
+        return true
+    }
 
     onVisibleRowsChanged: {
         if (selectedRow >= visibleRows.length)
@@ -119,10 +145,14 @@ PanelWindow {
         const def = visibleRows[selectedRow]
         if (!def)
             return
+        const prev = def.layout ? WidgetLayout.shown(def.layout) : UserSettings[def.key]
         for (let i = 0; i < rowRepeater.count; i++) {
             const it = rowRepeater.itemAt(i)
             if (it && it.visible && it.modelData.key === def.key) {
-                it.resetToDefault()
+                if (it.resetToDefault()) {
+                    resetUndo = { key: def.key, layout: def.layout || "", prev: prev, label: def.label }
+                    resetUndoTimer.restart()
+                }
                 return
             }
         }
@@ -164,7 +194,9 @@ PanelWindow {
     onVisibleChanged: {
         if (visible) {
             selectedRow = 0
-            keyboardFocus = false
+            keyboardFocus = true
+            resetUndo = null
+            resetUndoTimer.stop()
             content.contentY = 0
             keys.forceActiveFocus()
         }
@@ -308,6 +340,12 @@ PanelWindow {
             Keys.onPressed: event => {
                 const k = event.key
                 const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+                const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+                if (ctrl && k === Qt.Key_Z && root.resetUndo !== null) {
+                    root.undoReset()
+                    event.accepted = true
+                    return
+                }
                 if (k === Qt.Key_Down || k === Qt.Key_J) {
                     if (root.visibleRows.length > 0) {
                         if (!root.keyboardFocus) {
@@ -342,7 +380,7 @@ PanelWindow {
                     if (!root.keyboardFocus) root.keyboardFocus = true
                     else root.adjustSelected(0, false)
                     event.accepted = true
-                } else if (k === Qt.Key_R || k === Qt.Key_Backspace) {
+                } else if (k === Qt.Key_R) {
                     if (root.keyboardFocus)
                         root.resetSelected()
                     event.accepted = true
@@ -402,7 +440,7 @@ PanelWindow {
                             Text {
                                 anchors.centerIn: parent
                                 text: page.modelData.glyph
-                                color: page.on ? Theme.bg : Theme.fg
+                                color: page.on ? Theme.onAccent : Theme.fg
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.iconMd
                             }
@@ -424,14 +462,22 @@ PanelWindow {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                root.keyboardFocus = false
-                                root.showPage(page.modelData.id)
-                            }
+                            onClicked: root.showPage(page.modelData.id)
                         }
                     }
                 }
             }
+        }
+
+        // Subtle scrollbar indicator when the sidebar overflows on shorter displays.
+        Rectangle {
+            visible: sideFlick.contentHeight > sideFlick.height + 1
+            x: root.sideW - 6
+            y: sideFlick.y + (sideFlick.contentY / Math.max(1, sideFlick.contentHeight)) * sideFlick.height
+            width: 2
+            height: Math.max(24, (sideFlick.height / Math.max(1, sideFlick.contentHeight)) * sideFlick.height)
+            radius: 1
+            color: Qt.alpha(Theme.fg, 0.25)
         }
 
         // the rule between the pages and the settings
@@ -449,13 +495,45 @@ PanelWindow {
             id: pageTitle
             x: root.sideW + 21
             y: 18
-            width: parent.width - x - 20
+            width: parent.width - x - (undoResetPill.visible ? undoResetPill.width + 28 : 20)
             text: Schema.GROUPS.find(g => g.id === root.group).title
             elide: Text.ElideRight
             color: Theme.fg
             font.family: Theme.fontFamilySans
             font.pixelSize: Theme.fs(16)
             font.weight: Font.DemiBold
+        }
+
+        // Brief undo pill shown after resetting a setting with `R`.
+        Rectangle {
+            id: undoResetPill
+            visible: root.resetUndo !== null
+            anchors.right: parent.right
+            anchors.rightMargin: 20
+            anchors.verticalCenter: pageTitle.verticalCenter
+            width: undoResetLabel.implicitWidth + 16
+            height: 22
+            radius: Theme.full(height)
+            color: Qt.alpha(Theme.accent, 0.16)
+            border.width: Theme.bw(1)
+            border.color: Theme.accent
+            Accessible.role: Accessible.Button
+            Accessible.name: "Undo setting reset"
+
+            Text {
+                id: undoResetLabel
+                anchors.centerIn: parent
+                text: "Reset · Undo (^z)"
+                color: Theme.fg
+                font.family: Theme.fontFamilySans
+                font.pixelSize: Theme.fs(10)
+                font.weight: Font.Medium
+            }
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.undoReset()
+            }
         }
 
         // the settings of the page; inset below the header and above the bottom
@@ -507,9 +585,9 @@ PanelWindow {
                                 visible: Schema.appliesTo(modelData, UserSettings.barStyle)
                                     && Schema.requirementsMet(modelData, UserSettings)
 
-                                // a thin rule between the rows
+                                // a thin rule between visible rows (never above the first visible row)
                                 Rectangle {
-                                    visible: item.index > 0
+                                    visible: root.visibleRows.length > 0 && root.visibleRows[0].key !== item.modelData.key
                                     x: 14
                                     width: parent.width - 28
                                     height: 1

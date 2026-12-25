@@ -896,23 +896,39 @@ Singleton {
         runCommandRequested(cmd)
     }
 
-    // Clears session history and deletes temporary `/tmp/luma-*` files.
+    // Clears session history while preserving a recoverable undo snapshot (Ctrl+Z).
     function clear() {
         cancel()
-        const paths = _tempPaths.slice()
-        for (const h of history)
-            if (h.imagePath && h.imagePath.startsWith("/tmp/luma-") && paths.indexOf(h.imagePath) < 0)
-                paths.push(h.imagePath)
-        if (lensImagePath && lensImagePath.startsWith("/tmp/luma-") && paths.indexOf(lensImagePath) < 0)
-            paths.push(lensImagePath)
-        if (_screenPath && paths.indexOf(_screenPath) < 0)
-            paths.push(_screenPath)
-        if (_watchPath && paths.indexOf(_watchPath) < 0)
-            paths.push(_watchPath)
-        if (_watchKeysPath && paths.indexOf(_watchKeysPath) < 0)
-            paths.push(_watchKeysPath)
-        if (paths.length > 0)
-            Quickshell.execDetached(["rm", "-f"].concat(paths))
+        const hadContent = history.length > 0 || result !== null || attachments.length > 0
+        if (hadContent) {
+            // If overwriting a prior cleared snapshot, clean up its deferred temp files first.
+            if (lastUndo && lastUndo.kind === "clear" && lastUndo.tempPaths && lastUndo.tempPaths.length > 0)
+                Quickshell.execDetached(["rm", "-f"].concat(lastUndo.tempPaths))
+            lastUndo = {
+                kind: "clear",
+                history: history.slice(),
+                attachments: attachments.slice(),
+                prompt: prompt,
+                result: result,
+                error: error,
+                applied: applied,
+                lensImagePath: lensImagePath,
+                lensMode: lensMode,
+                lensCustomPrompt: lensCustomPrompt,
+                tempPaths: _tempPaths.slice(),
+                entryId: 0
+            }
+        } else {
+            const paths = _tempPaths.slice()
+            if (_screenPath && paths.indexOf(_screenPath) < 0)
+                paths.push(_screenPath)
+            if (_watchPath && paths.indexOf(_watchPath) < 0)
+                paths.push(_watchPath)
+            if (_watchKeysPath && paths.indexOf(_watchKeysPath) < 0)
+                paths.push(_watchKeysPath)
+            if (paths.length > 0)
+                Quickshell.execDetached(["rm", "-f"].concat(paths))
+        }
         _tempPaths = []
         history = []
         attachments = []
@@ -1074,6 +1090,19 @@ Singleton {
                     }
                 }
             }
+        } else if (u.kind === "clear") {
+            history = u.history || []
+            attachments = u.attachments || []
+            prompt = u.prompt || ""
+            result = u.result || null
+            error = u.error || ""
+            applied = !!u.applied
+            lensImagePath = u.lensImagePath || ""
+            lensMode = u.lensMode || ""
+            lensCustomPrompt = u.lensCustomPrompt || ""
+            _tempPaths = u.tempPaths || []
+            Sounds.play("slide")
+            return true
         }
         applied = false
         _markHistoryApplied(u.entryId, false)
@@ -1550,7 +1579,7 @@ Singleton {
         target: "luma"
         function toggle(): void { root.togglePanel() }
         function open(): void { root.openPanel() }
-        function close(): void { root.closePanel() }
+        function close(): void { root.closePanel(); root.closeWindow() }
         function detach(): void { root.detach() }
         function dock(): void { root.dock() }
         function toggleWindow(): void { root.toggleWindow() }

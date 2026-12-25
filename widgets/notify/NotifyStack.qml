@@ -74,9 +74,18 @@ PanelWindow {
             Item {
                 id: slot
                 required property var modelData
+                readonly property bool hasExtraActions: {
+                    const acts = modelData.actions
+                    if (!acts) return false
+                    for (let i = 0; i < acts.length; i++)
+                        if (acts[i].identifier !== "default" && acts[i].text !== "")
+                            return true
+                    return false
+                }
+                readonly property int targetH: hasExtraActions ? 88 : 52
 
                 width: 320
-                height: 52
+                height: targetH
 
                 // Pure backdrop Rectangle + sibling MultiEffect so card content stays clipped
                 // without clipping the drop shadow or re-blurring on hover.
@@ -87,10 +96,13 @@ PanelWindow {
                     y: card.y
                     width: card.width
                     height: card.height
-                    radius: Theme.full(height)
+                    radius: slot.hasExtraActions ? Theme.r(20) : Theme.full(height)
                     color: root.cardFill
-                    border.width: Theme.outlined ? Theme.outlineWidth : (Theme.softSkin || Theme.glass ? Theme.bw(1) : 0)
-                    border.color: Theme.outlined ? Theme.outlineColor
+                    border.width: card.critical ? Theme.bw(1.5)
+                        : Theme.outlined ? Theme.outlineWidth
+                        : (Theme.softSkin || Theme.glass ? Theme.bw(1) : 0)
+                    border.color: card.critical ? Theme.alert
+                        : Theme.outlined ? Theme.outlineColor
                         : Theme.glass ? Qt.alpha("#ffffff", Theme.light ? 0.55 : 0.22)
                         : Theme.surfaceBorder
                 }
@@ -142,7 +154,11 @@ PanelWindow {
                         if (icon !== "") {
                             if (icon.startsWith("/") || icon.startsWith("file://") || icon.startsWith("image://"))
                                 return icon.startsWith("/") ? ("file://" + icon) : icon
-                            return "image://icon/" + icon
+                            // Resolve theme icons first so missing names fall back to the bell glyph
+                            // instead of rendering Qt's magenta-black missing-icon checkerboard.
+                            const resolved = Quickshell.iconPath(icon, true)
+                            if (resolved !== "")
+                                return resolved.startsWith("/") ? ("file://" + resolved) : resolved
                         }
                         return ""
                     }
@@ -160,6 +176,7 @@ PanelWindow {
                     clip: true
 
                     Component.onCompleted: opening.start()
+                    Component.onDestruction: Notifications.resumeToast(card.modelData.id)
 
                     // a click ends the toast only after the card has gone back into the notch
                     property bool closing: false
@@ -194,10 +211,21 @@ PanelWindow {
                         }
                         ParallelAnimation {
                             NumberAnimation { target: card; property: "width"; to: 320; duration: 320; easing.type: Easing.OutCubic }
-                            NumberAnimation { target: card; property: "height"; to: 52; duration: 320; easing.type: Easing.OutCubic }
+                            NumberAnimation { target: card; property: "height"; to: slot.targetH; duration: 320; easing.type: Easing.OutCubic }
                             NumberAnimation { target: face; property: "opacity"; to: 1; duration: 200 }
                         }
                         ScriptAction { script: card.open = true }
+                    }
+
+                    // Pause auto-dismiss while pointer hovers the toast so users can read or click actions.
+                    HoverHandler {
+                        id: cardHover
+                        onHoveredChanged: {
+                            if (hovered)
+                                Notifications.pauseToast(card.modelData.id)
+                            else
+                                Notifications.resumeToast(card.modelData.id)
+                        }
                     }
 
                     // Clicking the card invokes the `default` action (if any) and ends the toast;
@@ -210,6 +238,8 @@ PanelWindow {
                                 card.defaultAction.invoke()
                             card.dismiss()
                         }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: root.oneLine(card.modelData.summary) || "Dismiss notification"
                     }
 
                     // the content fades in once the card is open, so the droplet stays empty
@@ -221,8 +251,8 @@ PanelWindow {
                         Item {
                             id: leadSlot
                             anchors.left: parent.left
-                            anchors.leftMargin: 11
-                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.leftMargin: 12
+                            y: slot.hasExtraActions ? 11 : (parent.height - height) / 2
                             width: 30
                             height: 30
 
@@ -266,11 +296,12 @@ PanelWindow {
                         }
 
                         Column {
+                            id: textCol
                             anchors.left: leadSlot.right
                             anchors.leftMargin: 10
-                            anchors.right: actionRow.visible ? actionRow.left : parent.right
-                            anchors.rightMargin: 12
-                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.right: parent.right
+                            anchors.rightMargin: 14
+                            anchors.verticalCenter: leadSlot.verticalCenter
 
                             Text {
                                 width: parent.width
@@ -294,13 +325,16 @@ PanelWindow {
                             }
                         }
 
-                        // Buttons for non-default actions; each invokes its action and ends the toast.
+                        // Action buttons sit on a dedicated second row so title & body keep full width.
                         Row {
                             id: actionRow
                             visible: card.extraActions.length > 0
+                            anchors.left: leadSlot.right
+                            anchors.leftMargin: 10
                             anchors.right: parent.right
-                            anchors.rightMargin: 10
-                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.rightMargin: 12
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: 10
                             spacing: 6
 
                             Repeater {
@@ -309,17 +343,21 @@ PanelWindow {
                                 Rectangle {
                                     id: actionButton
                                     required property var modelData
-                                    width: actionLabel.implicitWidth + 20
-                                    height: 28
+                                    width: Math.min(126, actionLabel.implicitWidth + 20)
+                                    height: 26
                                     radius: Theme.full(height)
-                                    color: actionMouse.containsMouse ? Qt.alpha(Theme.accent, 0.9) : Qt.alpha(Theme.accent, 0.75)
+                                    color: actionMouse.containsMouse ? Qt.lighter(Theme.accent, 1.08) : Theme.accent
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: actionButton.modelData.text
 
                                     Text {
                                         id: actionLabel
                                         anchors.centerIn: parent
+                                        width: Math.min(implicitWidth, parent.width - 14)
+                                        elide: Text.ElideRight
                                         text: actionButton.modelData.text
                                         textFormat: Text.PlainText
-                                        color: Theme.bg
+                                        color: Theme.onAccent
                                         font.family: Theme.fontFamily
                                         font.pixelSize: Theme.fs(11)
                                         font.weight: Font.Medium

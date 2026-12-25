@@ -34,14 +34,14 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             visible: btn.glyph !== ""
             text: btn.glyph
-            color: btn.main ? Theme.bg : Theme.fg
+            color: btn.main ? Theme.onAccent : Theme.fg
             font.family: Theme.fontFamily
             font.pixelSize: Theme.iconSm
         }
         Text {
             anchors.verticalCenter: parent.verticalCenter
             text: btn.label
-            color: btn.main ? Theme.bg : Theme.fg
+            color: btn.main ? Theme.onAccent : Theme.fg
             font.family: Theme.fontFamilySans
             font.pixelSize: Theme.fs(12)
             font.weight: Font.DemiBold

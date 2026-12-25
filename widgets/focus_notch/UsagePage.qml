@@ -1,5 +1,6 @@
 import QtQuick
 import "../../services"
+import "../../services/Format.js" as Format
 
 // The Usage page of the focus notch: time per app for today, this week or this
 // month. Today is charted by hour with a strip of sessions under the chart; the
@@ -205,7 +206,7 @@ Item {
     // hour of the day for today, weekday for the week, day of month for the month
     function labelFor(i) {
         if (period === "day")
-            return i % 6 === 0 ? String(i).padStart(2, "0") : ""
+            return i % 6 === 0 ? Format.fmtHourAxis(i, UserSettings.clock24) : ""
         const k = spanKeys[i]
         if (period === "week") {
             const p = k.split("-").map(Number)
@@ -232,11 +233,12 @@ Item {
 
     // ── Stats ──────────────────────────────────────────────────────────────
     readonly property string firstUse: sessions.length > 0
-        ? Qt.formatDateTime(new Date(sessions[0].start), period === "day" ? "HH:mm" : "ddd HH:mm")
+        ? Qt.formatDateTime(new Date(sessions[0].start),
+            period === "day" ? UserSettings.clockFormat : ("ddd " + UserSettings.clockFormat))
         : "—"
     readonly property real longestSec: sessions.reduce((m, s) => Math.max(m, (s.end - s.start) / 1000), 0)
     readonly property string longestText: longestSec > 0
-        ? Math.max(1, Math.round(longestSec / 60)) + " min" : "—"
+        ? Format.fmtMinutes(Math.max(1, Math.round(longestSec / 60))) : "—"
     readonly property string notifyText: String(spanKeys.reduce(
         (s, k) => s + AppUsage.notificationsOf(k, rev), 0))
     readonly property string pomodoroText: String(spanKeys.reduce(
@@ -465,9 +467,9 @@ Item {
                     Text {
                         id: label
                         required property int index
-                        x: label.index * usage.slotW
+                        x: label.index * usage.slotW - 6
                         y: usage.labelsTop
-                        width: usage.slotW
+                        width: usage.slotW + 12
                         horizontalAlignment: Text.AlignHCenter
                         text: usage.labelFor(label.index)
                         color: Qt.alpha(Theme.fg, 0.85)
@@ -519,11 +521,11 @@ Item {
                 x: usage.inset
                 y: usage.inset
                 width: usage.listPanelW - 2 * usage.inset
-                spacing: 4
+                spacing: 3
 
                 Text {
                     text: "MOST USED"
-                    color: Qt.alpha(Theme.fg, 0.6)
+                    color: Theme.fgFaint
                     font.family: Theme.fontFamilyAlt
                     font.pixelSize: Theme.fs(9)
                     font.letterSpacing: 1
@@ -536,7 +538,7 @@ Item {
                         id: row
                         required property var modelData
                         width: parent.width
-                        height: 18
+                        height: 17
 
                         Text {
                             anchors.left: parent.left

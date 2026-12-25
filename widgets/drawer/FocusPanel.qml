@@ -10,39 +10,95 @@ Item {
     anchors.fill: parent
     implicitHeight: contentCol.implicitHeight + 20
 
-    // Focusable rows: 0 = Focus mode, 1 = DNS shield, 2 = Mute notifications, 3 = Backdrop
+    // Focusable rows: 0 = Focus mode, 1 = DNS shield (skipped when unavailable), 2 = Mute notifications, 3 = Backdrop
     property int selectedIndex: 0
     // Sub-action on DNS shield when active: 0 = Break, 1 = Lock (default)
     property int dnsActionIdx: 1
+    // Two-tap arm state before starting the non-cancelable 29-minute Focus Mode lock.
+    property bool focusArmed: false
     signal focusBack()
 
     readonly property bool dnsCanChoose: FocusDns.available && !FocusDns.locked && !FocusDns.paused
+    readonly property var focusableRows: FocusDns.available ? [0, 1, 2, 3] : [0, 2, 3]
+
+    Timer {
+        id: focusArmTimer
+        interval: 3000
+        onTriggered: panel.focusArmed = false
+    }
+
+    function disarmFocus() {
+        focusArmed = false
+        focusArmTimer.stop()
+    }
+
+    function requestFocusToggle() {
+        if (FocusMode.active) {
+            disarmFocus()
+            FocusMode.toggle()
+            return
+        }
+        if (focusArmed) {
+            disarmFocus()
+            FocusMode.toggle()
+        } else {
+            focusArmed = true
+            focusArmTimer.restart()
+            Sounds.play("slide")
+        }
+    }
+
+    onSelectedIndexChanged: if (selectedIndex !== 0) disarmFocus()
 
     Component.onCompleted: FocusDns.refresh()
 
+    function stepRow(delta) {
+        const rows = focusableRows
+        const cur = rows.indexOf(selectedIndex)
+        const idx = cur >= 0 ? cur : 0
+        const next = Math.max(0, Math.min(rows.length - 1, idx + delta))
+        if (rows[next] !== selectedIndex) {
+            selectedIndex = rows[next]
+            Sounds.play("slide")
+        }
+    }
+
     function handleKey(event): bool {
         const k = event.key
+        if (k === Qt.Key_Backspace || k === Qt.Key_Escape) {
+            if (focusArmed) {
+                disarmFocus()
+                return true
+            }
+            return false
+        }
         if (k === Qt.Key_Down || k === Qt.Key_J) {
-            selectedIndex = Math.min(3, selectedIndex + 1)
+            stepRow(1)
             return true
         }
         if (k === Qt.Key_Up || k === Qt.Key_K) {
-            selectedIndex = Math.max(0, selectedIndex - 1)
+            stepRow(-1)
+            return true
+        }
+        // Keep Left/h / Right/l strictly for horizontal row controls so `h` never abruptly exits FocusPanel.
+        if (k === Qt.Key_Left || k === Qt.Key_H || k === Qt.Key_Right || k === Qt.Key_L) {
+            const left = (k === Qt.Key_Left || k === Qt.Key_H)
+            if (selectedIndex === 1 && dnsCanChoose) {
+                const next = left ? 0 : 1
+                if (dnsActionIdx !== next) {
+                    dnsActionIdx = next
+                    Sounds.play("slide")
+                }
+            } else if (selectedIndex === 3) {
+                const list = FocusMode.colorPresets
+                const cur = Math.max(0, list.findIndex(p => p.id === FocusMode.colorPreset))
+                const next = (cur + (left ? -1 : 1) + list.length) % list.length
+                Sounds.play("slide")
+                FocusMode.setColorPreset(list[next].id)
+            }
             return true
         }
         if (selectedIndex === 1 && FocusDns.available) {
-            if (dnsCanChoose && (k === Qt.Key_Left || k === Qt.Key_H) && dnsActionIdx === 1) {
-                dnsActionIdx = 0
-                Sounds.play("slide")
-                return true
-            }
-            if (dnsCanChoose && (k === Qt.Key_Right || k === Qt.Key_L)) {
-                if (dnsActionIdx !== 1) {
-                    dnsActionIdx = 1
-                    Sounds.play("slide")
-                }
-                return true
-            }
             if (k === Qt.Key_B && dnsCanChoose) {
                 FocusDns.pause()
                 return true
@@ -52,18 +108,9 @@ Item {
                 return true
             }
         }
-        if (selectedIndex === 3 && (k === Qt.Key_Left || k === Qt.Key_H || k === Qt.Key_Right || k === Qt.Key_L)) {
-            const list = FocusMode.colorPresets
-            const cur = Math.max(0, list.findIndex(p => p.id === FocusMode.colorPreset))
-            const delta = (k === Qt.Key_Left || k === Qt.Key_H) ? -1 : 1
-            const next = (cur + delta + list.length) % list.length
-            Sounds.play("slide")
-            FocusMode.setColorPreset(list[next].id)
-            return true
-        }
         if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
             if (selectedIndex === 0) {
-                FocusMode.toggle()
+                requestFocusToggle()
             } else if (selectedIndex === 1) {
                 if (!FocusDns.available || FocusDns.busy)
                     return true
@@ -97,17 +144,22 @@ Item {
         property bool on: false
         property bool locked: false
         property bool selected: false
+        property bool armed: false
         signal toggled()
 
         width: parent.width
         height: 46
         radius: Theme.r(10)
-        color: row.selected || rowMa.containsMouse
-            ? Qt.alpha(Theme.fg, 0.08)
-            : (Theme.softSkin ? Theme.surfaceElevated : Qt.alpha(Theme.fg, 0.04))
-        border.width: row.selected ? Theme.bw(1.5) : (Theme.softSkin ? Theme.bw(1) : 0)
-        border.color: row.selected ? Theme.accent : Theme.surfaceBorder
+        color: row.armed
+            ? Qt.alpha(Theme.alert, 0.16)
+            : (row.selected || rowMa.containsMouse
+                ? Qt.alpha(Theme.fg, 0.08)
+                : (Theme.softSkin ? Theme.surfaceElevated : Qt.alpha(Theme.fg, 0.04)))
+        border.width: row.armed || row.selected ? Theme.bw(1.5) : (Theme.softSkin ? Theme.bw(1) : 0)
+        border.color: row.armed ? Theme.alert : (row.selected ? Theme.accent : Theme.surfaceBorder)
         Behavior on color { ColorAnimation { duration: 120 } }
+        Accessible.role: Accessible.Button
+        Accessible.name: row.title
 
         Text {
             id: rowIcon
@@ -115,7 +167,7 @@ Item {
             anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
             text: row.glyph
-            color: row.on ? Theme.accent : Qt.alpha(Theme.fg, 0.7)
+            color: row.armed ? Theme.alert : (row.on ? Theme.accent : Qt.alpha(Theme.fg, 0.7))
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fs(16)
         }
@@ -219,6 +271,8 @@ Item {
             cursorShape: Qt.PointingHandCursor
             onClicked: pill.triggered()
         }
+        Accessible.role: Accessible.Button
+        Accessible.name: pill.label
     }
 
     Column {
@@ -239,14 +293,17 @@ Item {
 
         ToggleRow {
             glyph: FocusMode.locked ? "󰌾" : "󰤄"
-            title: "Focus mode"
+            title: panel.focusArmed ? "Start 29m focus lock?" : "Focus mode"
             subtitle: FocusMode.locked
                 ? ("Locked for " + FocusMode.remainingLabel + " before exit")
-                : "Hide shell · solid backdrop · block extras"
+                : panel.focusArmed
+                    ? "Press again to hide shell & lock for 29m"
+                    : "Hide shell · solid backdrop · 29m lock"
             on: FocusMode.active
             locked: FocusMode.locked
+            armed: panel.focusArmed
             selected: panel.selectedIndex === 0
-            onToggled: FocusMode.toggle()
+            onToggled: panel.requestFocusToggle()
         }
 
         // Hybrid self-binding DNS blocklist: default ON, timed breaks auto-resume,
@@ -460,6 +517,8 @@ Item {
                                 FocusMode.setColorPreset(swatch.modelData.id)
                             }
                         }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: "Backdrop " + swatch.modelData.label
                     }
                 }
             }

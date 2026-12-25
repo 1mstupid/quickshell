@@ -68,7 +68,7 @@ Item {
     // Feathered radial light bloom fading smoothly to zero alpha (no visible circular edge).
     Canvas {
         id: bloom
-        visible: Theme.skin.glow && (root.thinking || root.watching || root.ready || root.errored)
+        visible: Theme.glow && (root.thinking || root.watching || root.ready || root.errored)
         anchors.centerIn: parent
         width: Math.round(root.size * 2.8)
         height: Math.round(root.size * 2.8)

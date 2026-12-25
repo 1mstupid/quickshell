@@ -40,7 +40,7 @@ Item {
         Text {
             anchors.centerIn: parent
             text: btn.glyph
-            color: btn.checked ? Theme.bg : Theme.fg
+            color: btn.checked ? Theme.onAccent : Theme.fg
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fs(btn.captioned ? 17 : 14)
         }

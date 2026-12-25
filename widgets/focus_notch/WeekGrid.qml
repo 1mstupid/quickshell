@@ -1,5 +1,6 @@
 import QtQuick
 import "../../services"
+import "../../services/Format.js" as Format
 import "../../services/data"
 
 // The Week tab: the schedule's grid. A row per day and a column per block, with
@@ -49,8 +50,8 @@ Item {
                         elide: Text.ElideRight
                     }
                     Text {
-                        text: headCell.modelData.time
-                        color: Qt.alpha(Theme.fg, 0.4)
+                        text: Format.fmtTimeStr(headCell.modelData.time, UserSettings.clock24)
+                        color: Theme.fgFaint
                         font.family: Theme.fontFamilyAlt
                         font.pixelSize: Theme.fs(10)
                     }
@@ -140,7 +141,7 @@ Item {
                 ? "schedule.md · " + Schedule.errors[0] + (Schedule.errors.length > 1 ? "  (+" + (Schedule.errors.length - 1) + " more)" : "")
                 : !Schedule.fromFile ? "Built-in template. Create schedule.md to make it yours."
                 : "Edit schedule.md to change the clock or the week."
-            color: Schedule.errors.length > 0 ? Theme.alert : Qt.alpha(Theme.fg, 0.5)
+            color: Schedule.errors.length > 0 ? Theme.alert : Theme.fgFaint
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fs(11)
             elide: Text.ElideRight
@@ -150,7 +151,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             anchors.right: parent.right
             visible: !Schedule.fromFile
-            label: "CREATE FILE"
+            label: "Create schedule.md"
             onClicked: Schedule.init()
         }
     }

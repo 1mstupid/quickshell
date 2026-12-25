@@ -30,10 +30,12 @@ Item {
     // The line box of SF Rounded Nerd Font is not centred on its digits, so the time sat off
     // the other modules. Its digits are centred on the module instead: `lift` is how far they
     // are from the middle of the text's own box.
+    readonly property string clockFontFamily: Theme.skin.font !== "" ? Theme.fontFamilyDisplay : Theme.fontFamilyRounded
+
     TextMetrics {
         id: digits
         text: "0"
-        font.family: Theme.fontFamilyRounded
+        font.family: root.clockFontFamily
         font.pixelSize: Theme.fs(Math.round(15 * Theme.barScale / 0.95))
         font.bold: true
         font.features: ({ "tnum": 1 })
@@ -73,8 +75,8 @@ Item {
                 ? Qt.formatDateTime(clock.date, UserSettings.clockFormat) + "  "
                     + Qt.formatDate(clock.date, UserSettings.dateFormat)
                 : Qt.formatDateTime(clock.date, root.flipped ? UserSettings.dateFormat : UserSettings.clockFormat)
-            // SF Rounded, as the lock screen's clock, so the handoff between them is the same glyphs
-            font.family: Theme.fontFamilyRounded
+            // SF Rounded (or skin display font when overridden, e.g. 16-bit)
+            font.family: root.clockFontFamily
             font.pixelSize: Theme.fs(Math.round(15 * Theme.barScale / 0.95))
             font.bold: true
             font.features: ({ "tnum": 1 })

@@ -31,10 +31,19 @@ Singleton {
     readonly property color accent: primary
     readonly property color red: alert
     readonly property color green: secondary
-    // Readable text hierarchy: primary `fg` (1.0), secondary `fgMuted` (0.65),
-    // and subtle hints/captions/placeholders `fgFaint` (0.5).
-    readonly property color fgMuted: Qt.alpha(fg, 0.65)
-    readonly property color fgFaint: Qt.alpha(fg, 0.5)
+    // WCAG 2.1 relative luminance and high-contrast foreground helper for filled pills/buttons.
+    function relLum(c) {
+        const col = typeof c === "string" ? Qt.color(c) : c
+        const lin = v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+        return 0.2126 * lin(col.r) + 0.7152 * lin(col.g) + 0.0722 * lin(col.b)
+    }
+    function onColor(c) { return relLum(c) > 0.185 ? "#111113" : "#ffffff" }
+    readonly property color onAccent: onColor(accent)
+    readonly property color onAlert: onColor(alert)
+    // Readable text hierarchy: primary `fg` (1.0), secondary `fgMuted`,
+    // and subtle hints/captions/placeholders `fgFaint` (boosted in light mode for WCAG 2.1 contrast).
+    readonly property color fgMuted: Qt.alpha(fg, light ? 0.82 : 0.78)
+    readonly property color fgFaint: Qt.alpha(fg, light ? 0.68 : 0.64)
 
     // SF Pro has two optical sizes: Text is drawn for small sizes (looser
     // spacing, larger x-height), Display for 20 px and up. Nearly all the

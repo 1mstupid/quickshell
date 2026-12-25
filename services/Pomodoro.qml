@@ -131,7 +131,8 @@ Singleton {
         }
         persist()
         doneTimer.restart()
-        Quickshell.execDetached(["paplay", "--volume=40000", alarmSound])
+        if (UserSettings.sounds)
+            Quickshell.execDetached(["paplay", "--volume=" + Sounds.volume, alarmSound])
         Quickshell.execDetached(["notify-send", "-u", "critical", "Pomodoro",
             finished === "work"
                 ? "Session done, take a " + (phase === "long" ? "long" : "short") + " break"

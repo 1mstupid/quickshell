@@ -84,23 +84,23 @@ Item {
     }
 
     // ── Four keyboard-navigable sections (1–4) ───────────────────────────────
-    // Section 1: stateful rows with sub-panels
+    // Section 1: stateful rows with sub-panels (skip disabled Bluetooth row in keyboard nav)
     readonly property var sec1: {
         const out = []
         if (UserSettings.wifi) out.push("wifi")
-        if (UserSettings.bluetooth) out.push("bluetooth")
+        if (UserSettings.bluetooth && Net.btPresent) out.push("bluetooth")
         if (UserSettings.vpn && Net.vpnCount > 0) out.push("vpn")
         out.push("focus")
         return out
     }
 
-    // Section 2: plain on/off quick toggle strip
+    // Section 2: plain on/off quick toggle strip (skip Theme while disabled in FocusMode)
     readonly property var sec2: {
         const out = []
         if (UserSettings.nightLight) out.push("nightLight")
         if (UserSettings.keepAwake) out.push("keepAwake")
         if (UserSettings.screenshot) out.push("screenshot")
-        out.push("theme")
+        if (!FocusMode.active) out.push("theme")
         return out
     }
 
@@ -123,15 +123,28 @@ Item {
 
     readonly property var navItems: sec1.concat(sec2, sec3, sec4)
     property int focusIdx: 0
-    // Focus ring stays hidden until the user presses a navigation key.
-    property bool keyboardFocus: false
+    // Start with visible keyboard focus on open so the first Enter/Space/Right acts immediately.
+    property bool keyboardFocus: true
     // Remembers the last column used in Section 2 when moving vertically across the strip.
     property int lastStripCol: 0
+    property string _trackedKey: ""
     readonly property string activeKey: navItems.length > 0
         ? navItems[Math.max(0, Math.min(focusIdx, navItems.length - 1))] : ""
     readonly property string focusedKey: keyboardFocus ? activeKey : ""
 
+    onFocusIdxChanged: {
+        if (focusIdx >= 0 && focusIdx < navItems.length)
+            _trackedKey = navItems[focusIdx]
+    }
+
     onNavItemsChanged: {
+        if (_trackedKey !== "") {
+            const idx = navItems.indexOf(_trackedKey)
+            if (idx >= 0) {
+                focusIdx = idx
+                return
+            }
+        }
         if (focusIdx >= navItems.length)
             focusIdx = Math.max(0, navItems.length - 1)
     }
@@ -169,7 +182,8 @@ Item {
             Sounds.play("page")
             view = "vpn"
         } else if (k === "focus") {
-            FocusMode.toggle()
+            Sounds.play("page")
+            view = "focus"
         } else if (k === "nightLight") {
             Sounds.play("toggle")
             Power.setNightLight(!Power.nightLight)
@@ -447,7 +461,7 @@ Item {
             view = ""
             mixerOpen = false
             focusIdx = 0
-            keyboardFocus = false
+            keyboardFocus = true
             lastStripCol = 0
         }
     }
@@ -900,7 +914,10 @@ Item {
                     : FocusDns.locked ? ("DNS locked · " + FocusDns.remainingLabel)
                     : Notifications.muted ? "Muted" : "Off"
                 active: FocusMode.active || Notifications.muted || FocusDns.locked || FocusDns.paused
-                onClicked: FocusMode.toggle()
+                onClicked: {
+                    Sounds.play("page")
+                    root.view = "focus"
+                }
                 onExpand: root.view = "focus"
             }
         }
@@ -909,9 +926,13 @@ Item {
         Row {
             width: parent.width
             spacing: root.stripGap
-            visible: !root.inView && root.sec2.length > 0
+            readonly property int visibleTileCount: (UserSettings.nightLight ? 1 : 0)
+                + (UserSettings.keepAwake ? 1 : 0)
+                + (UserSettings.screenshot ? 1 : 0)
+                + 1
+            visible: !root.inView && visibleTileCount > 0
 
-            readonly property real tileW: (width - Math.max(0, root.sec2.length - 1) * spacing) / Math.max(1, root.sec2.length)
+            readonly property real tileW: (width - Math.max(0, visibleTileCount - 1) * spacing) / Math.max(1, visibleTileCount)
 
             StripTile {
                 width: parent.tileW

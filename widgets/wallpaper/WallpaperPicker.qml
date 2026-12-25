@@ -4,7 +4,6 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "../../services"
-import "../../services/WallpaperPalette.js" as Palette
 import "../../widgets/colorscheme/Colorschemes.js" as Schemes
 import "../common"
 import "Fuzzy.js" as Fuzzy
@@ -147,9 +146,9 @@ Scope {
     // Choosing a colorscheme picks a wallpaper from its folder, so this follows the scheme.
     // Active wallpaper pool, determined by the current theme mode and active scheme.
     readonly property string modeFolder: lightMode ? "light" : "dark"
-    // Active colorscheme id from `schemeFile`; "system" opens the pool to every wallpaper.
+    // Active colorscheme id from `schemeFile`; "system" (or unset/removed) opens the pool to every wallpaper.
     property string currentScheme: ""
-    readonly property bool isSystemScheme: currentScheme === "system"
+    readonly property bool isSystemScheme: currentScheme === "" || currentScheme === "system" || Schemes.indexOfId(currentScheme) < 0
 
     function hasModeFolder(path) {
         const rel = path.substring(root.dirPath.length + 1)
@@ -167,12 +166,15 @@ Scope {
     readonly property bool inFolder: true
 
     // Under the System scheme, browse every wallpaper in the active mode (plus uncategorized
-    // top-level images); otherwise stay inside the current scheme's folder.
-    readonly property var browsed: wallpapers.filter(p =>
-        isSystemScheme
-            ? (isInMode(p) || !hasModeFolder(p))
-            : (schemeOf(currentPath) === schemeOf(p) && isInMode(p))
-    )
+    // top-level images); otherwise stay inside the current scheme's folder, falling back to
+    // active-mode or all wallpapers when `currentPath` is unset or the scheme folder is empty.
+    readonly property var browsed: {
+        const list = browse(currentPath)
+        if (list.length > 0)
+            return list
+        const modePool = wallpapers.filter(p => isInMode(p) || !hasModeFolder(p))
+        return modePool.length > 0 ? modePool : wallpapers
+    }
 
     readonly property var shown: query === ""
         ? browsed
@@ -189,8 +191,6 @@ Scope {
     property string _previewPath: ""
     property var themeSnap: null
     property bool committed: false
-    property string _previewSamplePath: ""
-    property var _derivedCache: ({})
 
     Timer {
         id: previewTimer
@@ -212,32 +212,28 @@ Scope {
         previewColorsFor(path)
     }
 
-    // Previews colors using the exact same scheme resolution logic as `finish()`.
+    // Resolves the static scheme id for a wallpaper path (never falls back to pixel derivation).
+    function resolveSchemeId(path) {
+        if (isSystemScheme)
+            return "system"
+        const folder = schemeOf(path)
+        if (folder !== "" && Schemes.indexOfId(folder) >= 0)
+            return folder
+        if (currentScheme !== "" && Schemes.indexOfId(currentScheme) >= 0)
+            return currentScheme
+        return "system"
+    }
+
+    // Previews colors using the exact same scheme resolution logic as `apply()`.
     function previewColorsFor(path) {
-        let targetScheme = isSystemScheme ? "system" : schemeOf(path)
-        let result = null
-        if (targetScheme !== "wallpaper") {
-            const idx = Schemes.indexOfId(targetScheme)
-            if (idx >= 0) {
-                result = Schemes.variantFor(Schemes.SCHEMES[idx], lightMode)
-            } else {
-                targetScheme = "wallpaper"
-            }
-        }
-        if (result) {
-            _previewSamplePath = ""
-            const isLight = lightMode && targetScheme !== "wallpaper"
-            Theme.applyPreview(result.palette, isLight)
+        const targetScheme = resolveSchemeId(path)
+        const idx = Schemes.indexOfId(targetScheme)
+        if (idx < 0)
             return
-        }
-        const cached = _derivedCache[path]
-        if (cached) {
-            _previewSamplePath = ""
-            Theme.applyPreview(cached.palette, false)
-            return
-        }
-        _previewSamplePath = path
-        previewCanvas.loadImage("file://" + path)
+        const scheme = Schemes.SCHEMES[idx]
+        const result = Schemes.variantFor(scheme, lightMode)
+        if (result)
+            Theme.applyPreview(result.palette, Schemes.isLightVariant(scheme, lightMode))
     }
 
     // the wallpaper in use. It is written to a file when one is applied, so that it
@@ -278,7 +274,6 @@ Scope {
                 root.focusCurrent()
         }
     }
-    property string applyingPath: ""
     property bool randomPending: false
 
     // scale of a card `u` slots away from the centre
@@ -304,19 +299,22 @@ Scope {
 
     // "/x/y/name.png" -> "name"
     function nameOf(path) {
+        if (!path || typeof path !== "string")
+            return ""
         return path.split("/").pop().replace(/\.[^.]+$/, "")
     }
 
     // Extracts the parent folder name as the scheme if it's nested under wallpapers/
-
     function schemeOf(path) {
-      const rel = path.substring(root.dirPath.length + 1)
-      const parts = rel.split("/")
+        if (!path || typeof path !== "string")
+            return ""
+        const rel = path.substring(root.dirPath.length + 1)
+        const parts = rel.split("/")
 
-      return parts.length >= 3 ? parts[0] : "wallpaper"
+        return parts.length >= 3 ? parts[0] : ""
     }
     function browse(current) {
-        if (isSystemScheme)
+        if (isSystemScheme || !current)
             return wallpapers.filter(p => isInMode(p) || !hasModeFolder(p))
         const scheme = schemeOf(current)
         return wallpapers.filter(p =>
@@ -373,7 +371,6 @@ Scope {
         previewTimer.stop()
         WallpaperPreview.clearAll()
         _previewPath = ""
-        _previewSamplePath = ""
         themeSnap = Theme.snapshot()
         committed = false
         focusCurrent()
@@ -393,7 +390,6 @@ Scope {
         if (!visible)
             return
         previewTimer.stop()
-        _previewSamplePath = ""
         _previewPath = ""
         if (!committed) {
             if (themeSnap !== null)
@@ -421,13 +417,37 @@ Scope {
         }
     }
 
+    // Applies `path` with the resolved static scheme (works silently for headless IPC too).
     function apply(path) {
-        if (FocusMode.active)
+        if (FocusMode.active || !path)
             return
-        applyingPath = path
-        if (!visible)
-            openPicker()
-        canvas.loadImage("file://" + path)
+        const targetScheme = resolveSchemeId(path)
+        const idx = Schemes.indexOfId(targetScheme)
+        if (idx < 0)
+            return
+        const scheme = Schemes.SCHEMES[idx]
+        const result = Schemes.variantFor(scheme, root.lightMode)
+        if (!result)
+            return
+
+        const isLight = Schemes.isLightVariant(scheme, root.lightMode)
+        previewTimer.stop()
+        root.committed = true
+        root.themeSnap = null
+        Theme.applyPreview(result.palette, isLight)
+        WallpaperPreview.commit(
+            path,
+            ["wallpaper-theme", isLight ? "--light" : "--dark", path]
+                .concat(result.palette).concat(result.ansi)
+        )
+
+        Sounds.play("apply")
+        root.currentPath = path
+        Quickshell.execDetached(["sh", "-c", "printf '%s\\n' \"$1\" >| \"$2\"",
+                                   "sh", path, root.stateFile])
+        Quickshell.execDetached(["sh", "-c", "printf '%s\\n' \"$1\" >| \"$2\"",
+                                   "sh", targetScheme, root.schemeFile])
+        root.close()
     }
 
     function applyRandom() {
@@ -470,7 +490,7 @@ Scope {
         id: lister
         command: ["sh", "-c",
           "find -L \"" + root.dirPath + "\" -type f " +
-          "\\( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \\) | sort"]
+          "\\( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \\) | sort"]
         stdout: SplitParser {
             onRead: line => { if (line.trim() !== "") root._found.push(line.trim()) }
         }
@@ -491,8 +511,9 @@ Scope {
                     root.focusCurrent()
                 if (root.randomPending) {
                     root.randomPending = false
-                    // inside the folder in view: another folder would change the scheme
-                    const pool = root.browsed
+                    // inside the folder in view: exclude currentPath when alternatives exist
+                    const all = root.browsed
+                    const pool = all.length > 1 ? all.filter(p => p !== root.currentPath) : all
                     if (pool.length > 0)
                         root.apply(pool[Math.floor(Math.random() * pool.length)])
                 }
@@ -625,10 +646,10 @@ Scope {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 12
 
-                // the folder in view: a colorscheme's, or all of them while searching
+                // the folder in view (keep truthful scope during search rather than claiming "all")
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.query !== "" ? "all" : root.inFolder ? root.group : ""
+                    text: root.inFolder ? root.group : ""
                     color: Theme.fgFaint
                     font.family: Theme.fontFamilySans
                     font.pixelSize: Theme.fs(12)
@@ -647,6 +668,8 @@ Scope {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: root.applyRandom()
+                        Accessible.role: Accessible.Button
+                        Accessible.name: "Random wallpaper"
                     }
                 }
             }
@@ -701,7 +724,6 @@ Scope {
                     required property string modelData
 
                     readonly property real d: cell.index - carousel.pos
-                    readonly property bool busy: root.applyingPath === modelData
                     readonly property bool current: root.currentIndex === cell.index
                     readonly property bool near: Math.abs(cell.index - root.currentIndex) <= 5
 
@@ -724,7 +746,7 @@ Scope {
                             id: thumbMask
                             anchors.fill: parent
                             visible: false
-                            layer.enabled: true
+                            layer.enabled: cell.near
 
                             Rectangle {
                                 anchors.fill: parent
@@ -741,7 +763,7 @@ Scope {
                             asynchronous: true
                             opacity: status === Image.Ready ? 1 : 0
                             Behavior on opacity { NumberAnimation { duration: 160 } }
-                            layer.enabled: true
+                            layer.enabled: cell.near && status === Image.Ready
                             layer.effect: MultiEffect {
                                 maskEnabled: true
                                 maskSource: thumbMask
@@ -752,26 +774,25 @@ Scope {
                             anchors.fill: parent
                             radius: Theme.r(10)
                             color: "transparent"
-                            border.width: Theme.bw(cell.busy ? 3 : cell.current ? 2 : 0)
+                            border.width: Theme.bw(cell.current ? 2 : 0)
                             border.color: Theme.accent
-
-                            SequentialAnimation on opacity {
-                                running: cell.busy
-                                loops: Animation.Infinite
-                                alwaysRunToEnd: true
-                                NumberAnimation { to: 0.4; duration: 120 }
-                                NumberAnimation { to: 1.0; duration: 120 }
-                            }
                         }
 
                         MouseArea {
                             id: mouse
                             anchors.fill: parent
                             hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                root.currentIndex = cell.index
-                                root.apply(cell.modelData)
+                                if (root.currentIndex !== cell.index) {
+                                    root.currentIndex = cell.index
+                                    Sounds.play("slide")
+                                } else {
+                                    root.apply(cell.modelData)
+                                }
                             }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: root.nameOf(cell.modelData)
                         }
                     }
                 }
@@ -864,137 +885,6 @@ Scope {
                 font.features: ({ "tnum": 1 })
             }
         }
-    }
-
-    // Palette math lives in services/WallpaperPalette.js. This widget samples
-    // the image, applies the result, and closes the picker.
-    Canvas {
-        id: canvas
-        x: 0
-        y: 0
-        width: 100
-        height: 50
-        visible: false
-
-        onImageLoaded: {
-            const url = "file://" + root.applyingPath
-            if (root.applyingPath !== "" && isImageError(url))
-                root.applyingPath = ""
-            else
-                requestPaint()
-        }
-
-        onPaint: {
-            if (root.applyingPath === "")
-                return
-            const url = "file://" + root.applyingPath
-            if (!isImageLoaded(url))
-                return
-            const ctx = getContext("2d")
-            ctx.clearRect(0, 0, width, height)
-            ctx.drawImage(url, 0, 0, width, height)
-            const data = ctx.getImageData(0, 0, width, height).data
-            unloadImage(url)
-            root.finish(data)
-        }
-    }
-
-    // Separate pixel sampler for live-previewing uncategorized wallpapers without interfering with apply().
-    Canvas {
-        id: previewCanvas
-        x: 0
-        y: 0
-        width: 100
-        height: 50
-        visible: false
-
-        onImageLoaded: {
-            if (root._previewSamplePath === "")
-                return
-            const url = "file://" + root._previewSamplePath
-            if (isImageError(url))
-                root._previewSamplePath = ""
-            else
-                requestPaint()
-        }
-
-        onPaint: {
-            if (root._previewSamplePath === "")
-                return
-            const path = root._previewSamplePath
-            const url = "file://" + path
-            if (!isImageLoaded(url))
-                return
-            const ctx = getContext("2d")
-            ctx.clearRect(0, 0, width, height)
-            ctx.drawImage(url, 0, 0, width, height)
-            const data = ctx.getImageData(0, 0, width, height).data
-            unloadImage(url)
-            root._previewSamplePath = ""
-            const derived = Palette.derive(data)
-            if (!derived)
-                return
-            root._derivedCache[path] = derived
-            if (root.visible && !root.committed && root._previewPath === path)
-                Theme.applyPreview(derived.palette, false)
-        }
-    }
-
-    function finish(d) {
-        // Stay on "system" regardless of which scheme folder the chosen wallpaper lives in.
-        let targetScheme = root.isSystemScheme ? "system" : root.schemeOf(root.applyingPath)
-        let result = null
-
-        if (targetScheme !== "wallpaper") {
-            const idx = Schemes.indexOfId(targetScheme)
-
-            if (idx >= 0) {
-                result = Schemes.variantFor(
-                    Schemes.SCHEMES[idx],
-                    root.lightMode
-                )
-            } else {
-                targetScheme = "wallpaper"
-            }
-        }
-
-        if (!result) {
-            result = Palette.derive(d)
-            if (!result) {
-                // nothing opaque to sample: end the card's pulse, which only a finished apply or a
-                // load error otherwise clears. The picker stays open to pick another wallpaper.
-                root.applyingPath = ""
-                return
-            }
-        }
-
-        const isLight = root.lightMode && targetScheme !== "wallpaper"
-        const chosenPath = root.applyingPath
-
-        // Commit preview state: apply colors immediately and hold the image on the Background
-        // layer until `wallpaper-theme` exits and awww-daemon's fade finishes.
-        previewTimer.stop()
-        root.committed = true
-        root.themeSnap = null
-        Theme.applyPreview(result.palette, isLight)
-        WallpaperPreview.commit(
-            chosenPath,
-            ["wallpaper-theme", isLight ? "--light" : "--dark", chosenPath]
-                .concat(result.palette).concat(result.ansi)
-        )
-
-        Sounds.play("apply")
-        // Remember current wallpaper for next boot
-        root.currentPath = chosenPath
-        Quickshell.execDetached(["sh", "-c", "printf '%s\\n' \"$1\" >| \"$2\"",
-                                   "sh", chosenPath, root.stateFile])
-
-        // Write out the active scheme ID (e.g. "gruvbox", "nord", or "wallpaper")
-        Quickshell.execDetached(["sh", "-c", "printf '%s\\n' \"$1\" >| \"$2\"",
-                                   "sh", targetScheme, root.schemeFile])
-
-        root.applyingPath = ""
-        root.close()
     }
     }
 }

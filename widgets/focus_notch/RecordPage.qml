@@ -84,39 +84,42 @@ Item {
     //   y copy clip path, l send clip to Luma, x×2 armed delete clip.
     function handleKey(event): bool {
         const k = event.key
+        const locked = Recorder.recording || Recorder.countingDown
 
-        if (k === Qt.Key_1 && !Recorder.recording) { Recorder.setMode("screen"); return true }
-        if (k === Qt.Key_2 && !Recorder.recording) { Recorder.setMode("window"); return true }
-        if (k === Qt.Key_3 && !Recorder.recording) { Recorder.setMode("workspace"); return true }
-        if (k === Qt.Key_4 && !Recorder.recording) { Recorder.setMode("region"); return true }
+        if (k === Qt.Key_1 && !locked) { Recorder.setMode("screen"); return true }
+        if (k === Qt.Key_2 && !locked) { Recorder.setMode("window"); return true }
+        if (k === Qt.Key_3 && !locked) { Recorder.setMode("workspace"); return true }
+        if (k === Qt.Key_4 && !locked) { Recorder.setMode("region"); return true }
 
         if (k === Qt.Key_T) {
             rightTab = rightTab === "targets" ? "clips" : "targets"
             Sounds.play("slide")
             return true
         }
-        if (k === Qt.Key_A && !Recorder.recording) {
+        if (k === Qt.Key_A && !locked) {
             Recorder.systemAudio = !Recorder.systemAudio
             Sounds.play("toggle")
             return true
         }
-        if (k === Qt.Key_M && !Recorder.recording) {
+        if (k === Qt.Key_M && !locked) {
             Recorder.micAudio = !Recorder.micAudio
             Sounds.play("toggle")
             return true
         }
-        if (k === Qt.Key_C && !Recorder.recording) {
+        if (k === Qt.Key_C && !locked) {
             Recorder.showCursor = !Recorder.showCursor
             Sounds.play("toggle")
             return true
         }
-        if (k === Qt.Key_F && !Recorder.recording) { Recorder.cycleFps(); return true }
-        if (k === Qt.Key_Q && !Recorder.recording) { Recorder.cycleQuality(); return true }
-        if (k === Qt.Key_E && !Recorder.recording) { Recorder.cycleContainer(); return true }
-        if (k === Qt.Key_D && !Recorder.recording) { Recorder.cycleDelay(); return true }
+        if (k === Qt.Key_F && !locked) { Recorder.cycleFps(); return true }
+        if (k === Qt.Key_Q && !locked) { Recorder.cycleQuality(); return true }
+        if (k === Qt.Key_E && !locked) { Recorder.cycleContainer(); return true }
+        if (k === Qt.Key_D && !locked) { Recorder.cycleDelay(); return true }
         if (k === Qt.Key_O) { Recorder.openFolder(); return true }
 
         if (k === Qt.Key_Space || k === Qt.Key_R) {
+            if (!locked && Recorder.mode === "window" && currentTargets.length === 0)
+                return true
             Recorder.toggle()
             return true
         }
@@ -390,11 +393,16 @@ Item {
 
         // Tactile Record / Stop / Countdown primary button showing the exact active target
         Rectangle {
+            id: recBtn
+            readonly property bool noTarget: !Recorder.recording && !Recorder.countingDown
+                && Recorder.mode === "window" && page.currentTargets.length === 0
             Layout.fillWidth: true
             height: 36
             radius: Theme.full(height)
+            opacity: noTarget ? 0.5 : 1.0
             color: Recorder.recording || Recorder.countingDown
                 ? Qt.rgba(Theme.alert.r, Theme.alert.g, Theme.alert.b, recBtnMa.containsMouse ? 0.28 : 0.20)
+                : noTarget ? Qt.alpha(Theme.fg, 0.14)
                 : (recBtnMa.containsMouse ? Qt.alpha(Theme.accent, 0.92) : Theme.accent)
             border.width: (Recorder.recording || Recorder.countingDown) ? Theme.bw(1.5) : 0
             border.color: Theme.alert
@@ -413,7 +421,7 @@ Item {
                     color: Theme.alert
 
                     SequentialAnimation on opacity {
-                        running: Recorder.recording
+                        running: Recorder.recording && page.visible
                         loops: Animation.Infinite
                         NumberAnimation { to: 0.25; duration: 550 }
                         NumberAnimation { to: 1.0; duration: 550 }
@@ -426,7 +434,7 @@ Item {
                     text: Recorder.countingDown ? "󰅖" : "󰑊"
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.iconMd
-                    color: Recorder.countingDown ? Theme.alert : Theme.bg
+                    color: Recorder.countingDown ? Theme.alert : recBtn.noTarget ? Theme.fgMuted : Theme.onAccent
                 }
 
                 Text {
@@ -437,21 +445,27 @@ Item {
                         ? ("Stop  ·  " + Recorder.fmt(Recorder.elapsed))
                         : Recorder.countingDown
                         ? ("Starting in " + Recorder.countdownLeft + "s…  Cancel")
+                        : recBtn.noTarget
+                        ? "Select a window"
                         : ("Record  ·  " + Recorder.targetLabel)
                     textFormat: Text.PlainText
                     font.family: Theme.fontFamilySans
                     font.pixelSize: Theme.fs(12)
                     font.weight: Font.DemiBold
-                    color: (Recorder.recording || Recorder.countingDown) ? Theme.fg : Theme.bg
+                    color: (Recorder.recording || Recorder.countingDown) ? Theme.fg
+                        : recBtn.noTarget ? Theme.fgMuted : Theme.onAccent
                 }
             }
 
             MouseArea {
                 id: recBtnMa
                 anchors.fill: parent
+                enabled: !recBtn.noTarget
                 hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
+                cursorShape: recBtn.noTarget ? Qt.ArrowCursor : Qt.PointingHandCursor
                 onClicked: Recorder.toggle()
+                Accessible.role: Accessible.Button
+                Accessible.name: Recorder.recording ? "Stop recording" : Recorder.countingDown ? "Cancel countdown" : "Start recording"
             }
         }
 

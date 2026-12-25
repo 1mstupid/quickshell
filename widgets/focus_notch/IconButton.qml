@@ -28,7 +28,7 @@ Rectangle {
     Text {
         anchors.centerIn: parent
         text: btn.glyph
-        color: btn.main || btn.danger ? Theme.bg : Theme.fg
+        color: btn.danger ? Theme.onAlert : btn.main ? Theme.onAccent : Theme.fg
         font.family: Theme.fontFamily
         font.pixelSize: Theme.iconLg
     }

@@ -1565,18 +1565,32 @@ Item {
                                 if (Luma.copyAnswer()) root.flash("Copied")
                             } else if (ctrl && k === Qt.Key_S && Luma.result) {
                                 if (Luma.saveToVault() !== "") root.flash("Saved note")
-                            } else if (ctrl && k === Qt.Key_Z && Luma.canUndo) {
+                            } else if (ctrl && k === Qt.Key_Z && Luma.canUndo && (shift || promptInput.text === "")) {
                                 if (Luma.undoLast()) root.flash("Undone")
                             } else if (ctrl && k === Qt.Key_X && Luma.busy) {
                                 Luma.cancel()
                             } else if (ctrl && k === Qt.Key_L) {
-                                Luma.clear()
+                                if (Luma.history.length > 0 || Luma.result !== null || Luma.attachments.length > 0) {
+                                    if (clearConfirmTimer.running) {
+                                        clearConfirmTimer.stop()
+                                        Luma.clear()
+                                        root.flash("Cleared · ^z undo")
+                                    } else {
+                                        clearConfirmTimer.restart()
+                                        root.flash("Press ^L again to clear")
+                                    }
+                                }
                             } else {
                                 return
                             }
                             event.accepted = true
                         }
                     }
+                }
+
+                Timer {
+                    id: clearConfirmTimer
+                    interval: 3000
                 }
 
                 IconBtn {
@@ -1607,8 +1621,8 @@ Item {
 
             Repeater {
                 model: root.detached
-                    ? ["↵ ask", "⇧↵ newline", "^d dock", "^v attach", "^k context", "^c copy", "^z undo"]
-                    : ["↵ ask", "⇧↵ newline", "^d window", "^v attach", "^k context", "^c copy", "esc hide"]
+                    ? ["↵ ask", "⇧↵ newline", "^d dock", "^v attach", "^k context", "^c copy", "^l clear", "^z undo"]
+                    : ["↵ ask", "⇧↵ newline", "^d window", "^v attach", "^k context", "^c copy", "^l clear", "esc hide"]
 
                 Text {
                     required property string modelData

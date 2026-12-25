@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "../../services"
+import "../../services/Format.js" as Format
 import "../../services/data"
 import "../common"
 
@@ -164,12 +165,16 @@ PanelWindow {
 
                     HoverHandler { id: hover }
 
-                    // the circle and the title tick the task
+                    // the circle and the title tick the task (anchored cleanly before metadata)
                     MouseArea {
-                        anchors.fill: parent
-                        anchors.rightMargin: row.task && row.task.subTotal > 0 ? 66 : 30
+                        anchors.left: parent.left
+                        anchors.right: meta.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
                         cursorShape: Qt.PointingHandCursor
                         onClicked: Todo.toggle(row.task)
+                        Accessible.role: Accessible.Button
+                        Accessible.name: row.task ? ("Toggle " + row.task.title) : "Toggle task"
                     }
 
                     Rectangle {
@@ -250,8 +255,8 @@ PanelWindow {
                         }
                         Text {
                             visible: row.task !== null && row.task.time !== ""
-                            text: row.task ? row.task.time : ""
-                            color: Qt.alpha(Theme.fg, 0.5)
+                            text: row.task ? Format.fmtTimeStr(row.task.time, UserSettings.clock24) : ""
+                            color: Theme.fgFaint
                             font.family: Theme.fontFamilyAlt
                             font.pixelSize: Theme.fs(11)
                         }
@@ -282,8 +287,11 @@ PanelWindow {
                         MouseArea {
                             anchors.fill: parent
                             anchors.margins: -4
+                            enabled: del.opacity > 0.5
                             cursorShape: Qt.PointingHandCursor
                             onClicked: Todo.remove(row.task)
+                            Accessible.role: Accessible.Button
+                            Accessible.name: row.task ? ("Remove " + row.task.title) : "Remove task"
                         }
                     }
                 }
@@ -300,7 +308,7 @@ PanelWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 14
                         text: row.sub ? ((row.sub.order + 1) + ".") : ""
-                        color: Qt.alpha(Theme.fg, 0.35)
+                        color: Theme.fgFaint
                         font.family: Theme.fontFamilyNum
                         font.pixelSize: Theme.fs(9)
                     }

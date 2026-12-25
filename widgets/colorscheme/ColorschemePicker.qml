@@ -4,7 +4,6 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "../../services"
-import "../../services/WallpaperPalette.js" as Palette
 import "../common"
 import "../wallpaper/Fuzzy.js" as Fuzzy
 import "Colorschemes.js" as Schemes
@@ -57,10 +56,8 @@ PanelWindow {
 
     // Live theme + wallpaper preview state: snapshot on open, restore on cancel, keep on apply.
     property var themeSnap: null
+    property bool modeSnap: false
     property bool committed: false
-    property string _wpPreviewPending: ""
-    property string _wpPreviewPath: ""
-    property var _wpPreviewPalette: null
     property string _wpPreviewShown: ""
 
     Timer {
@@ -89,18 +86,6 @@ PanelWindow {
         if (!scheme)
             return
         wpPreviewTimer.restart()
-        if (scheme.id === "wallpaper") {
-            if (wallpaperPath === "")
-                return
-            if (_wpPreviewPath === wallpaperPath && _wpPreviewPalette) {
-                Theme.applyPreview(_wpPreviewPalette, false)
-            } else {
-                _wpPreviewPending = wallpaperPath
-                previewCanvas.loadImage("file://" + wallpaperPath)
-            }
-            return
-        }
-        _wpPreviewPending = ""
         const v = Schemes.variantFor(scheme, lightMode)
         if (v)
             Theme.applyPreview(v.palette, Schemes.isLightVariant(scheme, lightMode))
@@ -114,8 +99,9 @@ PanelWindow {
     readonly property string stateFile: Quickshell.env("HOME") + "/.local/state/lumin/colorscheme-current"
     readonly property string wallpaperFile: Quickshell.env("HOME") + "/.local/state/lumin/wallpaper-current"
     readonly property string modeFile: Quickshell.env("HOME") + "/.local/state/lumin/colorscheme-mode"
-    // set while the wallpaper is being sampled
-    property bool deriving: false
+
+    readonly property string activeSchemeId: (currentId === "" || Schemes.indexOfId(currentId) < 0)
+        ? "system" : currentId
 
     // the list's scroll: the chosen row centred, held inside the list's ends. Only the chosen
     // row is tall, so the rows above it are all rowH and its top is currentIndex * (rowH + rowGap).
@@ -125,26 +111,26 @@ PanelWindow {
     property real scroll: scrollTarget
     Behavior on scroll { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
-    // on the scheme in use; "wallpaper" when none was remembered, as that is what a
-    // wallpaper change leaves behind
+    // Focus the scheme currently in use (falling back to "system" when unset or removed).
     function focusCurrent() {
         query = ""
-        const i = Schemes.indexOfId(currentId === "" ? "wallpaper" : currentId)
+        const i = Schemes.indexOfId(activeSchemeId)
         currentIndex = i >= 0 ? i : 0
     }
 
-    function imageFor(id) {
+    function imageFor(id, isLight) {
+        const useLight = isLight !== undefined ? isLight : root.lightMode
         // System keeps the current wallpaper in use (falling back to any image matching the mode).
         if (id === "system") {
             if (root.wallpaperPath !== "")
                 return root.wallpaperPath
-            const suffix = "/" + (root.lightMode ? "light" : "dark")
+            const suffix = "/" + (useLight ? "light" : "dark")
             for (const key in root.folderImages)
                 if (key.endsWith(suffix))
                     return root.folderImages[key]
             return ""
         }
-        const mode = root.lightMode ? "light" : "dark"
+        const mode = useLight ? "light" : "dark"
         return root.folderImages[id + "/" + mode]
             || root.folderImages[id]
             || root.wallpaperPath
@@ -160,7 +146,7 @@ PanelWindow {
 
     // watches the global light/dark mode file written by the settings drawer
     FileView {
-        path: Quickshell.env("HOME") + "/.local/state/lumin/colorscheme-mode"
+        path: root.modeFile
         watchChanges: true
         onFileChanged: reload()
         onLoaded: {
@@ -171,7 +157,7 @@ PanelWindow {
             root.lightMode = false
             Theme.light = false
         }
-      }
+    }
 
     // the wallpaper picker writes this file too, so a new wallpaper (whose colours are
     // derived) shows up here as the scheme in use
@@ -213,8 +199,8 @@ PanelWindow {
         WallpaperPreview.clearAll()
         _wpPreviewShown = ""
         themeSnap = Theme.snapshot()
+        modeSnap = root.lightMode
         committed = false
-        _wpPreviewPending = ""
         focusCurrent()
         if (!PillState.claim("colorschemes")) {
             themeSnap = null
@@ -232,9 +218,9 @@ PanelWindow {
         if (!visible)
             return
         wpPreviewTimer.stop()
-        _wpPreviewPending = ""
         _wpPreviewShown = ""
         if (!committed) {
+            root.lightMode = modeSnap
             if (themeSnap !== null)
                 Theme.restore(themeSnap)
             WallpaperPreview.clearPreview()
@@ -259,25 +245,38 @@ PanelWindow {
             openPicker()
         }
     }
-    function toggleMode(): void {
+
+    // Toggles light/dark mode in-place for live preview while browsing the picker;
+    // nothing is persisted or applied until Enter.
+    function togglePreviewMode(): void {
         if (FocusMode.active)
             return
         root.lightMode = !root.lightMode
-        Theme.light = root.lightMode
+        Sounds.play("toggle")
+        root.previewSelected()
+    }
 
-        const mode = root.lightMode ? "light" : "dark"
+    // Headless mode toggle (IPC / Control Drawer). When the picker is open, toggles
+    // preview mode in place instead of committing the old scheme and closing.
+    function toggleMode(): void {
+        if (FocusMode.active)
+            return
+        if (root.visible && PillState.owner === "colorschemes") {
+            root.togglePreviewMode()
+            return
+        }
+        const nextLight = !root.lightMode
+        const index = Schemes.indexOfId(root.activeSchemeId)
+        if (index < 0)
+            return
+        const scheme = Schemes.SCHEMES[index]
+        const imgPath = root.imageFor(scheme.id, nextLight)
+        // Do not flip Theme.light or write colorscheme-mode if apply() cannot proceed.
+        if (imgPath === "")
+            return
 
-        Quickshell.execDetached([
-            "sh", "-c",
-            "printf '%s\\n' \"$1\" >| \"$2\"",
-            "sh", mode, root.modeFile
-        ])
-
-        const id = root.currentId === "" ? "wallpaper" : root.currentId
-        const index = Schemes.indexOfId(id)
-
-        if (index >= 0)
-            root.apply(Schemes.SCHEMES[index])
+        root.lightMode = nextLight
+        root.apply(scheme)
     }
 
     // qs ipc call colorschemes toggle
@@ -321,7 +320,7 @@ PanelWindow {
         id: lister
         command: ["sh", "-c",
             "find -L \"" + root.dirPath + "\" -mindepth 2 -type f " +
-            "\\( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \\)"]
+            "\\( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \\)"]
         stdout: SplitParser {
             onRead: line => { if (line.trim() !== "") root._found.push(line.trim()) }
         }
@@ -349,31 +348,29 @@ PanelWindow {
     }
 
     function apply(scheme) {
-        if (!scheme || root.deriving || root.wallpaperPath === "")
+        if (!scheme)
             return
-        if (scheme.id === "wallpaper") {
-            root.deriving = true
-            canvas.loadImage("file://" + root.wallpaperPath)
-        } else {
-            const v = Schemes.variantFor(scheme, root.lightMode)
-            if (!v)
-                return
-            root.runWithWallpaper(scheme.id, v.palette, v.ansi, root.imageFor(scheme.id))
-        }
+        const v = Schemes.variantFor(scheme, root.lightMode)
+        if (!v)
+            return
+        const imgPath = root.imageFor(scheme.id)
+        if (imgPath === "")
+            return
+        root.runWithWallpaper(scheme.id, v.palette, v.ansi, imgPath)
     }
 
     function runWithWallpaper(id, palette, ansi, imgPath) {
         const at = Schemes.indexOfId(id)
         const scheme = at >= 0 ? Schemes.SCHEMES[at] : null
-        const isLight = id === "wallpaper"
-          ? root.lightMode
-          : Schemes.isLightVariant(scheme, root.lightMode)
+        const isLight = Schemes.isLightVariant(scheme, root.lightMode)
         const mode = isLight ? "--light" : "--dark"
+        const modeName = isLight ? "light" : "dark"
 
         wpPreviewTimer.stop()
         root.committed = true
         root.themeSnap = null
-        Theme.applyPreview(palette, id === "wallpaper" ? false : isLight)
+        root.lightMode = isLight
+        Theme.applyPreview(palette, isLight)
 
         WallpaperPreview.commit(
             imgPath,
@@ -382,6 +379,8 @@ PanelWindow {
         Sounds.play("apply")
 
         root.currentId = id
+        Quickshell.execDetached(["sh", "-c", "printf '%s\\n' \"$1\" >| \"$2\"",
+                                 "sh", modeName, root.modeFile])
         Quickshell.execDetached(["sh", "-c", "printf '%s\\n' \"$1\" >| \"$2\"",
                                  "sh", id, root.stateFile])
 
@@ -427,7 +426,7 @@ PanelWindow {
                     root.close()
                 }
             } else if (ctrl && (event.key === Qt.Key_M || event.key === Qt.Key_T)) {
-                root.toggleMode()
+                root.togglePreviewMode()
             } else if (ctrl && (event.key === Qt.Key_P || event.key === Qt.Key_K || event.key === Qt.Key_H)) {
                 root.moveBy(-1, event.isAutoRepeat)
             } else if (ctrl && (event.key === Qt.Key_N || event.key === Qt.Key_J || event.key === Qt.Key_L)) {
@@ -488,11 +487,12 @@ PanelWindow {
                 id: typed
                 anchors.left: glass.right
                 anchors.leftMargin: 12
-                anchors.right: count.left
-                anchors.rightMargin: 12
+                anchors.right: modeBadge.left
+                anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.query !== "" ? root.query
-                    : root.wallpaperPath === "" ? "Pick a wallpaper first" : "Search themes…"
+                    : root.wallpaperPath === "" && Object.keys(root.folderImages).length === 0
+                        ? "Pick a wallpaper first" : "Search themes…"
                 elide: Text.ElideRight
                 color: root.query !== "" ? Theme.fg : Theme.fgFaint
                 font.family: Theme.fontFamilySans
@@ -505,6 +505,35 @@ PanelWindow {
                 width: 1
                 height: 14
                 color: Theme.accent
+            }
+            // Compact light/dark toggle pill with ^m cue (shortcut is non-obvious).
+            Rectangle {
+                id: modeBadge
+                anchors.right: count.left
+                anchors.rightMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                width: modeBadgeText.implicitWidth + 12
+                height: 18
+                radius: Theme.r(6)
+                color: modeBadgeMa.containsMouse ? Qt.alpha(Theme.fg, 0.14) : Qt.alpha(Theme.fg, 0.08)
+                Accessible.role: Accessible.Button
+                Accessible.name: root.lightMode ? "Switch to dark mode" : "Switch to light mode"
+
+                Text {
+                    id: modeBadgeText
+                    anchors.centerIn: parent
+                    text: (root.lightMode ? "Light" : "Dark") + " · ^m"
+                    color: Theme.fgMuted
+                    font.family: Theme.fontFamilySans
+                    font.pixelSize: Theme.fs(10)
+                }
+                MouseArea {
+                    id: modeBadgeMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.togglePreviewMode()
+                }
             }
             Text {
                 id: count
@@ -570,13 +599,11 @@ PanelWindow {
                         required property var modelData
 
                         readonly property bool current: root.currentIndex === cell.index
-                        readonly property bool isWallpaper: modelData.id === "wallpaper"
-                        readonly property bool busy: isWallpaper && root.deriving
-                        readonly property bool inUse: modelData.id === (root.currentId === "" ? "wallpaper" : root.currentId)
+                        readonly property bool inUse: modelData.id === root.activeSchemeId
                         readonly property var variant: Schemes.variantFor(modelData, root.lightMode)
 
-                        readonly property string schemeBg: isWallpaper || !variant ? Theme.bg : variant.palette[0]
-                        readonly property string art: isWallpaper ? root.wallpaperPath : root.imageFor(modelData.id)
+                        readonly property string schemeBg: !variant ? Theme.bg : variant.palette[0]
+                        readonly property string art: root.imageFor(modelData.id)
                         readonly property int inset: 12
                         readonly property real grow: Math.max(0, Math.min(1,
                             (height - root.rowH) / (root.selH - root.rowH)))
@@ -586,14 +613,6 @@ PanelWindow {
                         Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                         radius: Theme.r(12)
                         color: Qt.alpha(Theme.fg, 0.06 * grow)
-
-                        SequentialAnimation on opacity {
-                            running: cell.busy
-                            loops: Animation.Infinite
-                            alwaysRunToEnd: true
-                            NumberAnimation { to: 0.5; duration: 120 }
-                            NumberAnimation { to: 1.0; duration: 120 }
-                        }
 
                         Item {
                             id: artMask
@@ -609,9 +628,9 @@ PanelWindow {
                         }
                         Item {
                             anchors.fill: parent
-                            visible: cell.grow > 0 && cell.art !== ""
+                            visible: cell.grow > 0
                             opacity: cell.grow
-                            layer.enabled: true
+                            layer.enabled: visible && width > 0 && height > 0
                             layer.effect: MultiEffect {
                                 maskEnabled: true
                                 maskSource: artMask
@@ -619,6 +638,7 @@ PanelWindow {
 
                             Image {
                                 anchors.fill: parent
+                                visible: cell.art !== ""
                                 source: cell.current && cell.art !== "" ? "file://" + cell.art : ""
                                 sourceSize.width: 640
                                 fillMode: Image.PreserveAspectCrop
@@ -631,9 +651,9 @@ PanelWindow {
                                 gradient: Gradient {
                                     orientation: Gradient.Horizontal
                                     GradientStop { position: 0.0; color: Qt.alpha(cell.schemeBg, 1.0) }
-                                    GradientStop { position: 0.5; color: Qt.alpha(cell.schemeBg, 0.95) }
-                                    GradientStop { position: 0.8; color: Qt.alpha(cell.schemeBg, 0.4) }
-                                    GradientStop { position: 1.0; color: Qt.alpha(cell.schemeBg, 0.0) }
+                                    GradientStop { position: 0.5; color: Qt.alpha(cell.schemeBg, cell.art !== "" ? 0.95 : 1.0) }
+                                    GradientStop { position: 0.8; color: Qt.alpha(cell.schemeBg, cell.art !== "" ? 0.4 : 0.95) }
+                                    GradientStop { position: 1.0; color: Qt.alpha(cell.schemeBg, cell.art !== "" ? 0.0 : 0.9) }
                                 }
                             }
                         }
@@ -652,7 +672,7 @@ PanelWindow {
                                 width: 12
                                 height: 12
                                 radius: Theme.r(6)
-                                color: cell.isWallpaper || !cell.variant ? Theme.accent : cell.variant.palette[4]
+                                color: !cell.variant ? Theme.accent : cell.variant.palette[4]
                             }
                         }
 
@@ -669,7 +689,7 @@ PanelWindow {
                         }
 
                         Repeater {
-                            model: cell.isWallpaper || !cell.variant ? [] : cell.variant.ansi.slice(1, 7)
+                            model: !cell.variant ? [] : cell.variant.ansi.slice(1, 7)
 
                             Rectangle {
                                 required property int index
@@ -687,93 +707,21 @@ PanelWindow {
 
                         MouseArea {
                             anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                root.currentIndex = cell.index
-                                root.apply(cell.modelData)
+                                if (root.currentIndex !== cell.index) {
+                                    root.currentIndex = cell.index
+                                    Sounds.play("slide")
+                                } else {
+                                    root.apply(cell.modelData)
+                                }
                             }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: cell.modelData.name
                         }
                     }
                 }
             }
-        }
-    }
-
-    // the Wallpaper card: the palette maths is in services/WallpaperPalette.js, the same
-    // as the wallpaper picker uses. This samples the image and hands the result on.
-    Canvas {
-        id: canvas
-        x: 0
-        y: 0
-        width: 100
-        height: 50
-        visible: false
-
-        onImageLoaded: {
-            const url = "file://" + root.wallpaperPath
-            if (root.deriving && isImageError(url))
-                root.deriving = false
-            else
-                requestPaint()
-        }
-
-        onPaint: {
-            if (!root.deriving)
-                return
-            const url = "file://" + root.wallpaperPath
-            if (!isImageLoaded(url))
-                return
-            const ctx = getContext("2d")
-            ctx.clearRect(0, 0, width, height)
-            ctx.drawImage(url, 0, 0, width, height)
-            const data = ctx.getImageData(0, 0, width, height).data
-            unloadImage(url)
-            root.deriving = false
-            const result = Palette.derive(data, root.lightMode)
-            if (result)
-                root.runWithWallpaper("wallpaper", result.palette, result.ansi, root.wallpaperPath)
-        }
-    }
-
-    // Separate sampler for live-previewing the "wallpaper" entry without colliding with apply().
-    Canvas {
-        id: previewCanvas
-        x: 0
-        y: 0
-        width: 100
-        height: 50
-        visible: false
-
-        onImageLoaded: {
-            if (root._wpPreviewPending === "")
-                return
-            const url = "file://" + root._wpPreviewPending
-            if (isImageError(url))
-                root._wpPreviewPending = ""
-            else
-                requestPaint()
-        }
-
-        onPaint: {
-            if (root._wpPreviewPending === "")
-                return
-            const path = root._wpPreviewPending
-            const url = "file://" + path
-            if (!isImageLoaded(url))
-                return
-            const ctx = getContext("2d")
-            ctx.clearRect(0, 0, width, height)
-            ctx.drawImage(url, 0, 0, width, height)
-            const data = ctx.getImageData(0, 0, width, height).data
-            unloadImage(url)
-            root._wpPreviewPending = ""
-            const result = Palette.derive(data)
-            if (!result)
-                return
-            root._wpPreviewPath = path
-            root._wpPreviewPalette = result.palette
-            const cur = root.shown[root.currentIndex]
-            if (root.visible && !root.committed && cur && cur.id === "wallpaper" && root.wallpaperPath === path)
-                Theme.applyPreview(result.palette, false)
         }
     }
 }

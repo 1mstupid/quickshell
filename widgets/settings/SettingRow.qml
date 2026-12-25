@@ -107,6 +107,8 @@ Item {
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: row.resetToDefault()
+                Accessible.role: Accessible.Button
+                Accessible.name: "Reset " + row.def.label + " to default"
             }
         }
     }
@@ -234,5 +236,6 @@ Item {
                 UserSettings[row.def.key] = row.at(mouse.x, width)
         }
         onReleased: UserSettings.set(row.def.key, UserSettings[row.def.key])
+        onCanceled: UserSettings.set(row.def.key, UserSettings[row.def.key])
     }
 }

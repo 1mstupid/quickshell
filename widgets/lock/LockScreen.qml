@@ -19,7 +19,8 @@ Item {
     // the top of something `h` tall `off` in from the bar's edge, the bottom one included
     function fromEdge(off, h) { return UserSettings.atBottom ? root.height - h - off : off }
     // the bar clock's size (widgets/bar/Clock.qml): the centre clock lands on it
-    readonly property real barClockPx: 15
+    readonly property real barClockPx: Theme.fs(Math.round(15 * Theme.barScale / 0.95))
+    readonly property string clockFontFamily: Theme.skin.font !== "" ? Theme.fontFamilyDisplay : Theme.fontFamilyRounded
     // t clamped to 0..1: the elastic overshoot moves position, but not widths, blur or scale
     readonly property real tClamped: Math.max(0, Math.min(1, t))
     Behavior on t {
@@ -117,10 +118,9 @@ Item {
     // on unlock
     Text {
         id: timeText
-        visible: root.primary
         text: Qt.formatDateTime(clock.date, UserSettings.clockFormat)
         color: Theme.fg
-        font.family: Theme.fontFamilyRounded
+        font.family: root.clockFontFamily
         font.bold: true
         font.pixelSize: Math.round(root.height * 0.28)
         font.features: ({ "tnum": 1 })
@@ -129,10 +129,10 @@ Item {
         
         transformOrigin: Item.Center
         readonly property real endScale: root.barClockPx / font.pixelSize
-        scale: endScale + (1 - endScale) * root.tClamped
+        scale: root.primary ? (endScale + (1 - endScale) * root.tClamped) : 1.0
         // fades in on lock, and stays solid on unlock so it lands over the pill, not into it
         // with the bar clock turned off there is nothing to land on, so it fades out too
-        opacity: root.lock.unlocking && UserSettings.clockModule
+        opacity: root.primary && root.lock.unlocking && UserSettings.clockModule
             ? 1 : Math.min(1, root.tClamped * 1.5)
 
         // Screen center vs Exact Notch body center (accounting for shoulders via bodyX)
@@ -149,14 +149,14 @@ Item {
         readonly property real homeY: cornered ? root.fromEdge(PillState.pillTop, PillState.pillHeight) + PillState.pillHeight / 2
                                                : notchCenterY
         // the bounce past a corner would carry the clock off the screen, so it stops there
-        readonly property real travel: cornered ? Math.max(0, root.t) : root.t
+        readonly property real travel: root.primary ? (cornered ? Math.max(0, root.t) : root.t) : 1.0
 
         x: (screenCenterX * travel + homeX * (1 - travel)) - (width / 2)
         y: (screenCenterY * travel + homeY * (1 - travel)) - (height / 2)
     }
 
     // Fixed-size notch matching the bar pill exactly
-    // Dynamically expanding notch
+    // Dynamically expanding notch (shown on every monitor so secondary screens never stay blank)
     Notch {
         id: notch
 
@@ -177,7 +177,6 @@ Item {
             }
         }
 
-        visible: root.primary
         // the lock covers the bar, so there is no filled strip to grow from
         inBar: false
         bodyWidth: PillState.pillWidth + (fitWidth - PillState.pillWidth) * root.tClamped
@@ -189,7 +188,6 @@ Item {
 
     // Password content inside the pill silhouette
     Item {
-        visible: root.primary
         x: notch.x + notch.bodyX
         y: notch.y
         width: notch.bodyWidth
@@ -249,6 +247,30 @@ Item {
         }
     }
     
+    // Clear authentication feedback caption beside the lock pill.
+    Rectangle {
+        visible: (root.lock.busy || (root.lock.failed && root.lock.buffer === "")) && root.tClamped > 0.5
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: UserSettings.atBottom ? notch.y - height - 8 : notch.y + notch.bodyHeight + 8
+        width: statusLabel.implicitWidth + 18
+        height: 24
+        radius: Theme.full(height)
+        color: Qt.alpha(Theme.notchBg, 0.85)
+        border.width: Theme.bw(1)
+        border.color: root.lock.failed && !root.lock.busy ? Theme.alert : Theme.surfaceBorder
+        opacity: Math.max(0, (root.t - 0.5) * 2)
+
+        Text {
+            id: statusLabel
+            anchors.centerIn: parent
+            text: root.lock.busy ? "Checking…" : "Incorrect password"
+            color: root.lock.busy ? Theme.fgMuted : Theme.alert
+            font.family: Theme.fontFamilySans
+            font.pixelSize: Theme.fs(11)
+            font.weight: Font.Medium
+        }
+    }
+
     Item {
         anchors.fill: parent
         focus: true
@@ -256,8 +278,9 @@ Item {
         Component.onCompleted: forceActiveFocus()
 
         Keys.onPressed: event => {
+            const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
             const enter = event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-            if (event.key === Qt.Key_Escape) {
+            if (event.key === Qt.Key_Escape || (ctrl && (event.key === Qt.Key_U || event.key === Qt.Key_Backspace))) {
                 root.lock.clear()
             } else if (event.key === Qt.Key_Backspace) {
                 root.lock.backspace()

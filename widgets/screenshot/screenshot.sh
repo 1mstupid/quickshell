@@ -54,8 +54,13 @@ unique() {
 
 shot="$(unique "$cache/$name.png")"
 magick "$src" -crop "$geometry" +repage "$shot"
+rc=$?
 rm -f "$@"
-[ -f "$shot" ] || exit 1
+if [ "$rc" -ne 0 ] || [ ! -f "$shot" ]; then
+    rm -f "$shot"
+    notify-send -a Screenshot -i org.xfce.screenshooter "${LYNE_T_CROP_FAILED:-Screenshot failed}" "${LYNE_T_CROP_FAILED_BODY:-Could not crop capture}"
+    exit 1
+fi
 
 # OCR: the text goes to the clipboard, the image is dropped. The crop goes
 # in as it is: upscaling or greying it read worse in tests (screen fonts
@@ -169,7 +174,11 @@ while :; do
         break
         ;;
     delete)
-        rm -f "$out"
+        if command -v gio >/dev/null 2>&1; then
+            gio trash "$out" 2>/dev/null || rm -f "$out"
+        else
+            rm -f "$out"
+        fi
         break
         ;;
     *)

@@ -28,6 +28,7 @@ Item {
             font.family: Theme.fontFamilyAlt
             font.pixelSize: Theme.fs(Math.round(11 * Theme.barScale / 0.95))
             font.bold: true
+            font.features: ({ "tnum": 1 })
             color: Theme.red
         }
         Rectangle {
@@ -38,7 +39,7 @@ Item {
             color: Theme.red
 
             SequentialAnimation on opacity {
-                running: root.source.recording
+                running: root.source.recording && root.visible
                 loops: Animation.Infinite
                 NumberAnimation { to: 0.2; duration: 600 }
                 NumberAnimation { to: 1; duration: 600 }
@@ -50,6 +51,9 @@ Item {
         anchors.fill: parent
         anchors.margins: -4
         cursorShape: Qt.PointingHandCursor
-        onClicked: root.source.stop()
+        onClicked: FocusNotchState.showRecord()
+        onDoubleClicked: root.source.stop()
+        Accessible.role: Accessible.Button
+        Accessible.name: "Recording controls"
     }
 }

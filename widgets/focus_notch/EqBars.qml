@@ -30,7 +30,7 @@ Item {
 
                 // each bar gets its own tempo so they do not move in step
                 SequentialAnimation on height {
-                    running: eq.playing
+                    running: eq.playing && eq.visible
                     loops: Animation.Infinite
                     NumberAnimation { to: 13; duration: 260 + bar.index * 70; easing.type: Easing.InOutSine }
                     NumberAnimation { to: 4; duration: 260 + bar.index * 70; easing.type: Easing.InOutSine }
