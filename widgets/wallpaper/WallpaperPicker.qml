@@ -146,6 +146,7 @@ Scope {
     // Coverflow carousel card geometry
     readonly property int cardWidth: vertical ? 232 : 280
     readonly property int cardHeight: vertical ? 136 : 168
+    readonly property int thumbDecodeW: Math.round(cardWidth * 1.5)
     readonly property int captionH: vertical ? 22 : 24
     readonly property int carouselStageH: cardHeight + captionH + 24
     readonly property int carouselFullH: chromeTop + carouselStageH + pad
@@ -156,6 +157,7 @@ Scope {
     readonly property int gridGap: 10
     readonly property int gridMaxRows: vertical ? 4 : 3
     readonly property int gridTileW: vertical ? 136 : 226
+    readonly property int gridThumbDecodeW: Math.round(gridTileW * 1.5)
     readonly property int gridThumbH: vertical ? 84 : 132
     readonly property int gridCellH: gridThumbH + 24
     readonly property int gridRowCount: shown.length <= 0 ? 0 : Math.ceil(shown.length / gridActiveCols)
@@ -264,7 +266,10 @@ Scope {
     // best first
     // an index into `shown`
     property int currentIndex: 0
+    property int _settledIndex: 0
     property bool _lastMoveRepeat: false
+    property bool _heldRepeat: false
+    property bool _warmAllThumbs: false
     onQueryChanged: {
         _lastMoveRepeat = true
         carousel.snapIndex(0)
@@ -278,29 +283,32 @@ Scope {
     }
     onShownChanged: if (visible && !committed && !closing) schedulePreview(true)
 
-    // Live preview state: immediate on fresh taps/clicks/wheel (matching ColorschemePicker's
-    // snappiness), lightly coalesced (70 ms) only while holding key-repeat so zooming across
-    // many wallpapers never flashes intermediate frames.
+    // Live preview state: immediate on fresh taps/clicks/wheel; debounced (150 ms, > repeatGap)
+    // while holding keys, tapping rapidly, or typing a search query, and flushed immediately
+    // on key release so rapid cycling never flashes or starves thumbnail decodes.
     property string _previewPath: ""
     property var themeSnap: null
     property bool modeSnap: false
     property bool committed: false
     property bool closing: false
 
-    // Neighbor preload paths (prev & next) decoded into QQuickPixmapCache at `decodeW`
-    // while browsing so stepping onto an adjacent wallpaper hits the cache in 0 ms.
+    // Neighbor preload paths (±1 and ±2 around the settled index) decoded into QQuickPixmapCache
+    // at `decodeW` so deliberate steps hit cache without queuing full-res decodes while holding a key.
     readonly property var preloadPaths: {
-        if (!visible || committed || shown.length === 0)
+        if (!visible || committed || closing || shown.length === 0)
             return []
+        const idx = Math.max(0, Math.min(shown.length - 1, _settledIndex))
         const out = []
-        if (currentIndex + 1 < shown.length) out.push(shown[currentIndex + 1])
-        if (currentIndex - 1 >= 0) out.push(shown[currentIndex - 1])
+        if (idx + 1 < shown.length) out.push(shown[idx + 1])
+        if (idx - 1 >= 0) out.push(shown[idx - 1])
+        if (idx + 2 < shown.length) out.push(shown[idx + 2])
+        if (idx - 2 >= 0) out.push(shown[idx - 2])
         return out
     }
 
     Timer {
         id: previewTimer
-        interval: 70
+        interval: 150
         onTriggered: root.updatePreview()
     }
 
@@ -310,8 +318,6 @@ Scope {
         const path = shown[currentIndex] ?? ""
         if (path === "")
             return
-        if (path !== currentPath || _previewPath !== "" || lightMode !== modeSnap)
-            previewColorsFor(path)
         if (coalesce) {
             previewTimer.restart()
         } else {
@@ -326,6 +332,7 @@ Scope {
         const path = shown[currentIndex] ?? ""
         if (path === "")
             return
+        _settledIndex = currentIndex
         // Avoid mapping the preview window before the user actually browses away from currentPath.
         if (path === currentPath && _previewPath === "" && lightMode === modeSnap)
             return
@@ -468,6 +475,7 @@ Scope {
         const at = root.shown.indexOf(root.currentPath)
         const targetIdx = at >= 0 ? at : 0
         carousel.snapIndex(targetIdx)
+        _settledIndex = targetIdx
         if (gridMode && root.shown.length > 0)
             Qt.callLater(() => gridView.positionViewAtIndex(targetIdx, GridView.Contain))
         Sounds.play("toggle")
@@ -480,7 +488,9 @@ Scope {
         const keep = shown[currentIndex]
         browseAllMode = !browseAllMode
         const at = shown.indexOf(keep)
-        carousel.snapIndex(at >= 0 ? at : 0)
+        const targetIdx = at >= 0 ? at : 0
+        carousel.snapIndex(targetIdx)
+        _settledIndex = targetIdx
         Sounds.play("toggle")
     }
 
@@ -542,12 +552,15 @@ Scope {
         previewTimer.stop()
         WallpaperPreview.clearAll()
         _previewPath = ""
+        _heldRepeat = false
+        _warmAllThumbs = false
         themeSnap = Theme.snapshot()
         modeSnap = root.lightMode
         committed = false
         closing = false
         browseAllMode = false
         focusCurrent()
+        _settledIndex = currentIndex
         if (!PillState.claim("wallpapers")) {
             themeSnap = null
             return
@@ -566,6 +579,8 @@ Scope {
         closing = true
         previewTimer.stop()
         _previewPath = ""
+        _heldRepeat = false
+        _warmAllThumbs = false
         if (!committed) {
             root.lightMode = modeSnap
             if (themeSnap !== null)
@@ -661,6 +676,7 @@ Scope {
                 if (PillState.owner === "wallpapers")
                     PillState.owner = ""
             } else {
+                root._warmAllThumbs = true
                 lister.running = true
             }
         }
@@ -709,12 +725,17 @@ Scope {
 
     function moveBy(delta, repeat) {
         const now = Date.now()
-        if (repeat && now - lastMove < repeatGap)
+        if (repeat && now - lastMove < repeatGap) {
+            if (previewTimer.running)
+                previewTimer.restart()
             return
+        }
         const next = currentIndex + delta
         if (next < 0 || next > shown.length - 1)
             return
         const rapid = !!repeat || (now - lastMove < 180)
+        if (repeat)
+            _heldRepeat = true
         lastMove = now
         _lastMoveRepeat = rapid
         currentIndex = next
@@ -725,8 +746,11 @@ Scope {
     // 2D vertical stepping in Grid mode (clamps onto a partial final row instead of stalling).
     function moveRow(deltaRows, repeat) {
         const now = Date.now()
-        if (repeat && now - lastMove < repeatGap)
+        if (repeat && now - lastMove < repeatGap) {
+            if (previewTimer.running)
+                previewTimer.restart()
             return
+        }
         if (shown.length === 0)
             return
         const cols = gridActiveCols
@@ -744,8 +768,11 @@ Scope {
         }
         if (next === currentIndex)
             return
+        const rapid = !!repeat || (now - lastMove < 180)
+        if (repeat)
+            _heldRepeat = true
         lastMove = now
-        _lastMoveRepeat = !!repeat
+        _lastMoveRepeat = rapid
         currentIndex = next
         _lastMoveRepeat = false
         Sounds.play("slide")
@@ -826,6 +853,21 @@ Scope {
             }
             event.accepted = true
         }
+
+        Keys.onReleased: event => {
+            if (event.isAutoRepeat || !root._heldRepeat)
+                return
+            const k = event.key
+            if (k === Qt.Key_Left || k === Qt.Key_Right || k === Qt.Key_Up || k === Qt.Key_Down
+                    || k === Qt.Key_H || k === Qt.Key_J || k === Qt.Key_K || k === Qt.Key_L
+                    || k === Qt.Key_P || k === Qt.Key_N || k === Qt.Key_Control) {
+                root._heldRepeat = false
+                if (previewTimer.running) {
+                    previewTimer.stop()
+                    root.updatePreview()
+                }
+            }
+        }
     }
 
     // Click outside the picker closes it.
@@ -834,8 +876,8 @@ Scope {
         onClicked: root.close()
     }
 
-    // Invisible 1x1 neighbor preloaders sharing `WallpaperPreview.decodeW` so QQuickPixmapCache
-    // already holds adjacent wallpapers decoded before the next arrow press.
+    // Invisible 1x1 neighbor preloaders (±2 each side) sharing `WallpaperPreview.decodeW` so
+    // QQuickPixmapCache already holds nearby wallpapers decoded before the next arrow press.
     Repeater {
         model: root.preloadPaths
         Image {
@@ -1151,10 +1193,35 @@ Scope {
                 enabled: root.visible && carousel.animatePos
                 NumberAnimation {
                     id: posAnim
-                    duration: PillState.morphMs
-                    easing.type: PillState.openEase
-                    easing.period: PillState.easePeriod
+                    duration: 170
+                    easing.type: Easing.OutCubic
                 }
+            }
+
+            // Single shared rounded-rect mask & shadow source kept warm while the carousel is open
+            // so per-card MultiEffects never bind an uninitialized mask texture provider (`Texture t1`).
+            Item {
+                id: carouselThumbMask
+                width: root.cardWidth
+                height: root.cardHeight
+                visible: false
+                layer.enabled: root.visible && !root.gridMode && width > 0 && height > 0
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Theme.r(14)
+                    color: "white"
+                }
+            }
+
+            Rectangle {
+                id: carouselHeroShadowSource
+                width: root.cardWidth
+                height: root.cardHeight
+                radius: Theme.r(14)
+                color: Theme.bg
+                visible: false
+                layer.enabled: Theme.shadow && root.visible && !root.gridMode && width > 0 && height > 0
             }
 
             // Jumps `pos` directly (preserving its declarative binding) when switching
@@ -1196,7 +1263,15 @@ Scope {
                     readonly property real d: cell.index - carousel.pos
                     readonly property real absD: Math.abs(d)
                     readonly property bool current: root.currentIndex === cell.index
-                    readonly property bool near: Math.abs(cell.index - root.currentIndex) <= 4
+                    readonly property real heroFactor: Math.max(0, 1 - absD * 1.4)
+                    // Preload a generous window around both `currentIndex` and `carousel.pos` (and all
+                    // thumbnails in folders ≤ 64 items once the open morph finishes) so rapid key-hold
+                    // in either direction stays cache-hot and visible cards never unload mid-scroll.
+                    readonly property bool thumbActive: root.visible && (
+                        (root._warmAllThumbs && root.shown.length <= 64)
+                        || Math.abs(cell.index - root.currentIndex) <= 16
+                        || Math.abs(cell.index - carousel.pos) <= 16
+                    )
                     // Subtle podium lift in horizontal mode: hero rises gently above tucked flanks.
                     readonly property real liftY: root.vertical ? 0 : (-5 + Math.min(1, absD) * 10)
                     readonly property real baseOpacity: absD > 2.5 ? 0
@@ -1208,7 +1283,7 @@ Scope {
 
                     width: root.cardWidth
                     height: root.cardHeight + root.captionH
-                    z: Math.round(100 - absD * 30)
+                    z: 100 - absD * 30
                     x: root.vertical
                         ? (carousel.width - width) / 2
                         : (carousel.width / 2 - width / 2 + root.offsetFor(d) + carousel.twoCardShift)
@@ -1219,23 +1294,13 @@ Scope {
                     opacity: baseOpacity > 0 ? Math.min(1, baseOpacity + hoverBoost) : 0
                     visible: opacity > 0.01
 
-                    // Pure rounded silhouette behind the hero thumbnail for clean GPU drop shadow.
-                    Rectangle {
-                        id: heroShadowSource
-                        x: 0
-                        y: 0
-                        width: root.cardWidth
-                        height: root.cardHeight
-                        radius: Theme.r(14)
-                        color: Theme.bg
-                        visible: false
-                    }
-
                     MultiEffect {
-                        readonly property bool active: Theme.shadow && cell.current && cell.near
-                            && cell.visible && cell.width > 0 && cell.height > 0
+                        readonly property bool active: Theme.shadow && cell.visible && cell.heroFactor > 0.01
+                            && thumbImg.status === Image.Ready && carouselHeroShadowSource.layer.enabled
+                            && cell.width > 0 && cell.height > 0
                         visible: active
-                        source: active ? heroShadowSource : null
+                        opacity: cell.heroFactor * thumbImg.opacity
+                        source: active ? carouselHeroShadowSource : null
                         x: 0
                         y: 0
                         width: root.cardWidth
@@ -1256,34 +1321,46 @@ Scope {
                         width: root.cardWidth
                         height: root.cardHeight
                         radius: Theme.r(14)
-                        color: Qt.alpha(Theme.fg, 0.06)
+                        color: Theme.softSkin ? Theme.surfaceElevated : Theme.mix(Theme.bg, Theme.fg, 0.08)
 
-                        Item {
-                            id: thumbMask
-                            anchors.fill: parent
-                            visible: false
-                            layer.enabled: cell.near && width > 0 && height > 0
-
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: thumbBox.radius
-                                color: "white"
-                            }
+                        // Calm tonal fallback while a cold thumbnail decodes from disk.
+                        Text {
+                            anchors.centerIn: parent
+                            visible: thumbImg.status !== Image.Ready
+                            text: "󰋩"
+                            color: Theme.fgFaint
+                            opacity: 0.32
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(24)
                         }
 
                         Image {
+                            id: thumbImg
+                            property bool _wasLoading: false
                             anchors.fill: parent
-                            source: cell.near ? "file://" + cell.modelData : ""
-                            sourceSize.width: root.cardWidth * 2
+                            source: cell.thumbActive ? ("file://" + cell.modelData) : ""
+                            sourceSize.width: root.thumbDecodeW
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
                             cache: true
+                            smooth: true
+                            mipmap: true
+                            onStatusChanged: {
+                                if (status === Image.Loading)
+                                    _wasLoading = true
+                                else if (status === Image.Null)
+                                    _wasLoading = false
+                            }
                             opacity: status === Image.Ready ? 1 : 0
-                            Behavior on opacity { NumberAnimation { duration: 140 } }
-                            layer.enabled: cell.near && status === Image.Ready && width > 0 && height > 0
+                            Behavior on opacity {
+                                enabled: thumbImg._wasLoading
+                                NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
+                            }
+                            layer.enabled: cell.visible && status === Image.Ready
+                                && carouselThumbMask.layer.enabled && width > 0 && height > 0
                             layer.effect: MultiEffect {
                                 maskEnabled: true
-                                maskSource: thumbMask
+                                maskSource: carouselThumbMask
                             }
                         }
 
@@ -1404,6 +1481,21 @@ Scope {
             height: root.stageH
             clip: true
 
+            // Shared rounded-rect mask FBO for all grid tiles.
+            Item {
+                id: gridThumbMask
+                width: root.gridTileW
+                height: root.gridThumbH
+                visible: false
+                layer.enabled: root.visible && root.gridMode && width > 0 && height > 0
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Theme.r(10)
+                    color: "white"
+                }
+            }
+
             GridView {
                 id: gridView
                 readonly property int cw: root.gridTileW + root.gridGap
@@ -1413,6 +1505,7 @@ Scope {
                 x: Math.round((parent.width - width) / 2)
                 cellWidth: cw
                 cellHeight: ch
+                cacheBuffer: ch * 4
                 boundsBehavior: Flickable.StopAtBounds
                 clip: true
                 model: root.gridMode ? root.shown : []
@@ -1433,34 +1526,45 @@ Scope {
                         width: root.gridTileW
                         height: root.gridThumbH
                         radius: Theme.r(10)
-                        color: Qt.alpha(Theme.fg, 0.06)
+                        color: Theme.softSkin ? Theme.surfaceElevated : Theme.mix(Theme.bg, Theme.fg, 0.08)
 
-                        Item {
-                            id: gMask
-                            anchors.fill: parent
-                            visible: false
-                            layer.enabled: root.gridMode && width > 0 && height > 0
-
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: gThumb.radius
-                                color: "white"
-                            }
+                        Text {
+                            anchors.centerIn: parent
+                            visible: gImg.status !== Image.Ready
+                            text: "󰋩"
+                            color: Theme.fgFaint
+                            opacity: 0.32
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(20)
                         }
 
                         Image {
+                            id: gImg
+                            property bool _wasLoading: false
                             anchors.fill: parent
                             source: root.gridMode ? ("file://" + gCell.modelData) : ""
-                            sourceSize.width: root.gridTileW * 2
+                            sourceSize.width: root.gridThumbDecodeW
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
                             cache: true
+                            smooth: true
+                            mipmap: true
+                            onStatusChanged: {
+                                if (status === Image.Loading)
+                                    _wasLoading = true
+                                else if (status === Image.Null)
+                                    _wasLoading = false
+                            }
                             opacity: status === Image.Ready ? 1 : 0
-                            Behavior on opacity { NumberAnimation { duration: 140 } }
-                            layer.enabled: root.gridMode && status === Image.Ready && width > 0 && height > 0
+                            Behavior on opacity {
+                                enabled: gImg._wasLoading
+                                NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
+                            }
+                            layer.enabled: root.gridMode && status === Image.Ready
+                                && gridThumbMask.layer.enabled && width > 0 && height > 0
                             layer.effect: MultiEffect {
                                 maskEnabled: true
-                                maskSource: gMask
+                                maskSource: gridThumbMask
                             }
                         }
 

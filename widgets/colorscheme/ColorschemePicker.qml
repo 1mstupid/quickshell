@@ -69,7 +69,9 @@ PanelWindow {
     readonly property var shown: query === "" ? schemes : Fuzzy.rank(schemes, query, s => s.name)
     // an index into `shown`
     property int currentIndex: 0
+    property int _settledIndex: 0
     property bool _lastMoveRepeat: false
+    property bool _heldRepeat: false
     onQueryChanged: {
         _lastMoveRepeat = true
         currentIndex = 0
@@ -79,32 +81,36 @@ PanelWindow {
     onShownChanged: if (visible && !committed) previewSelected(true)
 
     // Live theme + wallpaper preview state: snapshot on open, restore on cancel, keep on apply.
+    // Fresh taps preview immediately; held keys, rapid taps, and search typing debounce until settled.
     property var themeSnap: null
     property bool modeSnap: false
     property bool committed: false
     property string _wpPreviewShown: ""
 
-    // Pre-warm full-res background preview wallpapers (adjacent + opposite mode) at `decodeW`,
-    // plus all 11 schemes' opposite-mode 640px card thumbnails so Ctrl+m also hits cache in 0 ms.
+    // Pre-warm full-res background preview wallpapers (±1, ±2 neighbors around settled index + opposite mode)
+    // at `decodeW`, plus all 11 schemes' 640px card thumbnails so scrolling and Ctrl+m hit cache in 0 ms.
     readonly property var preloadPaths: {
         if (!visible || committed || shown.length === 0)
             return []
+        const idx = Math.max(0, Math.min(shown.length - 1, _settledIndex))
         const out = []
         const pushUnique = p => { if (p && p !== "" && out.indexOf(p) < 0) out.push(p) }
-        const cur = shown[currentIndex]
+        const cur = shown[idx]
         if (cur) pushUnique(imageFor(cur.id, !lightMode))
-        if (currentIndex + 1 < shown.length) pushUnique(imageFor(shown[currentIndex + 1].id))
-        if (currentIndex - 1 >= 0) pushUnique(imageFor(shown[currentIndex - 1].id))
+        if (idx + 1 < shown.length) pushUnique(imageFor(shown[idx + 1].id))
+        if (idx - 1 >= 0) pushUnique(imageFor(shown[idx - 1].id))
+        if (idx + 2 < shown.length) pushUnique(imageFor(shown[idx + 2].id))
+        if (idx - 2 >= 0) pushUnique(imageFor(shown[idx - 2].id))
         return out
     }
     readonly property var cardThumbPreloadPaths: {
         if (!visible)
             return []
         const out = []
+        const pushUnique = p => { if (p && p !== "" && out.indexOf(p) < 0) out.push(p) }
         for (let i = 0; i < schemes.length; i++) {
-            const p = imageFor(schemes[i].id, !lightMode)
-            if (p && p !== "" && out.indexOf(p) < 0)
-                out.push(p)
+            pushUnique(imageFor(schemes[i].id, lightMode))
+            pushUnique(imageFor(schemes[i].id, !lightMode))
         }
         return out
     }
@@ -115,6 +121,7 @@ PanelWindow {
         const scheme = root.shown[root.currentIndex]
         if (!scheme)
             return
+        root._settledIndex = root.currentIndex
         const v = Schemes.variantFor(scheme, root.lightMode)
         if (v)
             Theme.applyPreview(v.palette, Schemes.isLightVariant(scheme, root.lightMode))
@@ -129,7 +136,7 @@ PanelWindow {
 
     Timer {
         id: wpPreviewTimer
-        interval: 90
+        interval: 170
         onTriggered: root.applyPreviewNow()
     }
 
@@ -257,10 +264,12 @@ PanelWindow {
         wpPreviewTimer.stop()
         WallpaperPreview.clearAll()
         _wpPreviewShown = ""
+        _heldRepeat = false
         themeSnap = Theme.snapshot()
         modeSnap = root.lightMode
         committed = false
         focusCurrent()
+        _settledIndex = currentIndex
         if (!PillState.claim("colorschemes")) {
             themeSnap = null
             return
@@ -278,6 +287,7 @@ PanelWindow {
             return
         wpPreviewTimer.stop()
         _wpPreviewShown = ""
+        _heldRepeat = false
         if (!committed) {
             root.lightMode = modeSnap
             if (themeSnap !== null)
@@ -470,12 +480,17 @@ PanelWindow {
 
     function moveBy(delta, repeat) {
         const now = Date.now()
-        if (repeat && now - lastMove < repeatGap)
+        if (repeat && now - lastMove < repeatGap) {
+            if (wpPreviewTimer.running)
+                wpPreviewTimer.restart()
             return
+        }
         const next = currentIndex + delta
         if (next < 0 || next > shown.length - 1)
             return
         const rapid = !!repeat || (now - lastMove < 180)
+        if (repeat)
+            _heldRepeat = true
         lastMove = now
         _lastMoveRepeat = rapid
         currentIndex = next
@@ -535,6 +550,21 @@ PanelWindow {
             }
             event.accepted = true
         }
+
+        Keys.onReleased: event => {
+            if (event.isAutoRepeat || !root._heldRepeat)
+                return
+            const k = event.key
+            if (k === Qt.Key_Up || k === Qt.Key_Down || k === Qt.Key_Left || k === Qt.Key_Right
+                    || k === Qt.Key_P || k === Qt.Key_N || k === Qt.Key_K || k === Qt.Key_J
+                    || k === Qt.Key_H || k === Qt.Key_L || k === Qt.Key_Control) {
+                root._heldRepeat = false
+                if (wpPreviewTimer.running) {
+                    wpPreviewTimer.stop()
+                    root.applyPreviewNow()
+                }
+            }
+        }
     }
 
     // Click outside closes the picker.
@@ -543,7 +573,7 @@ PanelWindow {
         onClicked: root.close()
     }
 
-    // Pre-decode adjacent & opposite-mode wallpapers at `WallpaperPreview.decodeW`.
+    // Pre-decode ±2 neighbor & opposite-mode wallpapers at `WallpaperPreview.decodeW`.
     Repeater {
         model: root.preloadPaths
         Image {
@@ -699,6 +729,22 @@ PanelWindow {
                 font.pixelSize: Theme.fs(12)
             }
 
+            // Single shared rounded-rect mask FBO kept warm while the picker is open so
+            // row MultiEffects never hit an uninitialized mask texture provider (`Texture t1`).
+            Item {
+                id: stripArtMask
+                width: strip.width
+                height: root.selH
+                visible: false
+                layer.enabled: root.visible && width > 0 && height > 0
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Theme.r(12)
+                    color: "white"
+                }
+            }
+
             Column {
                 y: -root.scroll
                 width: parent.width
@@ -746,29 +792,13 @@ PanelWindow {
                             visible: cell.grow > 0
                         }
 
-                        // Fixed-size `selH` rounded mask & artwork FBO kept warm while the picker
+                        // Fixed-size `selH` rounded artwork FBO sharing `stripArtMask` while the picker
                         // is open so Qt6 never reallocates GPU textures per frame while expanding
                         // or collapsing rows, and all 11 640px thumbnails stay permanently decoded.
                         Item {
                             id: artClip
                             anchors.fill: parent
                             clip: cell.grow < 0.99
-
-                            Item {
-                                id: artMask
-                                x: 0
-                                y: 0
-                                width: strip.width
-                                height: root.selH
-                                visible: false
-                                layer.enabled: root.visible && cell.art !== "" && width > 0 && height > 0
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: cell.radius
-                                    color: "white"
-                                }
-                            }
 
                             Item {
                                 id: artLayer
@@ -778,21 +808,33 @@ PanelWindow {
                                 height: root.selH
                                 visible: root.visible && cell.art !== ""
                                 opacity: cell.grow
-                                layer.enabled: visible && width > 0 && height > 0
+                                layer.enabled: visible && stripArtMask.layer.enabled && width > 0 && height > 0
                                 layer.effect: MultiEffect {
                                     maskEnabled: true
-                                    maskSource: artMask
+                                    maskSource: stripArtMask
                                 }
 
                                 Image {
+                                    id: artImg
+                                    property bool _wasLoading: false
                                     anchors.fill: parent
                                     source: cell.art !== "" ? ("file://" + cell.art) : ""
                                     sourceSize.width: 640
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
                                     cache: true
+                                    smooth: true
+                                    onStatusChanged: {
+                                        if (status === Image.Loading)
+                                            _wasLoading = true
+                                        else if (status === Image.Null)
+                                            _wasLoading = false
+                                    }
                                     opacity: status === Image.Ready ? 0.88 : 0
-                                    Behavior on opacity { NumberAnimation { duration: 140 } }
+                                    Behavior on opacity {
+                                        enabled: artImg._wasLoading
+                                        NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                                    }
                                 }
 
                                 Rectangle {
