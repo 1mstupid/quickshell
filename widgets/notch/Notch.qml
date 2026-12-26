@@ -123,7 +123,7 @@ Canvas {
     onShoulderChanged: requestPaint()
     onIslandChanged: requestPaint()
     onOfStripChanged: requestPaint()
-    readonly property real stripHeight: Theme.effectiveBarHeight
+    readonly property real stripHeight: Theme.barClearHeight
     onStripHeightChanged: requestPaint()
     readonly property real frameT: Theme.notchFrameT
     onFrameTChanged: requestPaint()
@@ -188,7 +188,7 @@ Canvas {
             return
         }
         // the edge the shoulders flare from: the filled strip's lower edge, or ScreenBorder's inner edge
-        const edge = asBar ? Theme.effectiveBarHeight : (inBar ? frameT : 0)
+        const edge = asBar ? stripHeight : (inBar ? frameT : 0)
         // how far the body reaches past that edge
         const drop = Math.max(0, h - edge)
         // a see-through fill starts at the edge, or it would darken where it overlaps the strip: only

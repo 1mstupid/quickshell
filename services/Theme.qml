@@ -83,8 +83,11 @@ Singleton {
     readonly property int moduleHeight: Math.round(26 * barScale)
     // between the modules at the bar's right, and between the tray's icons
     readonly property int moduleGap: Math.round(10 * barScale)
-    // 30 px at the default barScale of 0.95
+    // 30 px at the default barScale of 0.95; expands to 38 px when the 2-line stacked clock is active
     readonly property int effectiveBarHeight: Math.round(30 * barScale / 0.95)
+    readonly property int stackedBarHeight: Math.round(38 * barScale / 0.95)
+    readonly property int barClearHeight: (UserSettings.clockModule && UserSettings.clockShows === "stacked")
+        ? stackedBarHeight : effectiveBarHeight
     // every corner radius goes through r(), so a skin can square or soften them all at once
     readonly property var skin: Skins.find(UserSettings.skin)
     readonly property real radiusScale: skin.radiusScale

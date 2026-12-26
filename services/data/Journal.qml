@@ -111,7 +111,7 @@ Singleton {
     function openInNvim() {
         save()
         if (path !== "")
-            Quickshell.execDetached(["alacritty", "-e", "nvim", path])
+            UserSettings.openInEditor(path)
     }
 
     // a read of the open note: its text, or "" when the file does not exist yet

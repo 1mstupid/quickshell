@@ -10,8 +10,9 @@ import "../../../services"
 Item {
     id: root
 
-    // the whole thing, ring included; the cover is inset from the ring by a hair
-    readonly property int size: Math.round(24 * Theme.barScale)
+    // the whole thing, ring included; slightly larger inside a taller stacked-clock center notch
+    readonly property bool tallHost: UserSettings.clockModule && UserSettings.clockShows === "stacked"
+    readonly property int size: Math.round((tallHost ? 26 : 24) * Theme.barScale)
     readonly property real ringWidth: 2
     readonly property real fraction: media.timed ? Math.max(0, Math.min(1, media.pos / media.len)) : 0
     readonly property bool square: Theme.skin.outline

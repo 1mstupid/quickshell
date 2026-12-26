@@ -506,7 +506,7 @@ PanelWindow {
                 height: 14
                 color: Theme.accent
             }
-            // Compact light/dark toggle pill with ^m cue (shortcut is non-obvious).
+            // Compact light/dark toggle pill.
             Rectangle {
                 id: modeBadge
                 anchors.right: count.left
@@ -522,7 +522,7 @@ PanelWindow {
                 Text {
                     id: modeBadgeText
                     anchors.centerIn: parent
-                    text: (root.lightMode ? "Light" : "Dark") + " · ^m"
+                    text: root.lightMode ? "Light" : "Dark"
                     color: Theme.fgMuted
                     font.family: Theme.fontFamilySans
                     font.pixelSize: Theme.fs(10)

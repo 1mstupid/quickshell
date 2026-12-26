@@ -296,7 +296,7 @@ Singleton {
         if (!PillState.barShown)
             return 0
         const gap = UserSettings.pill ? 8 : UserSettings.barGap
-        return Math.round(gap + Theme.effectiveBarHeight)
+        return Math.round(gap + Theme.barClearHeight)
     }
     readonly property int topInset: Theme.edgeInset + (!UserSettings.atBottom ? barClearance : 0)
     readonly property int bottomInset: Theme.edgeInset + (UserSettings.atBottom ? barClearance : 0)

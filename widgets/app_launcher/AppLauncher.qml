@@ -3,6 +3,7 @@ import Quickshell.Wayland
 import Quickshell.Io
 import Quickshell.Hyprland
 import QtQuick
+import QtQuick.Effects
 import "../../services"
 import "../common"
 import "Query.js" as Query
@@ -11,9 +12,10 @@ import "../../services/LumaParse.js" as LumaParse
 import "../focus_notch/TrayGlyphs.js" as TrayGlyphs
 import "EmojiData.js" as EmojiData
 
-// App launcher: standalone Overlay window positioned dynamically by
-// `UserSettings.launcherPos` (default: center). Supports apps, open windows,
-// calculator (`qalc`), files, emojis (`:`), shell commands (`>`), and Luma (`?`).
+// Adaptive Spotlight/Raycast-style App Launcher positioned via `UserSettings.launcherPos`.
+// Unifies toggleable providers (Apps, Windows, Files, Calculator, MPD Music, Clipboard,
+// Tray folders/Drops, Shell Actions, Web Bangs/URLs, Emojis, Shell Runner, Luma AI) with
+// fuzzy matching, persistent frecency, section headers, and an optional split preview pane.
 PanelWindow {
     id: root
 
@@ -29,7 +31,8 @@ PanelWindow {
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: root.visible && PillState.owner === "applauncher" ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: root.visible && PillState.owner === "applauncher"
+        ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     WlrLayershell.namespace: "quickshell-launcher"
 
     IpcHandler {
@@ -37,164 +40,425 @@ PanelWindow {
         function toggle(): void { AppLauncherState.toggle() }
     }
 
-    // ── Geometry ───────────────────────────────────────────────────────────
-    readonly property int maxVisible: 7
-    readonly property int itemH: 44
-    readonly property int panelW: 400
-    // the panel around the rows, and the panel with only the search box
-    readonly property int chromeH: 90
-    readonly property int emptyH: 58
-    readonly property int maxPanelH: chromeH + maxVisible * itemH
-    // the line with the folder's path above the rows of the browse view
+    // ── Responsive Geometry & Density ──────────────────────────────────────
+    readonly property int screenW: root.width > 0 ? root.width : (root.screen ? root.screen.width : 1920)
+    readonly property int screenH: root.height > 0 ? root.height : (root.screen ? root.screen.height : 1080)
+    readonly property bool isVerticalEdge: UserSettings.launcherPos === "left" || UserSettings.launcherPos === "right"
+    readonly property int maxVisible: Math.max(4, Math.round(UserSettings.launcherMaxRows))
+    readonly property int itemH: UserSettings.launcherDensity === "compact" ? 38
+        : UserSettings.launcherDensity === "comfortable" ? 50 : 44
+    readonly property int headerH: 20
     readonly property int pathH: 22
+    readonly property int emptyH: 60
+    readonly property int chromeH: 68
 
-    property real t: 0
+    readonly property int baseW: Math.min(screenW - 32, Math.max(360, Math.round(UserSettings.launcherWidth)))
+    readonly property int previewW: 248
+    readonly property int splitGap: 10
+    readonly property bool canSplit: UserSettings.launcherPreview
+        && active && current !== null
+        && (baseW + previewW + splitGap <= screenW - 32)
+        && (!isVerticalEdge || (baseW + previewW + splitGap <= screenW * 0.56))
 
-    property real panelH: active
-        ? chromeH + (browsing ? pathH : 0) + Math.max(1, Math.min(results.length, maxVisible)) * itemH : emptyH
-    // not while hidden, so a launcher reopened starts at the box's height
-    Behavior on panelH {
+    property real panelW: canSplit ? (baseW + previewW + splitGap) : baseW
+    Behavior on panelW {
         enabled: root.visible
-        NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: 190; easing.type: Easing.OutCubic }
     }
 
-    // ── State ──────────────────────────────────────────────────────────────
+    // Exact pixel height of up to `maxVisible` rows including section headers.
+    readonly property real visibleRowsH: {
+        const n = Math.min(results.length, maxVisible)
+        if (n <= 0)
+            return itemH
+        let h = 0
+        for (let i = 0; i < n; i++)
+            h += itemH + (results[i].sectionLabel ? headerH : 0)
+        return h
+    }
+    readonly property real listH: canSplit ? Math.max(272, visibleRowsH) : visibleRowsH
+    readonly property real maxPanelH: chromeH + maxVisible * itemH + (UserSettings.launcherHeaders ? 3 * headerH : 0)
+
+    property real t: 0
+    property real panelH: active ? (chromeH + (browsing ? pathH : 0) + listH) : emptyH
+    Behavior on panelH {
+        enabled: root.visible
+        NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+    }
+
+    // ── Query & Mode Routing ───────────────────────────────────────────────
     property string searchQuery: ""
     readonly property string query: searchQuery.trim()
     readonly property bool hasQuery: query !== ""
-    // the browse view lists one folder, and the box narrows it
     readonly property bool browsing: Files.dir !== ""
-    // what the search had in the box, to give back when the view is left
     property string browseText: ""
-    // something to show rows for
-    readonly property bool active: hasQuery || browsing
-    readonly property bool isMath: Query.looksLikeMath(query)
-    // a leading ":" asks for an emoji, and for nothing else
-    readonly property bool isEmoji: query.startsWith(":")
+
+    readonly property bool active: hasQuery || browsing || UserSettings.launcherEmptyView !== "compact"
+
+    // Dedicated prefix modes (each gated by its own toggle in Settings -> Launcher)
+    readonly property bool isEmoji: !browsing && UserSettings.launcherEmoji && query.startsWith(":")
+    readonly property bool isRun: !browsing && UserSettings.launcherShell && query.startsWith(">")
+    readonly property bool isLuma: !browsing && UserSettings.launcherLuma && query.startsWith("?")
+    readonly property bool isActionMode: !browsing && UserSettings.launcherActions && query.startsWith("!")
+    readonly property bool isWindowMode: !browsing && UserSettings.launcherWindows && query.startsWith("@")
+    readonly property bool isMusicMode: !browsing && UserSettings.launcherMusic && query.startsWith("#")
+    readonly property bool isClipMode: !browsing && UserSettings.launcherClipboard && query.startsWith("%")
+    readonly property bool isFileMode: !browsing && UserSettings.launcherFiles && /^f\s+/i.test(query)
+    readonly property bool isPathQuery: !browsing && UserSettings.launcherFiles
+        && (query === "~" || query.startsWith("~/") || query.startsWith("/"))
+    readonly property bool isExclusiveMode: isEmoji || isRun || isLuma || isActionMode
+        || isWindowMode || isMusicMode || isClipMode || isFileMode || isPathQuery
+
+    readonly property string fileQueryText: isFileMode ? query.replace(/^f\s+/i, "").trim() : query
+    readonly property bool isMath: !browsing && !isExclusiveMode && UserSettings.launcherCalc && Query.looksLikeMath(query)
+
     readonly property var emojis: Query.parseEmoji(EmojiData.lines)
-    // a leading ">" is a command to run, and nothing else
-    readonly property bool isRun: query.startsWith(">")
-    // a leading "?" hands off cleanly to Luma (dedicated side panel + notch activity)
-    readonly property bool isLuma: query.startsWith("?")
+    readonly property var webParsed: (!browsing && !isExclusiveMode && !isMath && UserSettings.launcherWeb && hasQuery)
+        ? Query.webResults(query, AppLauncherState.userBangs, UserSettings.launcherWebEngine, UserSettings.launcherWebFallback)
+        : ({ direct: [], fallback: [], bang: null })
 
-    // The calculator's answer, then windows, then apps, then files. Nothing until something is typed.
-    readonly property var results: browsing ? browseResults(query) : !hasQuery ? [] : isLuma ? lumaResults(query) : isRun ? runResults(query) : isEmoji ? emojiResults(query)
-        : calcResults(query).concat(windowResults(query.toLowerCase()), appResults(query.toLowerCase()), fileResults(query))
+    // Active mode badge text shown inside the right side of the search well
+    readonly property string modeBadge: {
+        if (browsing) return "Browse"
+        if (isLuma) return "Luma"
+        if (isRun) return "Shell"
+        if (isEmoji) return "Emoji"
+        if (isActionMode) return "Actions"
+        if (isWindowMode) return "Windows"
+        if (isMusicMode) return "Music"
+        if (isClipMode) return "Clips"
+        if (isFileMode || isPathQuery) return "Files"
+        if (webParsed.bang) return webParsed.bang.name
+        if (isMath) return "Calc"
+        return ""
+    }
 
-    // The selection is the row picked, not its place: rows that arrive late (the answer, the
-    // files) never move it. With nothing picked it is the top row, and new text picks nothing.
+    // Active search glyph inside the left of the search well
+    readonly property string modeGlyph: {
+        if (browsing || isFileMode || isPathQuery) return "󰉋"
+        if (isRun) return "󰆍"
+        if (isEmoji) return "󰇵"
+        if (isActionMode) return "󰘮"
+        if (isWindowMode) return "󰖯"
+        if (isMusicMode) return "󰎆"
+        if (isClipMode) return "󰅍"
+        if (isMath) return "󰃬"
+        if (webParsed.direct.length > 0) return webParsed.direct[0].glyph || "󰖟"
+        return "󰍉"
+    }
+
+    // Unified provider results list, stamped with optional `sectionLabel` headers.
+    readonly property var results: {
+        const nowSec = Math.floor(Date.now() / 1000)
+        const fuzzy = UserSettings.launcherFuzzy
+        const frec = UserSettings.launcherFrecency
+
+        if (browsing)
+            return browseResults(query, fuzzy)
+
+        if (!hasQuery) {
+            if (UserSettings.launcherEmptyView === "compact")
+                return []
+            return Query.withSections(emptyHomeResults(nowSec, frec), UserSettings.launcherHeaders)
+        }
+
+        if (isLuma) return lumaResults(query)
+        if (isRun) return runResults(query)
+        if (isEmoji) return emojiResults(query)
+        if (isActionMode)
+            return Query.rankActions(query.slice(1), AppLauncherState.userAliases, AppLauncherState.frecency, nowSec, fuzzy, frec, true)
+        if (isWindowMode)
+            return windowResults(query.slice(1), fuzzy)
+        if (isMusicMode)
+            return musicResults(query.slice(1), nowSec, fuzzy, frec, 40)
+        if (isClipMode)
+            return clipboardResults(query.slice(1), fuzzy, 25)
+        if (isPathQuery)
+            return pathJumpResults(query)
+        if (isFileMode)
+            return fileResults(fileQueryText, fuzzy)
+
+        let out = []
+        if (webParsed.direct.length > 0)
+            out = out.concat(webParsed.direct)
+        if (UserSettings.launcherCalc)
+            out = out.concat(calcResults(query))
+        if (UserSettings.launcherWindows)
+            out = out.concat(windowResults(query, fuzzy))
+        if (UserSettings.launcherApps)
+            out = out.concat(appResults(query, nowSec, fuzzy, frec))
+        if (UserSettings.launcherTray)
+            out = out.concat(Query.rankTray(TrayService.folders, TrayService.shelves, TrayService.folderMeta,
+                TrayService.shelfMeta, query, AppLauncherState.frecency, nowSec, fuzzy, frec, 4))
+        if (UserSettings.launcherActions)
+            out = out.concat(Query.rankActions(query, AppLauncherState.userAliases, AppLauncherState.frecency, nowSec, fuzzy, frec, false))
+        if (UserSettings.launcherFiles && query.length >= Math.round(UserSettings.launcherFileMinChars))
+            out = out.concat(fileResults(query, fuzzy))
+        if (UserSettings.launcherMusic && query.length >= 2)
+            out = out.concat(musicResults(query, nowSec, fuzzy, frec, 6))
+        if (UserSettings.launcherClipboard && query.length >= 2)
+            out = out.concat(clipboardResults(query, fuzzy, 4))
+        if (webParsed.fallback.length > 0)
+            out = out.concat(webParsed.fallback)
+
+        return Query.withSections(out, UserSettings.launcherHeaders)
+    }
+
+    // Selection tracks stable item key so async late-arriving rows (qalc/fd) never hijack focus.
     property string selectedKey: ""
     readonly property int selectedIndex: Math.max(0, results.findIndex(r => r.key === selectedKey))
     readonly property var current: results[selectedIndex] ?? null
     onQueryChanged: selectedKey = ""
     onResultsChanged: Qt.callLater(reveal)
 
-    // where the pointer was last seen: rows that appear under a still pointer do not take the
-    // selection, only a pointer that moves does
-    property var pointer: null
+    // Lazy-index MPD library once the user searches music (when `launcherMusic` is enabled).
+    onVisibleChanged: {
+        if (visible) {
+            searchInput.forceActiveFocus()
+            if (UserSettings.launcherMusic && !MusicService.loaded && !MusicService.loading)
+                MusicService.refreshLibrary()
+            if (UserSettings.launcherClipboard && ClipboardHistory.entries.length === 0)
+                ClipboardHistory.syncAndReload()
+            if (UserSettings.launcherTray && TrayService.folders.length === 0 && !TrayService.scanning)
+                TrayService.scanAll()
+        } else {
+            Files.clearPreview()
+            if (pendingFocus !== "" && PillState.owner === "applauncher")
+                focusDelay.start()
+        }
+    }
 
-    // Track window focus recency for ranking
+    property var pointer: null
     property var recentWindowAddresses: []
 
     Connections {
         target: Hyprland
         function onActiveToplevelChanged() {
             if (Hyprland.activeToplevel) {
-                const addr = Hyprland.activeToplevel.address;
-                let list = recentWindowAddresses.slice();
-                const idx = list.indexOf(addr);
-                if (idx >= 0) list.splice(idx, 1);
-                list.unshift(addr);
-                recentWindowAddresses = list;
+                const addr = Hyprland.activeToplevel.address
+                let list = recentWindowAddresses.slice()
+                const idx = list.indexOf(addr)
+                if (idx >= 0) list.splice(idx, 1)
+                list.unshift(addr)
+                recentWindowAddresses = list
             }
         }
     }
 
-    // the answer row holds its place with "…" while qalc works, so the rows below do not jump
+    // ── Provider Builders ──────────────────────────────────────────────────
+    function emptyHomeResults(nowSec, useFrec) {
+        let out = []
+        if (UserSettings.launcherApps) {
+            const vals = availableDesktopEntries()
+            const ranked = vals.map(e => {
+                const recIdx = AppLauncherState.recentIds.indexOf(e.id)
+                const recScore = recIdx >= 0 ? (200 - recIdx * 10) : 0
+                const fScore = Query.frecencyBonus(AppLauncherState.frecency, "app:" + e.id, "", nowSec, useFrec)
+                return { e: e, score: recScore + fScore }
+            }).sort((a, b) => b.score - a.score || a.e.name.localeCompare(b.e.name))
+
+            const limit = UserSettings.launcherEmptyView === "actions" ? 4 : maxVisible
+            for (let i = 0; i < Math.min(limit, ranked.length); i++) {
+                const e = ranked[i].e
+                out.push({
+                    kind: "app",
+                    section: "Recent Apps",
+                    key: "app:" + e.id,
+                    title: e.name,
+                    subtitle: subtitleOf(e),
+                    icon: e.icon,
+                    glyph: "",
+                    entry: e
+                })
+            }
+        }
+        if (UserSettings.launcherEmptyView === "actions" && UserSettings.launcherActions) {
+            const picks = ["theme", "settings", "drawer", "tray", "music", "screenshot"]
+            for (const id of picks) {
+                const a = Query.SHELL_ACTIONS.find(x => x.id === id)
+                if (a) {
+                    out.push({
+                        kind: "action",
+                        section: "Quick Actions",
+                        key: "action:" + a.id,
+                        actionId: a.id,
+                        title: a.title,
+                        subtitle: a.subtitle,
+                        icon: "",
+                        glyph: a.glyph,
+                        value: a.id
+                    })
+                }
+            }
+        }
+        return out
+    }
+
     function calcResults(q) {
         if (!isMath) return []
         const ready = Calc.resultFor === q
         if (ready ? Calc.result === "" : !Calc.busy) return []
-        return [{ kind: "calc", key: "calc", title: ready ? Calc.result : "…", subtitle: q,
-                  icon: "", glyph: "󰃬", value: ready ? Calc.result : "" }]
+        return [{
+            kind: "calc",
+            section: "Calculator",
+            key: "calc",
+            title: ready ? Calc.result : "…",
+            subtitle: q,
+            icon: "",
+            glyph: "󰃬",
+            value: ready ? Calc.result : ""
+        }]
     }
 
     function runResults(q) {
         const command = q.slice(1).trim()
-        if (command === "") return []
-        return [{ kind: "run", key: "run", title: command, subtitle: "Run with sh",
-                  icon: "", glyph: "󰆍", value: command }]
+        const out = []
+        if (command !== "") {
+            out.push({
+                kind: "run",
+                section: "Shell",
+                key: "run:cur",
+                title: command,
+                subtitle: "Run with sh",
+                icon: "",
+                glyph: "󰆍",
+                value: command
+            })
+        }
+        const hist = AppLauncherState.cmdHistory || []
+        const low = command.toLowerCase()
+        for (let i = 0; i < hist.length; i++) {
+            const h = hist[i]
+            if (h === command)
+                continue
+            if (low === "" || h.toLowerCase().indexOf(low) >= 0) {
+                out.push({
+                    kind: "run",
+                    section: "Recent Commands",
+                    key: "run:hist:" + h,
+                    title: h,
+                    subtitle: "Shell history",
+                    icon: "",
+                    glyph: "󰋚",
+                    value: h
+                })
+            }
+        }
+        return Query.withSections(out, UserSettings.launcherHeaders)
     }
 
-    // Single lightweight handoff row so the launcher stays crisp at 400 px.
     function lumaResults(q) {
         const prompt = LumaParse.stripPrefix(q)
         if (prompt === "") {
-            const sub = Luma.busy ? "Thinking…"
-                : (Luma.result?.summary || "Open Luma panel")
-            return [{ kind: "luma", key: "luma:open", title: "Open Luma panel", subtitle: sub,
-                      icon: "", glyph: "󱜙", value: "" }]
+            const sub = Luma.busy ? "Thinking…" : (Luma.result?.summary || "Open Luma panel")
+            return [{
+                kind: "luma",
+                section: "Luma",
+                key: "luma:open",
+                title: "Open Luma panel",
+                subtitle: sub,
+                icon: "",
+                glyph: "󱜙",
+                value: ""
+            }]
         }
         const tags = []
         if (UserSettings.lumaScreenVision && LumaParse.needsScreen(prompt)) tags.push("+ screen")
         if (LumaParse.needsClipboard(prompt)) tags.push("+ @clip")
         if (UserSettings.lumaFileTree && LumaParse.needsFiles(prompt)) tags.push("+ file tree")
         if (LumaParse.needsWindows(prompt)) tags.push("+ windows")
-        const sub = tags.length > 0 ? ("Ask Luma  ·  " + tags.join(" ")) : "Ask Luma (⇧↵ background)"
-        return [{ kind: "luma", key: "luma:ask", title: prompt, subtitle: sub,
-                  icon: "", glyph: "󱜙", value: prompt }]
+        const sub = tags.length > 0 ? ("Ask Luma  ·  " + tags.join(" ")) : "Ask Luma"
+        return [{
+            kind: "luma",
+            section: "Luma",
+            key: "luma:ask",
+            title: prompt,
+            subtitle: sub,
+            icon: "",
+            glyph: "󱜙",
+            value: prompt
+        }]
     }
 
-    // far more match a letter or two than anyone would step through
     function emojiResults(q) {
-        return Query.rankEmoji(emojis, Query.emojiTerm(q), 50).map(function (e) {
-            return { kind: "emoji", key: "emoji:" + e.emoji, title: ":" + e.names[0] + ":",
-                     subtitle: e.names[e.names.length - 1].replace(/_/g, " "), icon: "", glyph: e.emoji, value: e.emoji }
-        })
+        return Query.rankEmoji(emojis, Query.emojiTerm(q), 50).map(e => ({
+            kind: "emoji",
+            section: "Emoji",
+            key: "emoji:" + e.emoji,
+            title: ":" + e.names[0] + ":",
+            subtitle: e.names[e.names.length - 1].replace(/_/g, " "),
+            icon: "",
+            glyph: e.emoji,
+            value: e.emoji
+        }))
     }
 
-    // A window Hyprland reports with no workspace is not one to switch to (the row only said
-    // "Workspace unknown"), so it is left out of both lists below, and does not hide its app
+    function pathJumpResults(q) {
+        return [{
+            kind: "pathJump",
+            section: "Browse Path",
+            key: "path:" + q,
+            title: q,
+            subtitle: "Browse directory in launcher",
+            icon: "",
+            glyph: "󰉋",
+            value: q
+        }]
+    }
+
     function placed(toplevels) { return toplevels.filter(t => t.workspace) }
 
-    function appResults(q) {
+    function availableDesktopEntries() {
         const toplevels = placed(Hyprland.toplevels ? (Hyprland.toplevels.values || []) : [])
         const runningAppIds = new Set()
-        for (const t of toplevels) {
-            const appId = (t.wayland?.appId || t.lastIpcObject?.class || "").toLowerCase()
-            if (appId) runningAppIds.add(appId)
+        if (UserSettings.launcherHideRunning && UserSettings.launcherWindows) {
+            for (const t of toplevels) {
+                const appId = (t.wayland?.appId || t.lastIpcObject?.class || "").toLowerCase()
+                if (appId) runningAppIds.add(appId)
+            }
         }
-
-        // an entry is hidden if it's blocked OR if an open window already exists for it
-        const vals = DesktopEntries.applications.values.filter(function (e) {
+        return DesktopEntries.applications.values.filter(e => {
             if (AppUsage.blockedNow(e.startupClass) || AppUsage.blockedNow(e.id))
                 return false
-            const eId = (e.id || "").toLowerCase()
-            const eClass = (e.startupClass || "").toLowerCase()
-            if (runningAppIds.has(eId) || (eClass && runningAppIds.has(eClass)))
-                return false
+            if (runningAppIds.size > 0) {
+                const eId = (e.id || "").toLowerCase()
+                const eClass = (e.startupClass || "").toLowerCase()
+                if (runningAppIds.has(eId) || (eClass && runningAppIds.has(eClass)))
+                    return false
+            }
             return true
-        })
-        return Query.rankApps(vals, q, AppLauncherState.recentIds, AppLauncherState.queryPicks).map(function (e) {
-            return { kind: "app", key: "app:" + e.id, title: e.name, subtitle: subtitleOf(e), icon: e.icon, glyph: "", entry: e }
         })
     }
 
-    function windowResults(q) {
+    function appResults(q, nowSec, useFuzzy, useFrec) {
+        const vals = availableDesktopEntries()
+        return Query.rankApps(vals, q, AppLauncherState.recentIds, AppLauncherState.frecency, nowSec, useFuzzy, useFrec).map(e => ({
+            kind: "app",
+            section: "Apps",
+            key: "app:" + e.id,
+            title: e.name,
+            subtitle: subtitleOf(e),
+            icon: e.icon,
+            glyph: "",
+            entry: e
+        }))
+    }
+
+    function windowResults(q, useFuzzy) {
         if (typeof Hyprland === "undefined" || !Hyprland.toplevels) return []
         const toplevels = placed(Hyprland.toplevels.values || [])
         const desktopEntries = DesktopEntries.applications.values || []
         const focusedAddress = Hyprland.activeToplevel ? Hyprland.activeToplevel.address : ""
 
-        const ranked = Query.rankWindows(toplevels, q, recentWindowAddresses, focusedAddress)
-
+        const ranked = Query.rankWindows(toplevels, q, recentWindowAddresses, focusedAddress, useFuzzy)
         return ranked.map(t => {
             const title = t.title || "Untitled Window"
             const appId = t.wayland?.appId || t.lastIpcObject?.class || ""
-            const matchedApp = desktopEntries.find(e => e.id.toLowerCase() === appId.toLowerCase() || e.startupClass?.toLowerCase() === appId.toLowerCase())
-
+            const matchedApp = desktopEntries.find(e =>
+                e.id.toLowerCase() === appId.toLowerCase() || e.startupClass?.toLowerCase() === appId.toLowerCase())
             return {
                 kind: "window",
+                section: "Windows",
                 key: "window:" + t.address,
                 title: title,
                 subtitle: Query.formatWorkspaceSubtitle(t, focusedAddress),
@@ -206,82 +470,113 @@ PanelWindow {
         })
     }
 
-    // one letter finds too much to be worth listing. While fd is still looking, its last
-    // answer is narrowed to what still matches, so rows do not blink out between keys.
-    function fileResults(q) {
-        if (q.length < 2) return []
-        const f = q.toLowerCase()
-        return Files.entries.filter(e => e.name.toLowerCase().indexOf(f) !== -1).map(fileRow)
+    function fileResults(q, useFuzzy) {
+        if (q.length < Math.round(UserSettings.launcherFileMinChars)) return []
+        return Files.entries.filter(e => Query.scoreText(e.name, q, useFuzzy) !== null).map(fileRow)
     }
 
-    // the folder being browsed, narrowed by what is typed
-    function browseResults(q) {
-        const f = q.toLowerCase()
-        return Files.listing.filter(e => e.name.toLowerCase().indexOf(f) !== -1).map(fileRow)
+    function browseResults(q, useFuzzy) {
+        const t = q.trim()
+        if (t === "")
+            return Files.listing.map(fileRow)
+        return Files.listing.filter(e => Query.scoreText(e.name, t, useFuzzy) !== null).map(fileRow)
     }
 
     function fileRow(e) {
-        // pictures, videos, audio covers, PDFs, office/ebook docs, and fonts show thumbnails
+        const thumbsOn = UserSettings.launcherFileThumbs
         const clip = !e.dir && TrayGlyphs.isThumbable(e.path)
-        const media = clip || (!e.dir && /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(e.path))
-        return { kind: "file", key: "file:" + e.path, title: e.name, subtitle: FileSearch.describe(e, Files.meta[e.path], Date.now(), UserSettings.clock24), icon: "", glyph: e.glyph, value: e.path, media: media, clip: clip, dir: e.dir }
+        const media = thumbsOn && (clip || (!e.dir && /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(e.path)))
+        return {
+            kind: "file",
+            section: "Files",
+            key: "file:" + e.path,
+            title: e.name,
+            subtitle: FileSearch.describe(e, Files.meta[e.path], Date.now(), UserSettings.clock24),
+            icon: "",
+            glyph: e.glyph,
+            value: e.path,
+            media: media,
+            clip: clip,
+            dir: e.dir
+        }
     }
 
-    readonly property string emptyText: isRun ? "Type a command"
+    function musicResults(q, nowSec, useFuzzy, useFrec, limit) {
+        const tracks = Query.rankMusic(MusicService.library, q, AppLauncherState.frecency, nowSec, useFuzzy, useFrec, limit)
+        return tracks.map(tr => ({
+            kind: "music",
+            section: "Music",
+            key: "music:" + tr.file,
+            title: tr.title,
+            subtitle: [tr.artist || tr.album || "", tr.duration || ""].filter(Boolean).join("  ·  "),
+            artist: tr.artist || "",
+            album: tr.album || "",
+            duration: tr.duration || "",
+            file: tr.file,
+            icon: "",
+            glyph: "󰎆",
+            value: tr.file
+        }))
+    }
+
+    function clipboardResults(q, useFuzzy, limit) {
+        const clips = Query.rankClipboard(ClipboardHistory.entries, q, useFuzzy, limit)
+        return clips.map(e => ({
+            kind: "clipboard",
+            section: "Clipboard",
+            key: "clip:" + e.id,
+            title: e.preview || "(empty)",
+            subtitle: (e.kind === "image" ? "Image" : e.kind === "color" ? "Color" : e.kind === "files" ? "Files" : e.kind === "link" ? "Link" : "Clip")
+                + (e.pinned ? "  ·  Pinned" : ""),
+            icon: "",
+            glyph: e.kind === "image" ? "󰋩" : e.kind === "files" ? "󰉋" : e.kind === "link" ? "󰌷" : "󰅍",
+            entry: e,
+            value: e.snippet || e.preview || ""
+        }))
+    }
+
+    readonly property string emptyText: isRun ? "Type a shell command"
+        : isMusicMode && MusicService.loading ? "Indexing MPD library…"
+        : isMusicMode && MusicService.error !== "" ? MusicService.error
         : browsing ? (Files.listBusy ? "" : hasQuery ? "Nothing found" : "Empty folder")
         : Files.busy || Calc.busy ? "" : "Nothing found"
 
-    readonly property string hintText: {
-        if (!current) return browsing ? "⌫ up    esc back" : "esc close"
-        if (current.kind === "luma") return current.value === "" ? "↵ open Luma    esc close" : "↵ ask & open    ⇧↵ background    esc close"
-        if (current.kind === "calc") return "↵ copy    esc close"
-        if (current.kind === "run") return "↵ run    esc close"
-        if (current.kind === "emoji") return "↑↓ move    ↵ copy    esc close"
-        if (current.kind === "app") return "↑↓ move    ↵ launch    esc close"
-        if (current.kind === "window") {
-            const canShift = !!current.matchedApp
-            return "↵ focus window" + (canShift ? "    ⇧↵ open new instance" : "") + "    esc close"
-        }
-        if (browsing)
-            return (current.dir ? "↵ open folder" : "↵ open") + "    ⌫ up    ^c copy    ^t tray    esc back"
-        const kept = TrayService.inDrops(current.value)
-        return "↵ open    ^↵ browse    ^c copy    " + (kept ? "✓ in tray" : "^t add to tray") + "    esc close"
-    }
-
     function subtitleOf(entry) {
-        if (entry.genericName && entry.genericName !== "") return entry.genericName;
-        if (entry.categories && entry.categories.length > 0) return entry.categories[0];
-        return "";
+        if (entry.genericName && entry.genericName !== "") return entry.genericName
+        if (entry.categories && entry.categories.length > 0) return entry.categories[0]
+        return ""
     }
 
+    // ── Open / Close Lifecycle ─────────────────────────────────────────────
     function openLauncher() {
-        if (!PillState.claim("applauncher")) return;
-        Sounds.play("open");
-        focusDelay.stop();
-        pendingFocus = "";
-        const init = AppLauncherState.initialQuery;
-        AppLauncherState.initialQuery = "";
-        searchInput.text = init;
-        searchInput.cursorPosition = init.length;
-        selectedKey = "";
-        pointer = null;
-        Files.leave();
-        browseText = "";
-        Thumbs.forget();
-        visible = true;
-        morph.stop();
-        morph.from = root.t;
-        morph.to = 1;
-        morph.start();
+        if (!PillState.claim("applauncher")) return
+        Sounds.play("open")
+        focusDelay.stop()
+        pendingFocus = ""
+        const init = AppLauncherState.initialQuery
+        AppLauncherState.initialQuery = ""
+        searchInput.text = init
+        searchInput.cursorPosition = init.length
+        selectedKey = ""
+        pointer = null
+        Files.leave()
+        Files.clearPreview()
+        browseText = ""
+        Thumbs.forget()
+        visible = true
+        morph.stop()
+        morph.from = root.t
+        morph.to = 1
+        morph.start()
     }
 
     function close() {
-        if (!visible) return;
-        Sounds.play("close");
-        morph.stop();
-        morph.from = root.t;
-        morph.to = 0;
-        morph.start();
+        if (!visible) return
+        Sounds.play("close")
+        morph.stop()
+        morph.from = root.t
+        morph.to = 0
+        morph.start()
     }
 
     NumberAnimation {
@@ -293,8 +588,8 @@ PanelWindow {
         easing.period: PillState.easePeriod
         onFinished: {
             if (root.t < 0.5) {
-                root.visible = false;
-                if (PillState.owner === "applauncher") PillState.owner = "";
+                root.visible = false
+                if (PillState.owner === "applauncher") PillState.owner = ""
             }
         }
     }
@@ -302,22 +597,22 @@ PanelWindow {
     Connections {
         target: AppLauncherState
         function onLauncherVisibleChanged() {
-            if (AppLauncherState.launcherVisible) root.openLauncher();
-            else root.close();
+            if (AppLauncherState.launcherVisible) root.openLauncher()
+            else root.close()
         }
         function onQueryRequested(text) {
-            Files.leave();
-            browseText = "";
-            searchInput.text = text;
-            searchInput.cursorPosition = text.length;
-            searchInput.forceActiveFocus();
+            Files.leave()
+            browseText = ""
+            searchInput.text = text
+            searchInput.cursorPosition = text.length
+            searchInput.forceActiveFocus()
         }
     }
 
     Connections {
         target: Luma
         function onRunCommandRequested(cmd) {
-            AppLauncherState.openWith("> " + cmd);
+            AppLauncherState.openWith("> " + cmd)
         }
     }
 
@@ -325,150 +620,327 @@ PanelWindow {
         target: PillState
         function onOwnerChanged() {
             if (PillState.owner !== "applauncher" && root.visible)
-                AppLauncherState.launcherVisible = false;
+                AppLauncherState.launcherVisible = false
         }
         function onLockingChanged() {
             if (PillState.locking && root.visible)
-                AppLauncherState.launcherVisible = false;
+                AppLauncherState.launcherVisible = false
         }
     }
 
-    onVisibleChanged: {
-        if (visible) searchInput.forceActiveFocus();
-        // not when another panel took the pill: it holds the keyboard now
-        else if (pendingFocus !== "" && PillState.owner === "applauncher") focusDelay.start();
-    }
-
-    // The address of the window picked, focused once the launcher is gone: Hyprland gives no
-    // window the keyboard while the bar holds it.
     property string pendingFocus: ""
-
     Timer {
         id: focusDelay
-        // a few frames, for the bar's release of the keyboard to reach Hyprland first
         interval: 50
         onTriggered: {
-            Hyprland.dispatch('hl.dsp.focus({ window = "address:0x' + root.pendingFocus + '" })');
-            root.pendingFocus = "";
+            Hyprland.dispatch('hl.dsp.focus({ window = "address:0x' + root.pendingFocus + '" })')
+            root.pendingFocus = ""
         }
     }
 
-    function activate(r, shiftPressed) {
-        if (!r) return;
+    // ── Unified Action Execution ───────────────────────────────────────────
+    function runShellAction(id) {
+        const qs = ["quickshell", "-p", Quickshell.shellDir, "ipc", "call"]
+        if (id === "theme") {
+            Quickshell.execDetached(qs.concat(["colorschemes", "toggleMode"]))
+        } else if (id === "settings") {
+            Quickshell.execDetached(qs.concat(["settings", "toggle"]))
+        } else if (id === "drawer") {
+            DrawerState.toggle()
+        } else if (id === "wallpapers") {
+            Quickshell.execDetached(qs.concat(["wallpapers", "toggle"]))
+        } else if (id === "randomwall") {
+            Quickshell.execDetached(qs.concat(["wallpapers", "random"]))
+        } else if (id === "colors") {
+            Quickshell.execDetached(qs.concat(["colorschemes", "toggle"]))
+        } else if (id === "tray") {
+            TrayService.show()
+        } else if (id === "music") {
+            MusicService.show("crate")
+        } else if (id === "musicqueue") {
+            MusicService.show("queue")
+        } else if (id === "clipboard") {
+            ClipboardHistory.show()
+        } else if (id === "luma") {
+            Luma.openPanel()
+        } else if (id === "screenshot") {
+            Quickshell.execDetached(qs.concat(["screenshot", "capture"]))
+        } else if (id === "record") {
+            Recorder.toggle()
+        } else if (id === "layout") {
+            Quickshell.execDetached(qs.concat(["layout", "toggle"]))
+        } else if (id === "focusnotch") {
+            FocusNotchState.show()
+        } else if (id === "focusmode") {
+            FocusMode.toggle()
+        } else if (id === "nightlight") {
+            Power.setNightLight(!Power.nightLight)
+            PillState.flash(Power.nightLight ? "Night light on" : "Night light off")
+        } else if (id === "caffeine") {
+            Power.setCaffeine(!Power.caffeine)
+            PillState.flash(Power.caffeine ? "Keep awake on" : "Keep awake off")
+        } else if (id === "mute" && Volume.audio) {
+            Volume.audio.muted = !Volume.audio.muted
+        } else if (id === "bar") {
+            PillState.toggleBar()
+        } else if (id === "barstyle") {
+            Quickshell.execDetached(qs.concat(["pill", "toggle"]))
+        } else if (id === "quota") {
+            Quota.inspectRequested()
+        } else if (id === "lock") {
+            Quickshell.execDetached(qs.concat(["lock", "lock"]))
+        } else if (id === "powermenu") {
+            Quickshell.execDetached(qs.concat(["powermenu", "toggle"]))
+        } else if (id === "clearfrec") {
+            AppLauncherState.clearRecents()
+            PillState.flash("Launcher history cleared")
+        }
+    }
 
-        // a folder of the browse view is gone into, not opened in the file manager
-        if (browsing && r.kind === "file" && r.dir) {
-            browse(r.value, "");
-            return;
+    function activate(r, shiftPressed, ctrlPressed) {
+        if (!r) return
+
+        if (r.kind === "pathJump") {
+            browse(r.value, "")
+            return
+        }
+
+        if (browsing && r.kind === "file" && r.dir && !shiftPressed) {
+            browse(r.value, "")
+            return
         }
 
         if (r.kind === "app") {
-            Sounds.play("launch");
-            AppLauncherState.recordLaunch(r.entry.id, root.query);
-            r.entry.execute();
+            Sounds.play("launch")
+            AppLauncherState.recordLaunch(r.entry.id, root.query)
+            r.entry.execute()
         } else if (r.kind === "window") {
-            Sounds.play("launch");
+            Sounds.play("launch")
             if (shiftPressed && r.matchedApp) {
-                AppLauncherState.recordLaunch(r.matchedApp.id, root.query);
-                r.matchedApp.execute();
+                AppLauncherState.recordLaunch(r.matchedApp.id, root.query)
+                r.matchedApp.execute()
             } else if (r.window) {
-                pendingFocus = r.window.address;
+                pendingFocus = r.window.address
             }
         } else if (r.kind === "calc" || r.kind === "emoji") {
-            if (r.value === "") return;
-            Quickshell.execDetached(["wl-copy", "--", r.value]);
-            PillState.flash("Copied");
-        } else if (r.kind === "luma") {
-            Sounds.play("launch");
-            AppLauncherState.hide();
-            if (r.value !== "") {
-                Luma.ask(r.value);
-                if (!shiftPressed)
-                    Luma.openPanel();
+            if (r.value === "") return
+            Sounds.play("done")
+            Quickshell.execDetached(["wl-copy", "--", r.value])
+            PillState.flash("Copied")
+        } else if (r.kind === "web") {
+            Sounds.play("launch")
+            AppLauncherState.recordPick(r.key, root.query)
+            Quickshell.execDetached(["xdg-open", r.url])
+        } else if (r.kind === "action") {
+            Sounds.play("launch")
+            AppLauncherState.recordPick(r.key, root.query)
+            AppLauncherState.hide()
+            runShellAction(r.actionId)
+            return
+        } else if (r.kind === "alias") {
+            Sounds.play("launch")
+            AppLauncherState.recordPick(r.key, root.query)
+            Quickshell.execDetached({ command: ["sh", "-c", r.cmd], workingDirectory: Files.home })
+        } else if (r.kind === "music") {
+            AppLauncherState.recordPick(r.key, root.query)
+            if (ctrlPressed) MusicService.queueAdd([r.file])
+            else if (shiftPressed) MusicService.queueNext([r.file])
+            else MusicService.playTracks([r.file])
+        } else if (r.kind === "clipboard") {
+            if (ctrlPressed) {
+                openClipExternal(r.entry)
             } else {
-                Luma.openPanel();
+                Sounds.play("done")
+                ClipboardHistory.copy(r.entry, !!shiftPressed)
+                PillState.flash(shiftPressed ? "Copied plain" : "Copied")
             }
-            return;
+        } else if (r.kind === "tray") {
+            AppLauncherState.recordPick(r.key, root.query)
+            if (r.trayKind === "folder" && !shiftPressed) {
+                browse(r.value, "")
+                return
+            }
+            AppLauncherState.hide()
+            TrayService.show()
+            return
+        } else if (r.kind === "luma") {
+            Sounds.play("launch")
+            AppLauncherState.hide()
+            if (r.value !== "") {
+                Luma.ask(r.value)
+                if (!shiftPressed)
+                    Luma.openPanel()
+            } else {
+                Luma.openPanel()
+            }
+            return
         } else if (r.kind === "run") {
-            Sounds.play("launch");
-            // detached, so it outlives the shell; its output goes nowhere to be seen
-            Quickshell.execDetached({ command: ["sh", "-c", r.value], workingDirectory: Files.home });
-        } else {
-            Sounds.play("launch");
-            Quickshell.execDetached(["xdg-open", r.value]);
+            Sounds.play("launch")
+            AppLauncherState.recordCommand(r.value)
+            Quickshell.execDetached({ command: ["sh", "-c", r.value], workingDirectory: Files.home })
+        } else if (r.kind === "file") {
+            if (shiftPressed) {
+                openInTerminal(r)
+                return
+            }
+            Sounds.play("launch")
+            AppLauncherState.recordPick(r.key, root.query)
+            Quickshell.execDetached(["xdg-open", r.value])
         }
-        AppLauncherState.hide();
+        AppLauncherState.hide()
     }
 
-    // the file itself, as a drag gives it, so a file manager pastes a copy. No line end: the
-    // same text lands in a terminal, where it would press Enter.
-    function copyFile(r) {
-        Quickshell.execDetached(["wl-copy", "--type", "text/uri-list", "--", ShareService.fileUrl(r.value)]);
-        PillState.flash("Copied");
-        AppLauncherState.hide();
+    function openClipExternal(entry) {
+        if (!entry) return
+        if (entry.kind === "image" && entry.imagePath)
+            Quickshell.execDetached(["xdg-open", entry.imagePath])
+        else if (entry.kind === "link")
+            Quickshell.execDetached(["xdg-open", (entry.snippet || entry.preview || "").trim()])
+        else if (entry.kind === "files" && entry.paths && entry.paths.length > 0)
+            TrayService.openFiles(entry.paths)
     }
 
-    // Lists a folder in the launcher: the box is for narrowing it, and holds what was in it
-    // before until the view is left. `pick` is the key of the row to select, or "".
+    // Unified `Ctrl+y` / `Ctrl+Shift+Y` copy handler matching Tray's `y` / `Y` convention.
+    function copyItem(r, asPlainPath) {
+        if (!r) return
+        if (r.kind === "file") {
+            if (asPlainPath) TrayService.copyPaths([r.value])
+            else TrayService.copyFiles([r.value])
+            AppLauncherState.hide()
+        } else if (r.kind === "tray") {
+            if (r.trayKind === "folder") {
+                if (asPlainPath) TrayService.copyPaths([r.value])
+                else TrayService.copyFiles([r.value])
+            } else if (r.items && r.items.length > 0) {
+                if (asPlainPath) TrayService.copyPaths(r.items)
+                else TrayService.copyFiles(r.items)
+            }
+            AppLauncherState.hide()
+        } else if (r.kind === "clipboard") {
+            Sounds.play("done")
+            ClipboardHistory.copy(r.entry, !!asPlainPath)
+            PillState.flash(asPlainPath ? "Copied plain" : "Copied")
+            AppLauncherState.hide()
+        } else if (r.kind === "web" && r.url) {
+            Sounds.play("done")
+            Quickshell.execDetached(["wl-copy", "--", r.url])
+            PillState.flash("Copied URL")
+            AppLauncherState.hide()
+        } else if ((r.kind === "calc" || r.kind === "emoji" || r.kind === "run" || r.kind === "alias") && r.value !== "") {
+            Sounds.play("done")
+            Quickshell.execDetached(["wl-copy", "--", r.value])
+            PillState.flash("Copied")
+            AppLauncherState.hide()
+        }
+    }
+
+    function openInEditor(r) {
+        if (!r || r.kind !== "file" || r.dir) return
+        Sounds.play("launch")
+        AppLauncherState.recordPick(r.key, root.query)
+        UserSettings.openInEditor(r.value)
+        AppLauncherState.hide()
+    }
+
+    function openInTerminal(r) {
+        if (!r || r.kind !== "file") return
+        const dir = r.dir ? r.value : FileSearch.parentOf(r.value)
+        Sounds.play("launch")
+        UserSettings.openTerminal(dir)
+        AppLauncherState.hide()
+    }
+
     function browse(path, pick) {
-        if (!browsing) browseText = searchInput.text;
-        // first, as new text clears the selection
-        searchInput.text = "";
-        Files.browse(path);
-        selectedKey = pick;
-        Sounds.play("slide");
+        if (!browsing) browseText = searchInput.text
+        searchInput.text = ""
+        Files.browse(path)
+        selectedKey = pick
+        Sounds.play("slide")
     }
 
-    // a file's folder with the file picked, or a folder's own entries
     function browseFrom(r) {
-        if (!r || r.kind !== "file") return;
-        if (r.dir) browse(r.value, "");
-        else if (!browsing || FileSearch.parentOf(r.value) !== Files.dir) browse(FileSearch.parentOf(r.value), r.key);
+        if (!r) return
+        if (r.kind === "tray" && r.trayKind === "folder") {
+            browse(r.value, "")
+            return
+        }
+        if (r.kind !== "file") return
+        if (r.dir) browse(r.value, "")
+        else if (!browsing || FileSearch.parentOf(r.value) !== Files.dir) browse(FileSearch.parentOf(r.value), r.key)
     }
 
     function browseUp() {
-        if (Files.dir === "/") return;
-        browse(FileSearch.parentOf(Files.dir), "file:" + Files.dir);
+        if (Files.dir === "/") return
+        browse(FileSearch.parentOf(Files.dir), "file:" + Files.dir)
     }
 
     function leaveBrowse() {
-        Files.leave();
-        searchInput.text = browseText;
-        browseText = "";
-        Sounds.play("close");
+        Files.leave()
+        searchInput.text = browseText
+        browseText = ""
+        Sounds.play("close")
     }
 
-    // keeps a found file or folder in the Tray panel's Drops shelf
     function addToTray(r) {
-        if (!r || r.kind !== "file" || TrayService.inDrops(r.value)) return;
-        TrayService.addToDrops([r.value]);
+        if (!r) return
+        if (r.kind === "file" && !TrayService.inDrops(r.value)) {
+            TrayService.addToDrops([r.value])
+        } else if (r.kind === "clipboard" && r.entry) {
+            if (r.entry.kind === "image" && r.entry.imagePath)
+                TrayService.addToDrops([r.entry.imagePath])
+            else if (r.entry.kind === "files" && r.entry.paths && r.entry.paths.length > 0)
+                TrayService.addToDrops(r.entry.paths)
+        }
+    }
+
+    function handlePreviewAction(act) {
+        const r = root.current
+        if (!r) return
+        if (act === "primary") activate(r, false, false)
+        else if (act === "copy") copyItem(r, false)
+        else if (act === "copyPath") copyItem(r, true)
+        else if (act === "drops") addToTray(r)
+        else if (act === "browse") browseFrom(r)
+        else if (act === "edit") openInEditor(r)
+        else if (act === "term") openInTerminal(r)
+        else if (act === "queueNext" && r.kind === "music") { MusicService.queueNext([r.file]); AppLauncherState.hide() }
+        else if (act === "queueAdd" && r.kind === "music") { MusicService.queueAdd([r.file]); AppLauncherState.hide() }
     }
 
     function reveal() {
-        listView.positionViewAtIndex(selectedIndex, ListView.Contain);
+        if (selectedIndex >= 0 && selectedIndex < results.length)
+            listView.positionViewAtIndex(selectedIndex, ListView.Contain)
     }
 
     function navigate(delta) {
-        const next = Math.max(0, Math.min(results.length - 1, selectedIndex + delta));
-        if (results.length === 0 || next === selectedIndex) return;
-
-        selectedKey = results[next].key;
-        Sounds.play("slide");
-        reveal();
+        const next = Math.max(0, Math.min(results.length - 1, selectedIndex + delta))
+        if (results.length === 0 || next === selectedIndex) return
+        selectedKey = results[next].key
+        Sounds.play("slide")
+        reveal()
     }
 
     readonly property color accentFill: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.18)
+    readonly property string accentHex: String(Theme.primary)
 
     Binding {
         target: Calc
         property: "expression"
-        value: root.isMath && !root.browsing && !root.isLuma ? root.query : ""
+        value: root.isMath ? root.query : ""
     }
 
     Binding {
         target: Files
         property: "query"
-        value: root.query.length >= 2 && !root.isEmoji && !root.isRun && !root.isLuma && !root.browsing ? root.query : ""
+        value: {
+            if (!UserSettings.launcherFiles || root.browsing)
+                return ""
+            if (root.isFileMode)
+                return root.fileQueryText.length >= Math.round(UserSettings.launcherFileMinChars) ? root.fileQueryText : ""
+            if (root.isExclusiveMode || root.isMath)
+                return ""
+            return root.query.length >= Math.round(UserSettings.launcherFileMinChars) ? root.query : ""
+        }
     }
 
     // Click outside closes the launcher.
@@ -496,25 +968,33 @@ PanelWindow {
             }
             spacing: 8
 
-            Item {
+            // ── 1. Recessed Search Well (matching Tray & Music visual chrome) ──
+            Rectangle {
+                id: searchWell
                 width: parent.width
-                height: 34
+                height: 36
+                radius: Theme.r(12)
+                color: Theme.softSkin ? Theme.surfaceRecessed : Qt.alpha(Theme.fg, 0.08)
+                border.width: Theme.bw(1)
+                border.color: searchInput.activeFocus ? Qt.alpha(Theme.accent, 0.65) : Theme.surfaceBorder
+                Behavior on border.color { ColorAnimation { duration: 110 } }
 
                 Item {
                     id: searchGlyph
                     anchors.left: parent.left
-                    anchors.leftMargin: 14
+                    anchors.leftMargin: 11
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Theme.iconLg
-                    height: Theme.iconLg
+                    width: 20
+                    height: 20
 
                     Text {
                         anchors.centerIn: parent
                         visible: !root.isLuma || root.browsing
-                        text: "󰍉"
-                        color: Theme.fgFaint
+                        text: root.modeGlyph
+                        color: root.modeBadge !== "" ? Theme.accent : Theme.fgFaint
                         font.family: Theme.fontFamily
-                        font.pixelSize: Theme.iconLg
+                        font.pixelSize: Theme.iconMd
+                        Behavior on color { ColorAnimation { duration: 110 } }
                     }
 
                     LumaSpark {
@@ -530,9 +1010,9 @@ PanelWindow {
                 TextInput {
                     id: searchInput
                     anchors.left: searchGlyph.right
-                    anchors.leftMargin: 10
-                    anchors.right: parent.right
-                    anchors.rightMargin: 14
+                    anchors.leftMargin: 8
+                    anchors.right: rightMetaRow.left
+                    anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
                     color: Theme.fg
                     selectionColor: root.accentFill
@@ -543,58 +1023,125 @@ PanelWindow {
                     onTextChanged: root.searchQuery = text
 
                     Keys.onPressed: function (event) {
-                        const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
-                        const shift = (event.modifiers & Qt.ShiftModifier) !== 0;
+                        const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+                        const shift = (event.modifiers & Qt.ShiftModifier) !== 0
 
                         if (event.key === Qt.Key_Up || event.key === Qt.Key_Backtab
                                 || (ctrl && (event.key === Qt.Key_P || event.key === Qt.Key_K))) {
-                            root.navigate(-1);
+                            if (ctrl && event.key === Qt.Key_P && shift) {
+                                UserSettings.set("launcherPreview", !UserSettings.launcherPreview)
+                                Sounds.play("toggle")
+                            } else {
+                                root.navigate(-1)
+                            }
                         } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Tab
                                 || (ctrl && (event.key === Qt.Key_N || event.key === Qt.Key_J))) {
-                            root.navigate(1);
+                            root.navigate(1)
                         } else if (event.key === Qt.Key_PageDown || (ctrl && event.key === Qt.Key_D)) {
-                            root.navigate(root.maxVisible);
+                            root.navigate(root.maxVisible)
                         } else if (event.key === Qt.Key_PageUp) {
-                            root.navigate(-root.maxVisible);
+                            root.navigate(-root.maxVisible)
                         } else if (ctrl && event.key === Qt.Key_U) {
                             if (searchInput.text !== "") {
-                                const rest = searchInput.text.slice(searchInput.cursorPosition);
-                                searchInput.text = rest;
-                                searchInput.cursorPosition = 0;
+                                const rest = searchInput.text.slice(searchInput.cursorPosition)
+                                searchInput.text = rest
+                                searchInput.cursorPosition = 0
                             } else {
-                                root.navigate(-root.maxVisible);
+                                root.navigate(-root.maxVisible)
                             }
+                        } else if (ctrl && event.key === Qt.Key_Y && root.current !== null) {
+                            root.copyItem(root.current, shift)
                         } else if (ctrl && event.key === Qt.Key_C && searchInput.selectedText === ""
-                                && root.current?.kind === "file") {
-                            // with text selected, ^c stays the box's own copy
-                            root.copyFile(root.current);
-                        } else if (event.key === Qt.Key_Home && (ctrl || searchInput.text === "")) {
-                            root.navigate(-root.results.length);
-                        } else if (event.key === Qt.Key_End && (ctrl || searchInput.text === "")) {
-                            root.navigate(root.results.length);
+                                && root.current !== null
+                                && (root.current.kind === "file" || root.current.kind === "web"
+                                    || root.current.kind === "calc" || root.current.kind === "emoji")) {
+                            root.copyItem(root.current, false)
+                        } else if (ctrl && event.key === Qt.Key_E && root.current?.kind === "file" && !root.current.dir) {
+                            root.openInEditor(root.current)
+                        } else if (ctrl && event.key === Qt.Key_O && root.current?.kind === "file") {
+                            root.openInTerminal(root.current)
                         } else if (ctrl && event.key === Qt.Key_T) {
-                            root.addToTray(root.current);
+                            root.addToTray(root.current)
+                        } else if (event.key === Qt.Key_Home && (ctrl || searchInput.text === "")) {
+                            root.navigate(-root.results.length)
+                        } else if (event.key === Qt.Key_End && (ctrl || searchInput.text === "")) {
+                            root.navigate(root.results.length)
                         } else if (event.key === Qt.Key_Backspace && root.browsing && searchInput.text === "") {
-                            root.browseUp();
+                            root.browseUp()
                         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                            if (ctrl) root.browseFrom(root.current);
-                            else root.activate(root.current, shift);
+                            if (ctrl && (root.current?.kind === "file" || root.current?.kind === "tray"))
+                                root.browseFrom(root.current)
+                            else
+                                root.activate(root.current, shift, ctrl)
                         } else if (event.key === Qt.Key_Escape) {
-                            if (root.browsing) root.leaveBrowse();
-                            else AppLauncherState.hide();
+                            if (root.browsing) root.leaveBrowse()
+                            else AppLauncherState.hide()
                         } else {
-                            return;
+                            return
                         }
-                        event.accepted = true;
+                        event.accepted = true
+                    }
+                }
+
+                // Clean placeholder text
+                Text {
+                    visible: searchInput.text === ""
+                    anchors.left: searchGlyph.right
+                    anchors.leftMargin: 8
+                    anchors.right: rightMetaRow.left
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.browsing ? "Filter folder…" : "Search…"
+                    elide: Text.ElideRight
+                    color: Theme.fgFaint
+                    font.family: Theme.fontFamilySans
+                    font.pixelSize: Theme.fs(12.5)
+                }
+
+                // Right-side active mode badge + tabular count
+                Row {
+                    id: rightMetaRow
+                    anchors.right: parent.right
+                    anchors.rightMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 6
+
+                    Rectangle {
+                        visible: root.modeBadge !== ""
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: 20
+                        width: modeBadgeLbl.implicitWidth + 12
+                        radius: Theme.full(height)
+                        color: Qt.alpha(Theme.accent, 0.18)
+
+                        Text {
+                            id: modeBadgeLbl
+                            anchors.centerIn: parent
+                            text: root.modeBadge
+                            color: Theme.accent
+                            font.family: Theme.fontFamilySans
+                            font.pixelSize: Theme.fs(9.5)
+                            font.weight: Font.DemiBold
+                        }
+                    }
+
+                    Text {
+                        visible: root.active && root.results.length > 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: String(root.results.length)
+                        color: Theme.fgFaint
+                        font.family: Theme.fontFamilyNum
+                        font.pixelSize: Theme.fs(10.5)
+                        font.features: ({ "tnum": 1 })
                     }
                 }
             }
 
-            // where the browse view is
+            // ── 2. Folder Browse Breadcrumb Line ───────────────────────────
             Text {
                 visible: root.browsing
-                width: parent.width - 28
-                x: 14
+                width: parent.width - 16
+                x: 8
                 height: root.pathH - parent.spacing
                 verticalAlignment: Text.AlignVCenter
                 text: FileSearch.tilde(Files.dir, Files.home)
@@ -605,186 +1152,309 @@ PanelWindow {
                 font.pixelSize: Theme.fs(11)
             }
 
-            ListView {
-                id: listView
+            // ── 3. Main Body: Results List + Adaptive Split Preview Pane ──
+            Item {
                 visible: root.active
                 width: parent.width
-                height: Math.max(1, Math.min(root.results.length, root.maxVisible)) * root.itemH
-                model: root.results
-                clip: true
-                interactive: false
+                height: root.listH
 
-                Text {
-                    anchors.centerIn: parent
-                    visible: root.results.length === 0
-                    text: root.emptyText
-                    color: Theme.fgFaint
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fs(13)
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    property real wheelSum: 0
-                    onWheel: wheel => {
-                        wheelSum += wheel.angleDelta.y;
-                        while (Math.abs(wheelSum) >= 120) {
-                            root.navigate(wheelSum < 0 ? 1 : -1);
-                            wheelSum += wheelSum < 0 ? 120 : -120;
-                        }
-                    }
-                }
-
-                delegate: Rectangle {
-                    id: appRow
-                    required property var modelData
-                    required property int index
-
-                    width: listView.width
-                    height: root.itemH
-                    radius: Theme.r(10)
-                    readonly property bool sel: root.selectedIndex === index
-                    color: sel ? root.accentFill : "transparent"
-                    opacity: dragHandler.active ? 0.4 : 1
-                    Behavior on opacity { NumberAnimation { duration: 100 } }
-
-                    Row {
-                        anchors {
-                            left: parent.left
-                            right: returnHint.left
-                            verticalCenter: parent.verticalCenter
-                            leftMargin: 10
-                            rightMargin: 8
-                        }
-                        spacing: 12
-
-                        Item {
-                            width: 26
-                            height: 26
-                            anchors.verticalCenter: parent.verticalCenter
-
-                            Image {
-                                id: appIcon
-                                anchors.fill: parent
-                                source: appRow.modelData.icon && appRow.modelData.icon !== "" ? "image://icon/" + appRow.modelData.icon : ""
-                                smooth: true
-                                mipmap: true
-                            }
-
-                            // wider than the icons, so a picture can be told apart; the
-                            // text stays where it is on every row
-                            Loader {
-                                id: thumb
-                                anchors.centerIn: parent
-                                width: 36
-                                height: 32
-                                active: appRow.modelData.media === true
-                                sourceComponent: Thumbnail {
-                                    path: appRow.modelData.value
-                                    clip: appRow.modelData.clip
-                                }
-                            }
-
-                            Text {
-                                anchors.centerIn: parent
-                                visible: appIcon.status !== Image.Ready && thumb.item?.ready !== true
-                                text: appRow.modelData.glyph !== "" ? appRow.modelData.glyph : appRow.modelData.title.charAt(0).toUpperCase()
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(appRow.modelData.glyph !== "" ? 17 : 14)
-                                font.weight: appRow.modelData.glyph !== "" ? Font.Normal : Font.Bold
-                                color: appRow.sel ? Theme.primary : Theme.fg
-                            }
-                        }
-
-                        Column {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width - 26 - parent.spacing
-                            spacing: 2
-
-                            Text {
-                                width: parent.width
-                                text: {
-                                    const k = appRow.modelData.kind;
-                                    const term = k === "emoji" ? Query.emojiTerm(root.query)
-                                        : (k === "app" || k === "window" || k === "file") ? root.query
-                                        : "";
-                                    return Query.highlightMatch(appRow.modelData.title, term);
-                                }
-                                textFormat: Text.StyledText
-                                elide: Text.ElideRight
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(13)
-                                font.weight: appRow.sel ? Font.Medium : Font.Normal
-                                color: Theme.fg
-                                opacity: appRow.sel ? 1 : 0.8
-                            }
-
-                            Text {
-                                width: parent.width
-                                visible: text !== ""
-                                text: appRow.modelData.subtitle
-                                textFormat: Text.PlainText
-                                elide: Text.ElideRight
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(10)
-                                color: Theme.fgMuted
-                            }
-                        }
-                    }
+                ListView {
+                    id: listView
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: root.canSplit ? (parent.width - root.previewW - root.splitGap) : parent.width
+                    model: root.results
+                    clip: true
+                    interactive: false
 
                     Text {
-                        id: returnHint
-                        anchors.right: parent.right
-                        anchors.rightMargin: 12
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "↵"
-                        visible: appRow.sel
-                        color: Theme.fg
-                        opacity: 0.7
-                        font.family: Theme.fontFamilyAlt
-                        font.pixelSize: Theme.fs(12)
+                        anchors.centerIn: parent
+                        visible: root.results.length === 0
+                        text: root.emptyText
+                        color: Theme.fgFaint
+                        font.family: Theme.fontFamilySans
+                        font.pixelSize: Theme.fs(12.5)
                     }
 
-                    DragHandler {
-                        id: dragHandler
-                        enabled: appRow.modelData.kind === "file"
-                        target: null
-                    }
-
-                    Drag.active: dragHandler.active
-                    Drag.dragType: Drag.Automatic
-                    Drag.supportedActions: Qt.CopyAction
-                    Drag.mimeData: appRow.modelData.kind === "file"
-                        ? ({ "text/uri-list": ShareService.fileUrl(appRow.modelData.value) + "\r\n" })
-                        : ({})
-                    Drag.hotSpot.x: dragHandler.centroid.position.x
-                    Drag.hotSpot.y: dragHandler.centroid.position.y
-
-                    HoverHandler {
-                        onPointChanged: {
-                            if (!hovered) return;
-                            const p = point.scenePosition;
-                            const last = root.pointer;
-                            root.pointer = Qt.point(p.x, p.y);
-                            if (last !== null && (last.x !== p.x || last.y !== p.y))
-                                root.selectedKey = appRow.modelData.key;
+                    MouseArea {
+                        anchors.fill: parent
+                        property real wheelSum: 0
+                        onWheel: wheel => {
+                            wheelSum += wheel.angleDelta.y
+                            while (Math.abs(wheelSum) >= 120) {
+                                root.navigate(wheelSum < 0 ? 1 : -1)
+                                wheelSum += wheelSum < 0 ? 120 : -120
+                            }
                         }
                     }
 
-                    TapHandler {
-                        onTapped: root.activate(appRow.modelData, false)
+                    delegate: Item {
+                        id: slot
+                        required property var modelData
+                        required property int index
+                        readonly property bool hasHeader: !!modelData.sectionLabel && modelData.sectionLabel !== ""
+                        readonly property bool sel: root.selectedIndex === index
+
+                        width: listView.width
+                        height: root.itemH + (hasHeader ? root.headerH : 0)
+
+                        // Optional subtle uppercase section divider (matching Tray's RECENT label)
+                        Text {
+                            visible: slot.hasHeader
+                            x: 10
+                            y: 4
+                            height: root.headerH - 4
+                            verticalAlignment: Text.AlignVCenter
+                            text: (slot.modelData.sectionLabel || "").toUpperCase()
+                            color: Theme.fgFaint
+                            font.family: Theme.fontFamilySans
+                            font.pixelSize: Theme.fs(9)
+                            font.weight: Font.DemiBold
+                            font.letterSpacing: 0.7
+                        }
+
+                        Rectangle {
+                            id: appRow
+                            y: slot.hasHeader ? root.headerH : 0
+                            width: parent.width
+                            height: root.itemH
+                            radius: Theme.r(10)
+                            color: slot.sel ? root.accentFill : "transparent"
+                            opacity: dragHandler.active ? 0.4 : 1
+                            Behavior on opacity { NumberAnimation { duration: 100 } }
+
+                            Row {
+                                anchors {
+                                    left: parent.left
+                                    right: parent.right
+                                    verticalCenter: parent.verticalCenter
+                                    leftMargin: 10
+                                    rightMargin: 10
+                                }
+                                spacing: 11
+
+                                // Leading icon / album cover / clipboard swatch / file thumbnail
+                                Item {
+                                    width: 28
+                                    height: 28
+                                    anchors.verticalCenter: parent.verticalCenter
+
+                                    Image {
+                                        id: appIcon
+                                        anchors.centerIn: parent
+                                        width: 26
+                                        height: 26
+                                        source: slot.modelData.icon && slot.modelData.icon !== ""
+                                            ? "image://icon/" + slot.modelData.icon : ""
+                                        smooth: true
+                                        mipmap: true
+                                    }
+
+                                    // File image/media thumbnail
+                                    Loader {
+                                        id: thumb
+                                        anchors.centerIn: parent
+                                        width: 34
+                                        height: 28
+                                        active: slot.modelData.media === true
+                                        sourceComponent: Thumbnail {
+                                            path: slot.modelData.value
+                                            clip: slot.modelData.clip
+                                        }
+                                    }
+
+                                    // MPD track cover art thumbnail
+                                    Rectangle {
+                                        id: musicCover
+                                        visible: slot.modelData.kind === "music"
+                                        anchors.fill: parent
+                                        radius: Theme.r(6)
+                                        color: Theme.surfaceRecessed
+                                        readonly property string src: visible && slot.modelData.file
+                                            ? MusicService.artFor(slot.modelData.file) : ""
+                                        Component.onCompleted: {
+                                            if (visible && slot.modelData.file && MusicService.artMap[slot.modelData.file] === undefined)
+                                                MusicService.requestArt([slot.modelData.file])
+                                        }
+
+                                        Item {
+                                            id: mcMask
+                                            anchors.fill: parent
+                                            visible: false
+                                            layer.enabled: true
+                                            Rectangle { anchors.fill: parent; radius: musicCover.radius; color: "white" }
+                                        }
+                                        Image {
+                                            id: mcImg
+                                            anchors.fill: parent
+                                            source: musicCover.src
+                                            sourceSize.width: 56
+                                            sourceSize.height: 56
+                                            fillMode: Image.PreserveAspectCrop
+                                            asynchronous: true
+                                            visible: status === Image.Ready
+                                            layer.enabled: visible
+                                            layer.effect: MultiEffect {
+                                                maskEnabled: true
+                                                maskSource: mcMask
+                                                maskThresholdMin: 0.5
+                                                maskSpreadAtMin: 1.0
+                                            }
+                                        }
+                                    }
+
+                                    // Clipboard image thumbnail / color swatch
+                                    Rectangle {
+                                        visible: slot.modelData.kind === "clipboard" && slot.modelData.entry?.kind === "color"
+                                        anchors.centerIn: parent
+                                        width: 18
+                                        height: 18
+                                        radius: Theme.full(width)
+                                        color: visible ? slot.modelData.entry.color : "transparent"
+                                        border.width: Theme.bw(1.5)
+                                        border.color: Theme.surfaceBorderStrong
+                                    }
+
+                                    Rectangle {
+                                        id: clipImgTile
+                                        visible: slot.modelData.kind === "clipboard"
+                                            && slot.modelData.entry?.kind === "image"
+                                            && !!slot.modelData.entry?.imagePath
+                                        anchors.fill: parent
+                                        radius: Theme.r(6)
+                                        color: Theme.surfaceRecessed
+
+                                        Item {
+                                            id: ciMask
+                                            anchors.fill: parent
+                                            visible: false
+                                            layer.enabled: true
+                                            Rectangle { anchors.fill: parent; radius: clipImgTile.radius; color: "white" }
+                                        }
+                                        Image {
+                                            id: ciImg
+                                            anchors.fill: parent
+                                            source: clipImgTile.visible ? ("file://" + slot.modelData.entry.imagePath) : ""
+                                            sourceSize.width: 56
+                                            sourceSize.height: 56
+                                            fillMode: Image.PreserveAspectCrop
+                                            autoTransform: true
+                                            asynchronous: true
+                                            visible: status === Image.Ready
+                                            layer.enabled: visible
+                                            layer.effect: MultiEffect {
+                                                maskEnabled: true
+                                                maskSource: ciMask
+                                                maskThresholdMin: 0.5
+                                                maskSpreadAtMin: 1.0
+                                            }
+                                        }
+                                    }
+
+                                    // Fallback glyph / initial
+                                    Text {
+                                        anchors.centerIn: parent
+                                        visible: appIcon.status !== Image.Ready
+                                            && thumb.item?.ready !== true
+                                            && !(musicCover.visible && mcImg.status === Image.Ready)
+                                            && !(clipImgTile.visible && ciImg.status === Image.Ready)
+                                            && !(slot.modelData.kind === "clipboard" && slot.modelData.entry?.kind === "color")
+                                        readonly property string g: slot.modelData.glyph || ""
+                                        text: g !== "" ? g : (slot.modelData.title || "").charAt(0).toUpperCase()
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Theme.fs(g !== "" ? 16 : 14)
+                                        font.weight: g !== "" ? Font.Normal : Font.Bold
+                                        color: slot.sel ? Theme.primary : Theme.fg
+                                    }
+                                }
+
+                                // Title + Subtitle column
+                                Column {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width - 28 - parent.spacing
+                                    spacing: UserSettings.launcherDensity === "compact" ? 0 : 2
+
+                                    Text {
+                                        width: parent.width
+                                        text: {
+                                            const k = slot.modelData.kind
+                                            const term = k === "emoji" ? Query.emojiTerm(root.query)
+                                                : root.isFileMode ? root.fileQueryText
+                                                : (root.isActionMode || root.isWindowMode || root.isMusicMode || root.isClipMode) ? root.query.slice(1)
+                                                : (k === "app" || k === "window" || k === "file" || k === "music"
+                                                    || k === "action" || k === "alias" || k === "tray" || k === "clipboard") ? root.query
+                                                : ""
+                                            return Query.highlightMatch(slot.modelData.title, term,
+                                                UserSettings.launcherFuzzy, UserSettings.launcherHighlights, root.accentHex)
+                                        }
+                                        textFormat: Text.StyledText
+                                        elide: Text.ElideRight
+                                        font.family: Theme.fontFamilySans
+                                        font.pixelSize: Theme.fs(UserSettings.launcherDensity === "compact" ? 12 : 13)
+                                        font.weight: slot.sel ? Font.Medium : Font.Normal
+                                        color: Theme.fg
+                                        opacity: slot.sel ? 1 : 0.84
+                                    }
+
+                                    Text {
+                                        width: parent.width
+                                        visible: text !== ""
+                                        text: slot.modelData.subtitle
+                                        textFormat: Text.PlainText
+                                        elide: Text.ElideRight
+                                        font.family: Theme.fontFamilySans
+                                        font.pixelSize: Theme.fs(10)
+                                        color: Theme.fgMuted
+                                    }
+                                }
+                            }
+
+                            DragHandler {
+                                id: dragHandler
+                                enabled: slot.modelData.kind === "file"
+                                target: null
+                            }
+                            Drag.active: dragHandler.active
+                            Drag.dragType: Drag.Automatic
+                            Drag.supportedActions: Qt.CopyAction
+                            Drag.mimeData: slot.modelData.kind === "file"
+                                ? ({ "text/uri-list": ShareService.fileUrl(slot.modelData.value) + "\r\n" })
+                                : ({})
+                            Drag.hotSpot.x: dragHandler.centroid.position.x
+                            Drag.hotSpot.y: dragHandler.centroid.position.y
+
+                            HoverHandler {
+                                onPointChanged: {
+                                    if (!hovered) return
+                                    const p = point.scenePosition
+                                    const last = root.pointer
+                                    root.pointer = Qt.point(p.x, p.y)
+                                    if (last !== null && (last.x !== p.x || last.y !== p.y))
+                                        root.selectedKey = slot.modelData.key
+                                }
+                            }
+
+                            TapHandler {
+                                onTapped: root.activate(slot.modelData, false, false)
+                            }
+                        }
                     }
                 }
-            }
 
-            Text {
-                visible: root.active
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                text: root.hintText
-                color: Theme.fgFaint
-                font.family: Theme.fontFamilyAlt
-                font.pixelSize: Theme.fs(10)
+                // Adaptive right-hand split preview pane
+                LauncherPreview {
+                    id: previewPane
+                    visible: root.canSplit
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: root.previewW
+                    item: root.canSplit ? root.current : null
+                    useCount: (root.current && AppLauncherState.frecency[root.current.key])
+                        ? (AppLauncherState.frecency[root.current.key].count || 0) : 0
+                    onActionTriggered: act => root.handlePreviewAction(act)
+                }
             }
         }
     }

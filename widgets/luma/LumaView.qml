@@ -594,7 +594,7 @@ Item {
                                     Text {
                                         anchors.verticalCenter: parent.verticalCenter
                                         visible: pinInput.text === ""
-                                        text: "Pin a rule or study topic… (↵ save)"
+                                        text: "Pin a rule or study topic…"
                                         font.family: Theme.fontFamily
                                         font.pixelSize: Theme.fs(11)
                                         color: Qt.alpha(Theme.fg, 0.36)
@@ -783,7 +783,7 @@ Item {
                                     onClicked: Luma.stopWatchEarly()
                                 }
                                 Chip {
-                                    label: "^x Cancel"
+                                    label: "Cancel"
                                     onClicked: Luma.cancel()
                                 }
                             }
@@ -1330,7 +1330,7 @@ Item {
                                 }
                                 Chip {
                                     visible: entryItem.isLast && Luma.canUndo
-                                    label: "^z " + Luma.undoLabel
+                                    label: Luma.undoLabel
                                     onClicked: if (Luma.undoLast()) root.flash("Undone")
                                 }
                             }
@@ -1526,8 +1526,8 @@ Item {
                             visible: promptInput.text === ""
                             elide: Text.ElideRight
                             text: Luma.attachments.length > 0
-                                ? "Ask about attachments… (↵ send)"
-                                : "Ask Luma… (^v / drop files)"
+                                ? "Ask about attachments…"
+                                : "Ask Luma…"
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fs(12)
                             color: Theme.fgFaint
@@ -1561,7 +1561,7 @@ Item {
                             } else if (ctrl && k === Qt.Key_K) {
                                 root.contextOpen = !root.contextOpen
                                 Sounds.play("slide")
-                            } else if (ctrl && k === Qt.Key_C && promptInput.selectedText === "" && Luma.result) {
+                            } else if (ctrl && (k === Qt.Key_Y || (k === Qt.Key_C && promptInput.selectedText === "")) && Luma.result) {
                                 if (Luma.copyAnswer()) root.flash("Copied")
                             } else if (ctrl && k === Qt.Key_S && Luma.result) {
                                 if (Luma.saveToVault() !== "") root.flash("Saved note")
@@ -1577,7 +1577,7 @@ Item {
                                         root.flash("Cleared · ^z undo")
                                     } else {
                                         clearConfirmTimer.restart()
-                                        root.flash("Press ^L again to clear")
+                                        root.flash("Clear again to confirm")
                                     }
                                 }
                             } else {
@@ -1610,26 +1610,6 @@ Item {
                     glyph: "󰁔"
                     accent: root.draft !== "" || Luma.attachments.length > 0
                     onClicked: root.submitDraft()
-                }
-            }
-        }
-
-        // Wrapping keybind footer — adapts cleanly to 16-bit GohuFont (11px monospace) without clipping.
-        Flow {
-            Layout.fillWidth: true
-            spacing: 10
-
-            Repeater {
-                model: root.detached
-                    ? ["↵ ask", "⇧↵ newline", "^d dock", "^v attach", "^k context", "^c copy", "^l clear", "^z undo"]
-                    : ["↵ ask", "⇧↵ newline", "^d window", "^v attach", "^k context", "^c copy", "^l clear", "esc hide"]
-
-                Text {
-                    required property string modelData
-                    text: modelData
-                    font.family: Theme.fontFamilyAlt
-                    font.pixelSize: Theme.fs(10)
-                    color: Theme.fgFaint
                 }
             }
         }

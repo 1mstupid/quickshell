@@ -5,6 +5,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import "../../services"
 import "../../services/Settings.js" as Schema
+import "../app_launcher"
 
 // The settings panel: a window of its own, in the middle of the screen, with a sidebar of
 // pages and the settings of the page beside it. `qs ipc call settings toggle` opens and closes
@@ -49,7 +50,9 @@ PanelWindow {
     property int selectedRow: 0
     // Start with visible keyboard focus on open so the first Enter/Space/Left/Right acts immediately.
     property bool keyboardFocus: true
-    readonly property string selectedKey: keyboardFocus && visibleRows.length > 0
+    // True while keyboard focus sits inside the Bar & Island page's Module order (`BarOrder`) editor.
+    property bool orderFocused: false
+    readonly property string selectedKey: keyboardFocus && !orderFocused && visibleRows.length > 0
         ? visibleRows[Math.max(0, Math.min(selectedRow, visibleRows.length - 1))].key : ""
 
     // Undo buffer for keyboard `R` resets (5s window).
@@ -97,6 +100,21 @@ PanelWindow {
                 return
             }
         }
+    }
+
+    // Scrolls the Flickable so the active lane inside `BarOrder` stays comfortably in view.
+    function ensureBarOrderVisible() {
+        if (root.group !== "bar")
+            return
+        const b = barOrder.focusedBounds()
+        const top = barOrder.y + b.top
+        const bottom = barOrder.y + b.bottom
+        const pad = 20
+        if (top < content.contentY + pad)
+            content.contentY = Math.max(0, top - pad)
+        else if (bottom > content.contentY + content.height - pad)
+            content.contentY = Math.min(Math.max(0, content.contentHeight - content.height),
+                bottom - content.height + pad)
     }
 
     // Steps or toggles the keyboard-focused setting row.
@@ -195,10 +213,13 @@ PanelWindow {
         if (visible) {
             selectedRow = 0
             keyboardFocus = true
+            orderFocused = false
             resetUndo = null
             resetUndoTimer.stop()
             content.contentY = 0
             keys.forceActiveFocus()
+        } else {
+            orderFocused = false
         }
     }
 
@@ -209,6 +230,7 @@ PanelWindow {
             Sounds.play("page")
         root.group = id
         root.selectedRow = 0
+        root.orderFocused = false
         content.contentY = 0
         ensurePageVisible(id)
     }
@@ -336,7 +358,14 @@ PanelWindow {
             id: keys
             anchors.fill: parent
             focus: true
-            Keys.onEscapePressed: root.close()
+            Keys.onEscapePressed: {
+                if (root.group === "bar" && root.orderFocused && barOrder.kbGrabbed) {
+                    barOrder.kbGrabbed = false
+                    Sounds.play("toggle")
+                    return
+                }
+                root.close()
+            }
             Keys.onPressed: event => {
                 const k = event.key
                 const shift = (event.modifiers & Qt.ShiftModifier) !== 0
@@ -346,15 +375,43 @@ PanelWindow {
                     event.accepted = true
                     return
                 }
+                if (root.group === "bar" && k === Qt.Key_M) {
+                    if (root.orderFocused) {
+                        root.orderFocused = false
+                        root.keyboardFocus = true
+                        Sounds.play("slide")
+                        Qt.callLater(() => root.ensureRowVisible())
+                    } else if (barOrder.hasChips()) {
+                        root.keyboardFocus = true
+                        root.orderFocused = true
+                        barOrder.ensureSelection()
+                        Sounds.play("slide")
+                        Qt.callLater(() => root.ensureBarOrderVisible())
+                    }
+                    event.accepted = true
+                    return
+                }
+                if (root.group === "bar" && root.orderFocused) {
+                    if (barOrder.handleKey(event))
+                        event.accepted = true
+                    return
+                }
                 if (k === Qt.Key_Down || k === Qt.Key_J) {
                     if (root.visibleRows.length > 0) {
                         if (!root.keyboardFocus) {
                             root.keyboardFocus = true
                             root.selectedRow = 0
+                            root.ensureRowVisible()
+                        } else if (root.selectedRow >= root.visibleRows.length - 1
+                                && root.group === "bar" && barOrder.hasChips()) {
+                            root.orderFocused = true
+                            barOrder.enterFromTop()
+                            Sounds.play("slide")
+                            Qt.callLater(() => root.ensureBarOrderVisible())
                         } else {
                             root.selectedRow = Math.min(root.visibleRows.length - 1, root.selectedRow + 1)
+                            root.ensureRowVisible()
                         }
-                        root.ensureRowVisible()
                     }
                     event.accepted = true
                 } else if (k === Qt.Key_Up || k === Qt.Key_K) {
@@ -523,7 +580,7 @@ PanelWindow {
             Text {
                 id: undoResetLabel
                 anchors.centerIn: parent
-                text: "Reset · Undo (^z)"
+                text: "Reset · Undo"
                 color: Theme.fg
                 font.family: Theme.fontFamilySans
                 font.pixelSize: Theme.fs(10)
@@ -606,17 +663,139 @@ PanelWindow {
                 }
 
                 // the order of the bar's modules within their sides
-                Text {
+                Row {
                     visible: root.group === "bar"
-                    text: "Module order"
-                    color: Theme.fg
-                    font.family: Theme.fontFamilySans
-                    font.pixelSize: Theme.fs(13)
-                    font.weight: Font.DemiBold
+                    spacing: 8
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Module order"
+                        color: root.orderFocused ? Theme.accent : Theme.fg
+                        font.family: Theme.fontFamilySans
+                        font.pixelSize: Theme.fs(13)
+                        font.weight: Font.DemiBold
+                        Behavior on color { ColorAnimation { duration: 120 } }
+                    }
+
+                    Rectangle {
+                        visible: root.orderFocused && barOrder.kbGrabbed
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: grabLbl.implicitWidth + 12
+                        height: 18
+                        radius: Theme.full(height)
+                        color: Qt.alpha(Theme.accent, 0.18)
+
+                        Text {
+                            id: grabLbl
+                            anchors.centerIn: parent
+                            text: "Grabbed"
+                            color: Theme.accent
+                            font.family: Theme.fontFamilySans
+                            font.pixelSize: Theme.fs(10)
+                            font.weight: Font.DemiBold
+                        }
+                    }
                 }
                 BarOrder {
+                    id: barOrder
                     visible: root.group === "bar"
                     width: parent.width
+                    kbActive: root.group === "bar" && root.orderFocused
+                    onRequestLeaveUp: {
+                        root.orderFocused = false
+                        root.selectedRow = Math.max(0, root.visibleRows.length - 1)
+                        Sounds.play("slide")
+                        Qt.callLater(() => root.ensureRowVisible())
+                    }
+                    onFocusMoved: Qt.callLater(() => root.ensureBarOrderVisible())
+                }
+
+                // Actions footer for Launcher (edit custom bangs & aliases / clear frecency history)
+                Row {
+                    visible: root.group === "launcher"
+                    width: parent.width
+                    spacing: 8
+
+                    Rectangle {
+                        height: 32
+                        width: bangsBtnRow.implicitWidth + 24
+                        radius: Theme.r(10)
+                        color: bangsBtnMa.containsMouse ? Qt.alpha(Theme.fg, 0.14) : Qt.alpha(Theme.fg, 0.08)
+                        border.width: Theme.softSkin ? Theme.bw(1) : 0
+                        border.color: Theme.surfaceBorder
+                        Behavior on color { ColorAnimation { duration: 120 } }
+
+                        Row {
+                            id: bangsBtnRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "󰏫"
+                                color: Theme.fg
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.iconSm
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Edit bangs & aliases"
+                                color: Theme.fg
+                                font.family: Theme.fontFamilySans
+                                font.pixelSize: Theme.fs(12)
+                            }
+                        }
+                        MouseArea {
+                            id: bangsBtnMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                Sounds.play("launch")
+                                AppLauncherState.openBangsConfig()
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 32
+                        width: clearFrecRow.implicitWidth + 24
+                        radius: Theme.r(10)
+                        color: clearFrecMa.containsMouse ? Qt.alpha(Theme.fg, 0.14) : Qt.alpha(Theme.fg, 0.08)
+                        border.width: Theme.softSkin ? Theme.bw(1) : 0
+                        border.color: Theme.surfaceBorder
+                        Behavior on color { ColorAnimation { duration: 120 } }
+
+                        Row {
+                            id: clearFrecRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "󰃢"
+                                color: Theme.fg
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.iconSm
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Clear frecency"
+                                color: Theme.fg
+                                font.family: Theme.fontFamilySans
+                                font.pixelSize: Theme.fs(12)
+                            }
+                        }
+                        MouseArea {
+                            id: clearFrecMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                Sounds.play("toggle")
+                                AppLauncherState.clearRecents()
+                                PillState.flash("Launcher history cleared")
+                            }
+                        }
+                    }
                 }
 
                 // Actions footer for Window Manager overrides (reset defaults / inspect override file)

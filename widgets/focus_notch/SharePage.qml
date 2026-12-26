@@ -30,10 +30,24 @@ Item {
         Quickshell.execDetached([Quickshell.shellDir + "/lumin-share-picker"])
     }
 
-    // Keyboard controls: j/k/h/l/arrows select queued file, x/Del remove, a add files, t cycle target, Enter send/pick.
+    // Keyboard controls: j/k/h/l/arrows select queued file, y/^y copy file, Y/^⇧Y copy path,
+    // x/Del remove, a add files, t cycle target, Enter send/pick.
     function handleKey(event): bool {
         const k = event.key
+        const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+        const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+        const plain = !ctrl && !shift
         const n = ShareService.queuedFiles.length
+        if (k === Qt.Key_Y && n > 0) {
+            const f = ShareService.queuedFiles[Math.max(0, Math.min(n - 1, selectedIndex))]
+            if (f) {
+                if (shift) TrayService.copyPaths([f])
+                else TrayService.copyFiles([f])
+            }
+            return true
+        }
+        if (!plain)
+            return false
         if (k === Qt.Key_A) {
             openPicker()
             return true

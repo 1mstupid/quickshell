@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Services.Pipewire
 import "../../services"
 import "../../services/data"
+import "../common"
 
 // The control panel, shown by the control drawer (Drawer.qml).
 // Segmented into four keyboard-addressable sections (1–4):
@@ -648,8 +649,8 @@ Item {
         }
     }
 
-    // ── Section 3 component: slim cardless slider row ────────────────────────
-    component SliderRow: Rectangle {
+    // ── Section 3 component: macOS-style fat pill slider row ─────────────────
+    component SliderRow: Item {
         id: sRow
 
         property string glyph
@@ -661,159 +662,93 @@ Item {
         property bool iconActive: false
         property bool expandable: false
         property bool expanded: false
+        property string accessibleLabel: ""
         signal moved(real v)
         signal glyphClicked()
         signal glyphRightClicked()
         signal expand()
 
         width: parent.width
-        height: 36
-        radius: Theme.r(10)
-        color: sRow.focused ? root.focusWash : "transparent"
-        Behavior on color { ColorAnimation { duration: 100 } }
+        height: 28
 
-        Item {
-            id: sIconBox
+        PillSlider {
+            id: pillTrack
             anchors.left: parent.left
-            anchors.leftMargin: 10
-            anchors.verticalCenter: parent.verticalCenter
-            width: 20
-            height: 20
-
-            Text {
-                anchors.centerIn: parent
-                text: sRow.glyph
-                color: Theme.fg
-                opacity: sRow.dim ? 0.4 : 0.82
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fs(15)
-            }
-
-            MouseArea {
-                enabled: sRow.iconActive
-                anchors.fill: parent
-                anchors.margins: -6
-                acceptedButtons: Qt.LeftButton | Qt.RightButton
-                cursorShape: Qt.PointingHandCursor
-                onClicked: mouse => {
-                    if (mouse.button === Qt.RightButton) {
-                        sRow.glyphRightClicked()
-                    } else {
-                        Sounds.play("toggle")
-                        sRow.glyphClicked()
-                    }
-                }
-            }
-        }
-
-        // Slim visual track centered inside a full-height interactive hit area.
-        Item {
-            id: trackHit
-            anchors.left: sIconBox.right
-            anchors.leftMargin: 12
-            anchors.right: readoutText.left
-            anchors.rightMargin: 12
+            anchors.right: sRow.expandable ? mixerBtn.left : parent.right
+            anchors.rightMargin: sRow.expandable ? 8 : 0
             anchors.top: parent.top
             anchors.bottom: parent.bottom
-
-            Rectangle {
-                id: track
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                height: 4
-                radius: Theme.full(height)
-                color: Qt.alpha(Theme.fg, 0.14)
-
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.top: parent.top
-                    anchors.bottom: parent.bottom
-                    width: parent.width * Math.max(0, Math.min(1, sRow.value))
-                    radius: parent.radius
-                    color: Theme.fg
-                    opacity: sRow.dim ? 0.25 : 0.9
-                }
-            }
-
-            MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                function set(x) {
-                    sRow.moved(Math.max(0, Math.min(1, x / width)))
-                }
-                onPressed: mouse => {
-                    Sounds.play("slide")
-                    set(mouse.x)
-                }
-                onPositionChanged: mouse => {
-                    if (pressed)
-                        set(mouse.x)
-                }
-            }
+            value: sRow.value
+            glyph: sRow.glyph
+            readout: sRow.readout
+            dim: sRow.dim
+            focused: sRow.focused
+            iconActive: sRow.iconActive
+            accessibleLabel: sRow.accessibleLabel
+            onMoved: v => sRow.moved(v)
+            onGlyphClicked: sRow.glyphClicked()
+            onGlyphRightClicked: sRow.glyphRightClicked()
         }
 
-        Text {
-            id: readoutText
-            anchors.right: arrowSlot.left
-            anchors.rightMargin: 2
-            anchors.verticalCenter: parent.verticalCenter
-            width: 38
-            horizontalAlignment: Text.AlignRight
-            text: sRow.readout
-            color: sRow.dim ? Theme.fgFaint : Theme.fgMuted
-            font.family: Theme.fontFamilyNum
-            font.pixelSize: Theme.fs(11)
-            font.features: ({ "tnum": 1 })
-        }
-
-        // Fixed right slot so Display and Sound readouts & tracks line up vertically.
-        Item {
-            id: arrowSlot
+        // Circular per-app mixer toggle beside the volume pill (matching macOS Control Center).
+        Rectangle {
+            id: mixerBtn
+            visible: sRow.expandable
             anchors.right: parent.right
-            anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
-            width: 14
-            height: 24
+            width: sRow.height
+            height: sRow.height
+            radius: Theme.full(height)
+            color: sRow.expanded ? Theme.accent
+                : mixerMouse.containsMouse ? root.hoverWash
+                : (Theme.softSkin ? Theme.surfaceRecessed : Qt.alpha(Theme.fg, Theme.light ? 0.10 : 0.13))
+            border.width: sRow.expanded ? 0 : (Theme.outlined ? Theme.outlineWidth : Theme.bw(1))
+            border.color: Theme.outlined ? Theme.outlineColor : Theme.surfaceBorder
+            Behavior on color { ColorAnimation { duration: 110 } }
+
+            Accessible.role: Accessible.Button
+            Accessible.name: sRow.expanded ? "Hide per-app volume mixer" : "Show per-app volume mixer"
 
             Text {
-                visible: sRow.expandable
                 anchors.centerIn: parent
-                text: "›"
-                rotation: sRow.expanded ? 90 : 0
-                color: arrowMouse.containsMouse ? Theme.fg : Theme.fgFaint
+                text: "󰘮"
+                color: sRow.expanded ? Theme.onAccent
+                    : (mixerMouse.containsMouse ? Theme.fg : Theme.fgMuted)
                 font.family: Theme.fontFamily
-                font.pixelSize: Theme.fs(15)
-                Behavior on rotation { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                font.pixelSize: Theme.fs(14)
+                Behavior on color { ColorAnimation { duration: 110 } }
             }
 
             MouseArea {
-                id: arrowMouse
-                visible: sRow.expandable
+                id: mixerMouse
                 anchors.fill: parent
-                anchors.margins: -4
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: sRow.expand()
+                onClicked: {
+                    Sounds.play("page")
+                    sRow.expand()
+                }
             }
         }
     }
 
-    // One app's volume inside the expanded per-app mixer, matching the slim slider grammar.
+    // One app's volume inside the expanded per-app mixer, matching the pill slider grammar.
     component StreamRow: Column {
         id: stream
 
         required property var node
         property bool focused: false
         readonly property var audio: node.audio
+        readonly property string appName: stream.node.properties["application.name"]
+            || stream.node.description || stream.node.name
 
-        spacing: 0
+        spacing: 4
 
         Text {
-            x: 10
-            width: parent.width - 20
+            x: 4
+            width: parent.width - 8
             elide: Text.ElideRight
-            text: stream.node.properties["application.name"] || stream.node.description || stream.node.name
+            text: stream.appName
             color: Theme.fgFaint
             font.family: Theme.fontFamilySans
             font.pixelSize: Theme.fs(10)
@@ -821,16 +756,19 @@ Item {
 
         SliderRow {
             width: parent.width
-            height: 30
+            height: 24
             focused: stream.focused
-            glyph: stream.audio.muted ? "󰝟" : "󰕾"
+            glyph: (stream.audio.muted || stream.audio.volume <= 0) ? "󰝟"
+                : stream.audio.volume < 0.34 ? "󰕿"
+                : stream.audio.volume < 0.67 ? "󰖀" : "󰕾"
             value: Math.min(1, stream.audio.volume)
             readout: stream.audio.muted ? "MU" : Math.min(100, Math.round(stream.audio.volume * 100)) + "%"
             dim: stream.audio.muted
             iconActive: true
+            accessibleLabel: stream.appName + " volume"
             onMoved: v => {
                 stream.audio.volume = v
-                if (stream.audio.muted)
+                if (stream.audio.muted && v > 0)
                     stream.audio.muted = false
             }
             onGlyphClicked: stream.audio.muted = !stream.audio.muted
@@ -988,35 +926,39 @@ Item {
             visible: !root.inView && root.showSliders && (root.sec1.length > 0 || root.sec2.length > 0)
         }
 
-        // ── Section 3: Slim sliders (+ expandable per-app mixer) ─────────────
+        // ── Section 3: Pill sliders (+ expandable per-app mixer) ─────────────
         Column {
             width: parent.width
-            spacing: 4
+            spacing: 8
             visible: !root.inView && root.showSliders
 
             SliderRow {
                 visible: UserSettings.brightness
                 focused: root.focusedKey === "brightness"
-                glyph: "󰃟"
+                glyph: Power.brightness < 34 ? "󰃞" : Power.brightness < 67 ? "󰃟" : "󰃠"
                 value: Power.brightness / 100
                 readout: Math.round(Power.brightness) + "%"
+                accessibleLabel: "Display brightness"
                 onMoved: v => Power.setBrightness(v * 100)
             }
 
             SliderRow {
                 visible: Volume.audio !== null
                 focused: root.focusedKey === "sound"
-                glyph: Volume.muted ? "󰝟" : "󰕾"
+                glyph: (Volume.muted || Volume.volume <= 0) ? "󰝟"
+                    : Volume.volume < 34 ? "󰕿"
+                    : Volume.volume < 67 ? "󰖀" : "󰕾"
                 value: Volume.audio ? Math.min(1, Volume.audio.volume) : 0
                 readout: Volume.muted ? "MU" : Volume.volume + "%"
                 dim: Volume.muted
                 iconActive: true
+                accessibleLabel: "Master volume"
                 // the per-app volumes; a right click on the icon does the same
                 expandable: true
                 expanded: root.mixerOpen
                 onMoved: v => {
                     Volume.audio.volume = v
-                    if (Volume.audio.muted)
+                    if (Volume.audio.muted && v > 0)
                         Volume.audio.muted = false
                 }
                 onGlyphClicked: Volume.audio.muted = !Volume.audio.muted
@@ -1027,8 +969,8 @@ Item {
             // Per-app volumes; the panel eases taller to fit them.
             Column {
                 width: parent.width
-                spacing: 4
-                topPadding: 4
+                spacing: 8
+                topPadding: 2
                 visible: root.mixerOpen && Volume.audio !== null
 
                 Repeater {

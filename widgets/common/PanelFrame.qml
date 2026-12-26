@@ -44,7 +44,7 @@ Item {
 
     // Floating margins: keeps clear of the screen edge and of the bar on its edge.
     readonly property real edgeMargin: 12
-    readonly property real barClear: Theme.effectiveBarHeight
+    readonly property real barClear: Theme.barClearHeight
         + (UserSettings.pill ? 8 : UserSettings.barGap) + 10
     readonly property real topClear: !UserSettings.atBottom ? barClear : edgeMargin
     readonly property real bottomClear: UserSettings.atBottom ? barClear : edgeMargin

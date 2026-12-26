@@ -797,13 +797,13 @@ PanelWindow {
                     return
                 }
 
-                // Multi-file clipboard copy (`y` or `^c`), plain paths (`Y` / Shift+Y)
-                if ((plain && key === Qt.Key_Y) || (ctrl && key === Qt.Key_C)) {
+                // Multi-file clipboard copy (`y`, `^y`, or `^c`), plain paths (`Y` / `^⇧Y`)
+                if (((plain || (ctrl && !shift)) && key === Qt.Key_Y) || (ctrl && !shift && key === Qt.Key_C)) {
                     root.triggerCopy(false)
                     event.accepted = true
                     return
                 }
-                if (shift && !ctrl && key === Qt.Key_Y) {
+                if (shift && key === Qt.Key_Y) {
                     root.triggerCopy(true)
                     event.accepted = true
                     return
@@ -1340,6 +1340,14 @@ PanelWindow {
                                         root.recentIndex = 0
                                 }
 
+                                Keys.onPressed: event => {
+                                    const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+                                    const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+                                    if (ctrl && event.key === Qt.Key_Y) {
+                                        root.triggerCopy(shift)
+                                        event.accepted = true
+                                    }
+                                }
                                 Keys.onReturnPressed: event => {
                                     searchInput.focus = false
                                     keyHost.forceActiveFocus()
@@ -1967,7 +1975,7 @@ PanelWindow {
                                 Text {
                                     id: copyBtnLbl
                                     anchors.centerIn: parent
-                                    text: "󰆏 Copy (y)"
+                                    text: "󰆏 Copy"
                                     color: Theme.onAccent
                                     font.family: Theme.fontFamilySans
                                     font.pixelSize: Theme.fs(10)
@@ -1999,7 +2007,7 @@ PanelWindow {
                                 Text {
                                     id: dropBtnLbl
                                     anchors.centerIn: parent
-                                    text: "→ Drops (d)"
+                                    text: "→ Drops"
                                     color: Theme.fg
                                     font.family: Theme.fontFamilySans
                                     font.pixelSize: Theme.fs(10)
@@ -2029,7 +2037,7 @@ PanelWindow {
                                 Text {
                                     id: sendBtnLbl
                                     anchors.centerIn: parent
-                                    text: "Send (m)"
+                                    text: "Send"
                                     color: Theme.fg
                                     font.family: Theme.fontFamilySans
                                     font.pixelSize: Theme.fs(10)
@@ -2059,7 +2067,7 @@ PanelWindow {
                                 Text {
                                     id: tdBtnLbl
                                     anchors.centerIn: parent
-                                    text: "Taildrop (t)"
+                                    text: "Taildrop"
                                     color: Theme.fg
                                     font.family: Theme.fontFamilySans
                                     font.pixelSize: Theme.fs(10)
@@ -2092,8 +2100,8 @@ PanelWindow {
                                 Text {
                                     id: rmBtnLbl
                                     anchors.centerIn: parent
-                                    text: parent.isTrashArmed ? "Confirm (x)"
-                                        : (root.inView && root.activeCard && root.activeCard.kind === "shelf") ? "Remove (x)" : "Trash (x)"
+                                    text: parent.isTrashArmed ? "Confirm"
+                                        : (root.inView && root.activeCard && root.activeCard.kind === "shelf") ? "Remove" : "Trash"
                                     color: parent.isTrashArmed ? Theme.onAlert : Theme.fg
                                     font.family: Theme.fontFamilySans
                                     font.pixelSize: Theme.fs(10)
@@ -2135,7 +2143,7 @@ PanelWindow {
                             }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "Undo (^z)"
+                                text: "Undo"
                                 color: Theme.accent
                                 font.family: Theme.fontFamilySans
                                 font.pixelSize: Theme.fs(10)
@@ -2334,7 +2342,7 @@ PanelWindow {
                                     anchors.left: parent.left
                                     anchors.leftMargin: 10
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: "Path (e.g. ~/Projects · Tab completes)"
+                                    text: "Path (e.g. ~/Projects)"
                                     color: Theme.fgFaint
                                     font.family: Theme.fontFamilySans
                                     font.pixelSize: Theme.fs(11)
@@ -2577,8 +2585,8 @@ PanelWindow {
 
                         Text {
                             text: root.sendMoveMode
-                                ? "Move to folder (Tab: copy · 1-9)"
-                                : "Copy / stage to… (Tab: move · 1-9)"
+                                ? "Move to folder"
+                                : "Copy / stage to…"
                             color: root.sendMoveMode ? Theme.accent : Theme.fgMuted
                             font.family: Theme.fontFamilySans
                             font.pixelSize: Theme.fs(11)
@@ -2776,7 +2784,7 @@ PanelWindow {
                                 anchors.left: parent.left
                                 anchors.leftMargin: 8
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "󰑐  Refresh folders (r)"
+                                text: "󰑐  Refresh folders"
                                 color: Theme.fg
                                 font.family: Theme.fontFamilySans
                                 font.pixelSize: Theme.fs(11)

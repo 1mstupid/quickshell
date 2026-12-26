@@ -280,7 +280,7 @@ PanelWindow {
 
             if (k === Qt.Key_Return || k === Qt.Key_Enter) {
                 root.screenshot.finish("save");
-            } else if (k === Qt.Key_C) {
+            } else if (k === Qt.Key_C || k === Qt.Key_Y) {
                 root.screenshot.finish("copy");
             } else if (k === Qt.Key_E) {
                 root.screenshot.finish("edit");
@@ -500,13 +500,12 @@ PanelWindow {
     // Tactile clickable chip used inside the floating selection dock
     component DockChip: Rectangle {
         id: chip
-        property string keyLabel: ""
         property string text: ""
         property bool accent: false
         signal clicked()
 
-        implicitWidth: chipRow.implicitWidth + 14 + 2 * border.width
-        implicitHeight: Math.max(26, chipRow.implicitHeight + 10 + 2 * border.width)
+        implicitWidth: chipLabel.implicitWidth + 16 + 2 * border.width
+        implicitHeight: Math.max(26, chipLabel.implicitHeight + 10 + 2 * border.width)
         radius: Theme.full(height)
         color: chipHover.hovered
             ? (accent ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.28) : Qt.alpha(Theme.fg, 0.14))
@@ -515,28 +514,14 @@ PanelWindow {
         border.color: accent ? Qt.alpha(Theme.primary, 0.35) : Qt.alpha(Theme.fg, 0.08)
         Behavior on color { ColorAnimation { duration: 90 } }
 
-        Row {
-            id: chipRow
+        Text {
+            id: chipLabel
             anchors.centerIn: parent
-            spacing: 4
-
-            Text {
-                visible: chip.keyLabel !== ""
-                anchors.verticalCenter: parent.verticalCenter
-                text: chip.keyLabel
-                font.family: Theme.fontFamilyAlt
-                font.pixelSize: Theme.fs(10)
-                font.bold: true
-                color: chip.accent ? Theme.primary : Qt.alpha(Theme.fg, 0.55)
-            }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: chip.text
-                font.family: Theme.fontFamilySans
-                font.pixelSize: Theme.fs(11)
-                font.weight: chip.accent ? Font.Medium : Font.Normal
-                color: Theme.fg
-            }
+            text: chip.text
+            font.family: Theme.fontFamilySans
+            font.pixelSize: Theme.fs(11)
+            font.weight: chip.accent ? Font.Medium : Font.Normal
+            color: Theme.fg
         }
 
         HoverHandler { id: chipHover }
@@ -551,8 +536,8 @@ PanelWindow {
         readonly property real pad: 10
         readonly property real belowY: root.visY + root.visH + pad
         readonly property real aboveY: root.visY - height - pad
-        // Avoid overlapping the bottom hint card
-        readonly property real maxY: root.height - hintCard.height - Theme.edgeInset * 4 - height - 6
+        // Keep clear of the bottom dimension badge while a selection is active
+        readonly property real maxY: root.height - (dimBadge.visible ? dimBadge.height + Theme.edgeInset * 3 + 8 : 12) - height
 
         visible: shown
         width: Math.min(root.width - 24, (root.askOpen ? askRow.implicitWidth : dockRow.implicitWidth) + 20 + 2 * border.width)
@@ -573,9 +558,9 @@ PanelWindow {
             anchors.centerIn: parent
             spacing: 5
 
-            DockChip { keyLabel: "↵"; text: "Save"; onClicked: root.screenshot.finish("save") }
-            DockChip { keyLabel: "C"; text: "Copy"; onClicked: root.screenshot.finish("copy") }
-            DockChip { keyLabel: "E"; text: "Edit"; onClicked: root.screenshot.finish("edit") }
+            DockChip { text: "Save"; onClicked: root.screenshot.finish("save") }
+            DockChip { text: "Copy"; onClicked: root.screenshot.finish("copy") }
+            DockChip { text: "Edit"; onClicked: root.screenshot.finish("edit") }
 
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
@@ -589,10 +574,10 @@ PanelWindow {
                 size: 11
             }
 
-            DockChip { keyLabel: "1"; text: "Hint"; accent: true; onClicked: root.screenshot.finishLuma("hint", "") }
-            DockChip { keyLabel: "2"; text: "Explain"; accent: true; onClicked: root.screenshot.finishLuma("explain", "") }
-            DockChip { keyLabel: "3"; text: "LaTeX"; accent: true; onClicked: root.screenshot.finishLuma("latex", "") }
-            DockChip { keyLabel: "A"; text: "Ask"; accent: true; onClicked: root.openAskInput() }
+            DockChip { text: "Hint"; accent: true; onClicked: root.screenshot.finishLuma("hint", "") }
+            DockChip { text: "Explain"; accent: true; onClicked: root.screenshot.finishLuma("explain", "") }
+            DockChip { text: "LaTeX"; accent: true; onClicked: root.screenshot.finishLuma("latex", "") }
+            DockChip { text: "Ask"; accent: true; onClicked: root.openAskInput() }
         }
 
         // Inline custom prompt input (`a`) right over the frozen screen
@@ -643,53 +628,31 @@ PanelWindow {
                 }
                 Keys.onEscapePressed: root.closeAskInput()
             }
-
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "↵ ask · esc back"
-                font.family: Theme.fontFamilyAlt
-                font.pixelSize: Theme.fs(10)
-                color: Qt.alpha(Theme.fg, 0.45)
-            }
         }
     }
 
-    // Hint card at the bottom centre, on the screen the selection is on
+    // Minimal selection dimension readout (only shown while a selection exists)
     Rectangle {
-        id: hintCard
-        visible: root.current
+        id: dimBadge
+        visible: root.cut
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: Theme.edgeInset * 3
-        width: Math.min(root.width - 24, hint.implicitWidth + Theme.edgeInset * 3 + 2 * border.width)
-        height: hint.implicitHeight + Theme.edgeInset * 2 + 2 * border.width
-        radius: Theme.cardRadius
-        color: Qt.alpha(Theme.notchBg, 0.92)
+        width: dimText.implicitWidth + 20 + 2 * border.width
+        height: dimText.implicitHeight + 10 + 2 * border.width
+        radius: Theme.full(height)
+        color: Qt.alpha(Theme.notchBg, 0.90)
         border.width: Theme.outlined ? Theme.outlineWidth : Theme.bw(1)
         border.color: Theme.outlined ? Theme.outlineColor : Qt.alpha(Theme.fg, 0.14)
 
         Text {
-            id: hint
+            id: dimText
             anchors.centerIn: parent
-            width: Math.min(implicitWidth, root.width - 48)
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
-            color: Theme.fg
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.fs(12)
-            text: {
-                const multi = Quickshell.screens.length > 1 ? " · M monitor" : "";
-                if (root.gridActive)
-                    return "1–4 quadrant · ⌫ back · ↵/G done · esc exit grid";
-                if (root.screenshot.hasSelection)
-                    return Math.round(root.screenshot.selW) + " × " + Math.round(root.screenshot.selH)
-                        + "   hjkl move · Alt+hjkl resize · G grid · 1–3/A Luma" + multi;
-                if (root.screenshot.mode === "window")
-                    return "Tab / hjkl cycle windows · R region · S screen" + multi + " · esc cancel";
-                if (root.screenshot.mode === "screen")
-                    return "↵ save · 1–3/A Luma · R region · W window" + multi + " · esc cancel";
-                return "drag or G grid · hjkl box · W window · S screen" + multi + " · esc cancel";
-            }
+            color: Theme.fgMuted
+            font.family: Theme.fontFamilyNum
+            font.pixelSize: Theme.fs(11)
+            font.features: ({ "tnum": 1 })
+            text: Math.round(root.screenshot.selW) + " × " + Math.round(root.screenshot.selH)
         }
     }
 }

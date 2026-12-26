@@ -4,43 +4,140 @@ import Quickshell
 import Quickshell.Io
 import "../../services"
 
+// Shared App Launcher state: visibility, persistent frecency & command history
+// (~/.local/state/lumin/launcher-state.json), and live-watched custom web bangs
+// & command aliases (~/.local/xdg/config/launcher-bangs.json).
 Singleton {
     id: root
 
     property bool launcherVisible: false
     property var recentIds: []
-    // Per-session query -> desktop entry id map so repeated queries rank the last pick first.
+    // Persistent frecency map: { [key]: { count, last, queries: { [q]: n } } }
+    property var frecency: ({})
+    // Recent `>` shell commands, newest first (max 16).
+    property var cmdHistory: []
+    // Per-session query -> desktop entry id map (legacy compatibility).
     property var queryPicks: ({})
     // Pre-filled query applied the next time the launcher opens (e.g. "?" from Luma).
     property string initialQuery: ""
 
+    // User-defined custom web bangs and shell command aliases.
+    property var userBangs: []
+    property var userAliases: []
+
     // Emitted when a caller wants to switch an already-open launcher to a prefix.
     signal queryRequested(string text)
 
-    readonly property string recentsPath:
-        Quickshell.env("HOME") + "/.local/state/lumin/app-launcher-recents"
+    readonly property string stateDir: Quickshell.env("HOME") + "/.local/state/lumin"
+    readonly property string statePath: stateDir + "/launcher-state.json"
+    readonly property string legacyRecentsPath: stateDir + "/app-launcher-recents"
+    readonly property string configDir: Quickshell.env("HOME") + "/.local/xdg/config"
+    readonly property string bangsPath: configDir + "/launcher-bangs.json"
 
-    // one JSON array of desktop-entry ids, most recent first
+    property bool _stateLoaded: false
+
+    function _defaultBangsTemplate() {
+        const term = String(UserSettings.terminal || "ghostty").trim() || "ghostty"
+        const base = term.split(/\s+/)[0].split("/").pop().toLowerCase()
+        const editCmd = base === "ghostty"
+            ? (term + (/\s\+/.test(term) ? "" : " +new-window") + ' --working-directory="$HOME/Projects/quickshell" -e /usr/bin/env "PATH=$PATH" "$(command -v nvim || echo nvim)"')
+            : ('cd "$HOME/Projects/quickshell" && ' + UserSettings.terminalCommand("", ["nvim"]).join(" "))
+        return JSON.stringify({
+            bangs: [
+                { key: "ytm", name: "YouTube Music", glyph: "󰎆", url: "https://music.youtube.com/search?q=%s" },
+                { key: "aur", name: "Arch AUR", glyph: "󰣇", url: "https://aur.archlinux.org/packages?K=%s" }
+            ],
+            aliases: [
+                { name: "Edit Quickshell", desc: "Open quickshell repo in nvim", glyph: "󰏫", keywords: "qs config edit", cmd: editCmd }
+            ]
+        }, null, 2) + "\n"
+    }
+
+    function _saveState() {
+        // Prune frecency to top 200 most recently used keys so the state file stays tiny.
+        const keys = Object.keys(frecency || {})
+        let pruned = frecency || ({})
+        if (keys.length > 200) {
+            keys.sort((a, b) => ((pruned[b]?.last || 0) - (pruned[a]?.last || 0)))
+            const next = {}
+            for (let i = 0; i < 200; i++)
+                next[keys[i]] = pruned[keys[i]]
+            pruned = next
+            frecency = next
+        }
+        stateFile.setText(JSON.stringify({
+            version: 1,
+            recentIds: recentIds,
+            frecency: pruned,
+            cmdHistory: cmdHistory
+        }, null, 2) + "\n")
+    }
+
     FileView {
-        id: recentsFile
-        path: root.recentsPath
+        id: stateFile
+        path: root.statePath
         atomicWrites: true
         onLoaded: {
+            root._stateLoaded = true
             try {
-                const v = JSON.parse(text())
-                // valid JSON that isn't a list (a hand edit, another tool) would break recordLaunch
-                root.recentIds = Array.isArray(v) ? v : []
+                const doc = JSON.parse(text())
+                root.recentIds = Array.isArray(doc.recentIds) ? doc.recentIds : []
+                root.frecency = (doc.frecency && typeof doc.frecency === "object" && !Array.isArray(doc.frecency))
+                    ? doc.frecency : ({})
+                root.cmdHistory = Array.isArray(doc.cmdHistory) ? doc.cmdHistory : []
             } catch (e) {
                 root.recentIds = []
+                root.frecency = ({})
+                root.cmdHistory = []
             }
         }
-        onLoadFailed: root.recentIds = []
+        onLoadFailed: {
+            // Migrate legacy app-launcher-recents once if available.
+            legacyRecentsFile.reload()
+        }
+    }
+
+    FileView {
+        id: legacyRecentsFile
+        path: root.legacyRecentsPath
+        onLoaded: {
+            if (root._stateLoaded)
+                return
+            root._stateLoaded = true
+            try {
+                const v = JSON.parse(text())
+                if (Array.isArray(v)) {
+                    root.recentIds = v
+                    root._saveState()
+                }
+            } catch (e) {}
+        }
+        onLoadFailed: root._stateLoaded = true
+    }
+
+    FileView {
+        id: bangsFile
+        path: root.bangsPath
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const doc = JSON.parse(text())
+                root.userBangs = Array.isArray(doc.bangs) ? doc.bangs : []
+                root.userAliases = Array.isArray(doc.aliases) ? doc.aliases : []
+            } catch (e) {
+                root.userBangs = []
+                root.userAliases = []
+            }
+        }
+        onLoadFailed: {
+            root.userBangs = []
+            root.userAliases = []
+        }
     }
 
     Component.onCompleted: {
-        // FileView won't create the directory on write
-        Quickshell.execDetached(["mkdir", "-p",
-            Quickshell.env("HOME") + "/.local/state/lumin"])
+        Quickshell.execDetached(["mkdir", "-p", stateDir, configDir])
     }
 
     Connections {
@@ -73,26 +170,70 @@ Singleton {
         }
     }
 
+    // Records any selected launcher item into persistent frecency (respecting launcherFrecency).
+    function recordPick(key, query) {
+        if (!key || !UserSettings.launcherFrecency)
+            return
+        const nowSec = Math.floor(Date.now() / 1000)
+        const next = Object.assign({}, frecency)
+        const prev = next[key] || { count: 0, last: 0, queries: {} }
+        const qMap = Object.assign({}, prev.queries || {})
+        const q = String(query ?? "").trim().toLowerCase()
+        if (q !== "" && q.length <= 40) {
+            qMap[q] = (qMap[q] || 0) + 1
+            // Cap per-entry query map to 12 entries so it never grows unbounded.
+            const qKeys = Object.keys(qMap)
+            if (qKeys.length > 12) {
+                qKeys.sort((a, b) => qMap[b] - qMap[a])
+                for (let i = 12; i < qKeys.length; i++)
+                    delete qMap[qKeys[i]]
+            }
+        }
+        next[key] = { count: (prev.count || 0) + 1, last: nowSec, queries: qMap }
+        frecency = next
+        _saveState()
+    }
+
     function recordLaunch(id, query) {
         var list = recentIds.slice()
         var idx  = list.indexOf(id)
         if (idx !== -1) list.splice(idx, 1)
         list.unshift(id)
-        if (list.length > 12) list = list.slice(0, 12)
+        if (list.length > 16) list = list.slice(0, 16)
         recentIds = list
-        recentsFile.setText(JSON.stringify(list))
 
         const q = (query ?? "").trim().toLowerCase()
         if (q !== "") {
-            const next = Object.assign({}, queryPicks)
-            next[q] = id
-            queryPicks = next
+            const nextPicks = Object.assign({}, queryPicks)
+            nextPicks[q] = id
+            queryPicks = nextPicks
         }
+        recordPick("app:" + id, query)
+        if (!UserSettings.launcherFrecency)
+            _saveState()
+    }
+
+    function recordCommand(cmd) {
+        const clean = String(cmd ?? "").trim()
+        if (clean === "")
+            return
+        let list = cmdHistory.filter(c => c !== clean)
+        list.unshift(clean)
+        if (list.length > 16) list = list.slice(0, 16)
+        cmdHistory = list
+        _saveState()
     }
 
     function clearRecents() {
         recentIds = []
+        frecency = ({})
+        cmdHistory = []
         queryPicks = ({})
-        recentsFile.setText("[]")
+        _saveState()
+    }
+
+    // Seeds a valid starter bangs/aliases JSON file if absent and opens it in nvim.
+    function openBangsConfig() {
+        UserSettings.openInEditor(bangsPath, _defaultBangsTemplate())
     }
 }

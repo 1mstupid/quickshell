@@ -44,16 +44,47 @@ PanelWindow {
     // its input is masked strictly to the pill, ends, or open FocusNotch so the rest passes through
     implicitHeight: (root.isOrigin || UserSettings.barStyle === "notch")
         ? (modelData ? modelData.height : 0)
-        : topGap + pill.height + hoverPad
+        : topGap + Math.max(pill.height, leftEnd.height, rightEnd.height) + hoverPad
 
     // hidden bar (overview or Focus Mode) gives its space back to windows
     readonly property bool showBar: shown && !Overview.open && !FocusMode.active
-    exclusiveZone: showBar ? topGap + Theme.effectiveBarHeight : 0
+    exclusiveZone: showBar ? topGap + Theme.barClearHeight : 0
 
     color: "transparent"
     visible: Theme.barStateReady && shown && !FocusMode.active
 
     // ── Modules ─────────────────────────────────────────────────────────────
+    // True in Notch or Pill style with Floating islands when Side style is "island":
+    // each side module floats as its own individual rounded pill/circle beside the center.
+    readonly property bool sideIslands: !UserSettings.filledBar && pill.islands && UserSettings.sideStyle === "island"
+    readonly property bool clockStacked: UserSettings.clockModule && UserSettings.clockShows === "stacked"
+    readonly property int sidePillH: UserSettings.pill
+        ? Theme.effectiveBarHeight
+        : Math.max(24, Theme.effectiveBarHeight - 4)
+    readonly property int sideStackedH: UserSettings.pill
+        ? Theme.stackedBarHeight
+        : Math.max(32, Theme.stackedBarHeight - 4)
+    readonly property int sideEdgeClear: UserSettings.pill ? 0 : Math.round(Theme.notchFrameT + 2)
+    // Auto keeps the classic Wave (+ Art) look on the center notch/pill and uses the compact
+    // MediaPill on individual side islands; Wave or Pill forces one variant everywhere.
+    readonly property bool useMediaPill: UserSettings.mediaBarStyle === "pill"
+        || (UserSettings.mediaBarStyle === "auto" && root.sideIslands && root.sides.wave !== "center")
+    readonly property Item activeWave: useMediaPill ? mediaPill : wave
+
+    function chipYFor(endHeight, chipH) {
+        const zoneStart = UserSettings.atBottom ? 0 : root.sideEdgeClear
+        const zoneH = Math.max(chipH, endHeight - root.sideEdgeClear)
+        return Math.round(zoneStart + (zoneH - chipH) / 2)
+    }
+
+    function moduleY(modParent, modH, isClock) {
+        if (modParent !== middle && root.sideIslands) {
+            const ch = (isClock && root.clockStacked) ? root.sideStackedH : root.sidePillH
+            return Math.round(chipYFor(modParent.height, ch) + (ch - modH) / 2)
+        }
+        return Math.round((modParent.height - modH) / 2)
+    }
+
     function sideFor(name, chosen) { return BarLayout.sideOf(name, chosen, UserSettings.barStyle) }
     readonly property var sides: ({
         workspaces: sideFor("workspaces", UserSettings.workspacesSide),
@@ -74,8 +105,8 @@ PanelWindow {
     // The pill always has its clock.
     readonly property var has: ({
         workspaces: UserSettings.workspaces,
-        wave: UserSettings.wave && wave.opacity > 0,
-        waveArt: UserSettings.wave && UserSettings.mediaArt && waveArt.opacity > 0,
+        wave: UserSettings.wave && activeWave.opacity > 0,
+        waveArt: UserSettings.wave && !root.useMediaPill && UserSettings.mediaArt && waveArt.opacity > 0,
         recording: UserSettings.recording && recording.opacity > 0,
         pomo: UserSettings.pomo && pomo.opacity > 0,
         // In notch/pill styles when centered, Luma takes over the whole center island instead
@@ -91,7 +122,7 @@ PanelWindow {
     })
     readonly property var widths: ({
         workspaces: has.workspaces ? workspaces.implicitWidth : 0,
-        wave: has.wave ? wave.width : 0,
+        wave: has.wave ? activeWave.width : 0,
         waveArt: has.waveArt ? waveArt.width : 0,
         recording: has.recording ? recording.width : 0,
         pomo: has.pomo ? pomo.width : 0,
@@ -112,6 +143,13 @@ PanelWindow {
         minW: pill.minW,
         // the notch's center island keeps media at its left edge and its art at the right one
         pinned: UserSettings.barStyle === "notch" && pill.islands,
+        sideIslands: root.sideIslands,
+        stackedClock: root.clockStacked,
+        chipGap: Math.round((UserSettings.pill ? Math.max(4, UserSettings.islandGap) : Math.max(6, UserSettings.islandGap)) * Theme.barScale),
+        chipPad: Math.round(10 * Theme.barScale),
+        chipH: root.sidePillH,
+        stackedH: root.sideStackedH,
+        selfStyled: root.useMediaPill ? ["network", "wave"] : ["network"],
         order: UserSettings.barOrder === "auto" ? [] : UserSettings.barOrder.split(",")
     })
     // the notch's islands lay out as the pill style does, with the island flag
@@ -122,7 +160,7 @@ PanelWindow {
         pill.islands, measures)
     // each module's x within its end, or within the center pill as wide as it is now
     readonly property var spots: BarLayout.positions(widths, sides, layoutStyle,
-        measures, pill.width, wave.implicitWidth, waveIn)
+        measures, pill.width, activeWave.implicitWidth, waveIn)
     // the pill style eases its center aside for media
     property real waveIn: has.wave && sides.wave === "center" ? 1 : 0
     Behavior on waveIn { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
@@ -141,26 +179,26 @@ PanelWindow {
             x: UserSettings.barInset
             y: root.fromEdge(UserSettings.barGap, height)
             width: UserSettings.cornerModules && !pill.islands ? leftEnd.width : 0
-            height: Overview.open ? 0 : Theme.effectiveBarHeight
+            height: Overview.open ? 0 : corners.height
         }
         Region {
             x: root.width - width - UserSettings.barInset
             y: root.fromEdge(UserSettings.barGap, height)
             width: UserSettings.cornerModules && !pill.islands ? rightEnd.width : 0
-            height: Overview.open ? 0 : Theme.effectiveBarHeight
+            height: Overview.open ? 0 : corners.height
         }
         // the side islands, which are outside the centre one, and stay where a panel pushed them
         Region {
             x: pill.x - pill.islandGap - pill.leftIsland - pill.pushLeft
-            y: pill.y
+            y: pill.y + leftEnd.y
             width: pill.leftIsland
-            height: pill.height
+            height: leftEnd.height
         }
         Region {
             x: pill.x + pill.width + pill.islandGap + pill.pushRight
-            y: pill.y
+            y: pill.y + rightEnd.y
             width: pill.rightIsland
-            height: pill.height
+            height: rightEnd.height
         }
     }
 
@@ -237,7 +275,7 @@ PanelWindow {
         visible: UserSettings.cornerModules && !pill.islands
         x: UserSettings.barInset
         width: parent.width - 2 * UserSettings.barInset
-        height: Theme.effectiveBarHeight
+        height: (UserSettings.filledBar && root.clockStacked) ? Theme.stackedBarHeight : Theme.effectiveBarHeight
         readonly property real flushExtra: UserSettings.barStyle === "notch" && !pill.islands ? Theme.r(10) : 0
         y: root.fromEdge(Overview.open ? -(height + flushExtra + UserSettings.barGap) : UserSettings.barGap, height)
         Behavior on y { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
@@ -325,7 +363,10 @@ PanelWindow {
             id: leftEnd
             parent: root.endsInPill ? pill : corners
             x: pill.islands ? -pill.islandGap - width - pill.pushLeft : 0
-            y: UserSettings.atBottom && root.endsInPill ? pill.height - height : 0
+            y: !root.endsInPill ? 0
+                : (UserSettings.pill && !root.sideIslands && pill.height >= height)
+                    ? Math.round((pill.height - height) / 2)
+                : UserSettings.atBottom ? pill.height - height : 0
             width: Math.ceil(root.plan.left)
             dimmed: (root.isOrigin && PillState.cornerSide === "left" && !PillState.returning)
                 || (UserSettings.pill && !pill.islands && pill.contentHidden)
@@ -336,7 +377,10 @@ PanelWindow {
             parent: root.endsInPill ? pill : corners
             x: !root.endsInPill ? corners.width - width
                 : pill.islands ? pill.width + pill.islandGap + pill.pushRight : pill.width - width
-            y: UserSettings.atBottom && root.endsInPill ? pill.height - height : 0
+            y: !root.endsInPill ? 0
+                : (UserSettings.pill && !root.sideIslands && pill.height >= height)
+                    ? Math.round((pill.height - height) / 2)
+                : UserSettings.atBottom ? pill.height - height : 0
             width: Math.ceil(root.plan.right)
             dimmed: (root.isOrigin && PillState.cornerSide === "right" && !PillState.returning)
                 || (UserSettings.pill && !pill.islands && pill.contentHidden)
@@ -349,22 +393,21 @@ PanelWindow {
         readonly property int pad: Math.round(10 * Theme.barScale)
         readonly property int innerGap: Math.round(6 * Theme.barScale)
         // between the islands; the user's setting, where innerGap is the fixed spacing inside them
-        // the notch's islands keep at least 20 px apart; the pill's follow the setting as it is
+        // notch nudges keep at least 20 px apart for shoulders; floating side pills sit closer
         readonly property int islandGap: Math.round((UserSettings.pill ? UserSettings.islandGap
+            : root.sideIslands ? Math.max(12, UserSettings.islandGap + 6)
             : Math.max(20, UserSettings.islandGap)) * Theme.barScale)
         // the narrowest the center notch gets without the clock: with no module to show it is
         // still what the strip is hovered and the panels grow from
         readonly property int minW: Math.round(120 * Theme.barScale)
 
-        // volume readout replaces the contents while it is shown; panels
-        // also hide the contents, but they keep the pill's own background
-        // a panel that is shrinking back into the pill no longer holds the content
+        // panels hide the center contents while keeping the pill's own background;
+        // a panel shrinking back into the pill no longer holds the content
         readonly property bool panelOwns: PillState.centreOwned && !PillState.returning
-        readonly property bool volumeOn: Volume.shown && !panelOwns
-        // lock readout, shown while Caps or Num Lock is on and the volume readout is not
-        readonly property bool lockOn: Locks.shown && !panelOwns && !Volume.shown
+        // lock readout, shown while Caps or Num Lock is on
+        readonly property bool lockOn: Locks.shown && !panelOwns
         // transient confirmation flash (e.g. "Copied" for 1 s after launcher/clipboard copy)
-        readonly property bool flashOn: PillState.flashShown && !panelOwns && !Volume.shown && !Locks.shown
+        readonly property bool flashOn: PillState.flashShown && !panelOwns && !Locks.shown
         // Luma takes over the whole center island in notch/pill styles while thinking or unread
         // in the background (hidden when LumaPanel is already open so animations never duplicate).
         readonly property bool lumaTakeover: UserSettings.lumaModule
@@ -372,8 +415,8 @@ PanelWindow {
             && root.sides.luma === "center"
             && (Luma.busy || Luma.unread)
             && !Luma.panelOpen
-            && !panelOwns && !Volume.shown && !Locks.shown && !PillState.flashShown
-        readonly property bool contentHidden: panelOwns || Volume.shown || Locks.shown || PillState.flashShown || lumaTakeover
+            && !panelOwns && !Locks.shown && !PillState.flashShown
+        readonly property bool contentHidden: panelOwns || Locks.shown || PillState.flashShown || lumaTakeover
 
         // the pill style as islands: this one holds the center, and the two ends sit beside
         // it, each as wide as its modules (0 with none to show)
@@ -403,12 +446,13 @@ PanelWindow {
             }
         }
         anchors.horizontalCenter: parent.horizontalCenter
-        width: volumeOn ? volumeRow.implicitWidth + 4 * pad
-             : lockOn ? lockRow.implicitWidth + 4 * pad
+        width: lockOn ? lockRow.implicitWidth + 4 * pad
              : flashOn ? flashRow.implicitWidth + 4 * pad
              : lumaTakeover ? Math.max(minW, lumaOverlay.implicitWidth + 4 * pad)
              : root.plan.pill
-        height: lumaTakeover ? Math.round(48 * Theme.barScale / 0.95) : Theme.effectiveBarHeight
+        height: lumaTakeover ? Math.round(48 * Theme.barScale / 0.95)
+            : (root.clockStacked && root.sides.clock === "center") ? Theme.stackedBarHeight
+            : Theme.effectiveBarHeight
 
         // the notch is painted by the Canvas below, so the rectangle itself stays clear
         color: "transparent"
@@ -474,7 +518,7 @@ PanelWindow {
                 id: workspaces
                 parent: root.hostOf("workspaces")
                 x: Math.round(root.spots.workspaces ?? 0)
-                y: Math.round((parent.height - height) / 2)
+                y: root.moduleY(parent, height)
                 visible: root.has.workspaces
                 outputName: root.modelData.name
             }
@@ -482,21 +526,32 @@ PanelWindow {
                 id: wave
                 parent: root.hostOf("wave")
                 x: Math.round(root.spots.wave ?? 0)
-                y: Math.round((parent.height - height) / 2)
-                visible: root.has.wave
+                y: root.moduleY(parent, height)
+                visible: !root.useMediaPill && root.has.wave
+            }
+            MediaPill {
+                id: mediaPill
+                parent: root.hostOf("wave")
+                x: Math.round(root.spots.wave ?? 0)
+                y: root.moduleY(parent, height)
+                visible: root.useMediaPill && root.has.wave
+                pillHeight: (root.sideIslands && root.sides.wave !== "center")
+                    ? root.sidePillH
+                    : Math.max(24, Theme.effectiveBarHeight - 4)
+                compact: root.sides.wave === "center"
             }
             MediaArt {
                 id: waveArt
                 parent: root.hostOf("waveArt")
                 x: Math.round(root.spots.waveArt ?? 0)
-                y: Math.round((parent.height - height) / 2)
+                y: root.moduleY(parent, height)
                 visible: root.has.waveArt
             }
             RecordingDot {
                 id: recording
                 parent: root.hostOf("recording")
                 x: Math.round(root.spots.recording ?? 0)
-                y: Math.round((parent.height - height) / 2)
+                y: root.moduleY(parent, height)
                 visible: root.has.recording
                 source: Recorder
             }
@@ -504,56 +559,58 @@ PanelWindow {
                 id: pomo
                 parent: root.hostOf("pomo")
                 x: Math.round(root.spots.pomo ?? 0)
-                y: Math.round((parent.height - height) / 2)
+                y: root.moduleY(parent, height)
                 visible: root.has.pomo
             }
             LumaModule {
                 id: luma
                 parent: root.hostOf("luma")
                 x: Math.round(root.spots.luma ?? 0)
-                y: Math.round((parent.height - height) / 2)
+                y: root.moduleY(parent, height)
                 visible: root.has.luma
             }
             Tray {
                 id: tray
                 parent: root.hostOf("tray")
                 x: Math.round(root.spots.tray ?? 0)
-                y: Math.round((parent.height - height) / 2)
+                y: root.moduleY(parent, height)
                 visible: root.has.tray
             }
             Network {
                 id: network
                 parent: root.hostOf("network")
                 x: Math.round(root.spots.network ?? 0)
-                y: Math.round((parent.height - height) / 2)
+                y: root.moduleY(parent, height)
                 visible: root.has.network
+                ringMode: root.sideIslands && root.sides.network !== "center"
+                ringSize: root.sidePillH
             }
             BluetoothIcon {
                 id: bluetooth
                 parent: root.hostOf("bluetooth")
                 x: Math.round(root.spots.bluetooth ?? 0)
-                y: Math.round((parent.height - height) / 2)
+                y: root.moduleY(parent, height)
                 visible: root.has.bluetooth
             }
             Stats {
                 id: stats
                 parent: root.hostOf("stats")
                 x: Math.round(root.spots.stats ?? 0)
-                y: Math.round((parent.height - height) / 2)
+                y: root.moduleY(parent, height)
                 visible: root.has.stats
             }
             QuotaModule {
                 id: quota
                 parent: root.hostOf("quota")
                 x: Math.round(root.spots.quota ?? 0)
-                y: Math.round((parent.height - height) / 2)
+                y: root.moduleY(parent, height)
                 visible: root.has.quota
             }
             Battery {
                 id: battery
                 parent: root.hostOf("battery")
                 x: Math.round(root.spots.battery ?? 0)
-                y: Math.round((parent.height - height) / 2)
+                y: root.moduleY(parent, height)
                 visible: root.has.battery
                 showPercentage: false // set to true if you want "85%" next to the icon
             }
@@ -561,66 +618,8 @@ PanelWindow {
                 id: clock
                 parent: root.hostOf("clock")
                 x: Math.round(root.spots.clock ?? 0)
-                y: Math.round((parent.height - height) / 2)
+                y: root.moduleY(parent, height, true)
                 visible: root.has.clock
-            }
-        }
-
-        // volume readout: icon, track, number; "MU" when muted
-        Row {
-            id: volumeRow
-            anchors.centerIn: parent
-            spacing: Math.round(8 * Theme.barScale)
-
-            opacity: pill.volumeOn ? 1 : 0
-            visible: opacity > 0
-            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutQuad } }
-
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                // nf-md-volume_high / nf-md-volume_off
-                text: Volume.muted ? "󰝟" : "󰕾"
-                color: Volume.muted ? Qt.alpha(Theme.fg, Theme.iconOff) : Theme.accent
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.iconMd
-            }
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.round(72 * Theme.barScale)
-                height: 4
-                radius: Theme.r(2)
-                color: Qt.alpha(Theme.fg, 0.12)
-
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.top: parent.top
-                    anchors.bottom: parent.bottom
-                    width: parent.width * (Volume.muted ? 0 : Volume.volume / 100)
-                    radius: parent.radius
-                    color: Volume.muted ? Qt.alpha(Theme.fg, 0.4) : Theme.accent
-                    Behavior on width { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
-                }
-            }
-            // sizes the number slot to "100" so the readout never overflows
-            Text {
-                id: volumeWidest
-                visible: false
-                text: "100"
-                font.family: Theme.fontFamilyAlt
-                font.pixelSize: Theme.fontSize
-                font.bold: true
-                font.features: ({ "tnum": 1 })
-            }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                width: volumeWidest.implicitWidth
-                horizontalAlignment: Text.AlignRight
-                text: Volume.muted ? "MU" : Volume.volume.toString()
-                color: Volume.muted ? Qt.alpha(Theme.fg, 0.5) : Theme.fg
-                font.family: Theme.fontFamilyAlt
-                font.pixelSize: Theme.fontSize
-                font.bold: true
-                font.features: ({ "tnum": 1 })
             }
         }
 
@@ -754,14 +753,20 @@ PanelWindow {
         property bool atRight
         property bool dimmed
 
-        height: Theme.effectiveBarHeight
+        readonly property bool hasStackedClock: root.clockStacked
+            && root.sides.clock === (end.atRight ? "right" : "left")
+        readonly property int naturalH: hasStackedClock ? Theme.stackedBarHeight : Theme.effectiveBarHeight
+
+        height: root.sideIslands ? Math.max(pill.height, naturalH) : naturalH
         opacity: dimmed ? 0 : 1
         Behavior on opacity { enabled: !PillState.returning; NumberAnimation { duration: 120 } }
 
         // a joined pill and the filled strip are behind it already
         Notch {
+            z: -2
             visible: end.width > 0 && !UserSettings.filledBar
                 && (!UserSettings.pill || UserSettings.islands)
+                && !root.sideIslands
             x: -bodyX
             y: -bodyY
             bodyWidth: end.width
@@ -777,8 +782,40 @@ PanelWindow {
             bottomRightSquare: end.atRight && !pill.islands
         }
 
+        // Individual floating module pills in Notch / Pill + Island mode.
+        Repeater {
+            model: root.sideIslands
+                ? (end.atRight ? (root.plan.rightChips ?? []) : (root.plan.leftChips ?? []))
+                : []
+
+            Rectangle {
+                required property var modelData
+                readonly property int chipH: modelData.h ?? root.sidePillH
+                z: -1
+                visible: !modelData.selfStyled
+                x: modelData.x
+                y: root.chipYFor(end.height, chipH)
+                width: modelData.w
+                height: chipH
+                radius: modelData.circle
+                    ? Theme.full(height)
+                    : Theme.r(Math.min(UserSettings.cornerRadius, height / 2))
+                color: Qt.alpha(Theme.notchBg, Theme.barAlpha)
+
+                GlowRing {
+                    topLeft: parent.radius
+                    topRight: parent.radius
+                    bottomLeft: parent.radius
+                    bottomRight: parent.radius
+                    strength: 0.22
+                    spread: 6
+                }
+            }
+        }
+
         // with islands the drawer opens from the clock's island, as the corner did
         MouseArea {
+            z: -1
             anchors.fill: parent
             enabled: root.isOrigin && pill.islands && PillState.clockSide === (end.atRight ? "right" : "left")
             cursorShape: Qt.PointingHandCursor
@@ -802,7 +839,7 @@ PanelWindow {
             return []
         const spans = []
         const sh = Theme.r(10)
-        if (leftEnd.width > 0 && leftEnd.opacity > 0) {
+        if (!root.sideIslands && leftEnd.width > 0 && leftEnd.opacity > 0) {
             const lx = root.endsInPill ? pill.x + leftEnd.x : corners.x + leftEnd.x
             if (pill.islands)
                 spans.push([lx - sh, leftEnd.width + 2 * sh])
@@ -811,7 +848,7 @@ PanelWindow {
         }
         if (pill.width > 0)
             spans.push([pill.x - sh, pill.width + 2 * sh])
-        if (rightEnd.width > 0 && rightEnd.opacity > 0) {
+        if (!root.sideIslands && rightEnd.width > 0 && rightEnd.opacity > 0) {
             const rx = root.endsInPill ? pill.x + rightEnd.x : corners.x + rightEnd.x
             if (pill.islands)
                 spans.push([rx - sh, rightEnd.width + 2 * sh])

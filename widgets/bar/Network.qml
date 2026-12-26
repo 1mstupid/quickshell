@@ -7,14 +7,24 @@ Item {
 
     property string state: "disconnected" // "wifi", "ethernet", "disconnected"
     property int strength: 0
+    // Circular signal-strength ring mode (used when Network floats as its own side island).
+    property bool ringMode: false
+    property int ringSize: 26
     // the script's lines, collected until it finishes
     property var lines: []
 
-    implicitWidth: state === "ethernet" ? 14 : 15
-    implicitHeight: 12
+    readonly property real signalFrac: state === "ethernet" ? 1
+        : state === "wifi" ? Math.max(0.08, Math.min(1, strength / 100)) : 0
+    property real animFrac: signalFrac
+    Behavior on animFrac { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
 
-    onStateChanged: wifiCanvas.requestPaint()
-    onStrengthChanged: wifiCanvas.requestPaint()
+    implicitWidth: ringMode ? ringSize : (state === "ethernet" ? 14 : 15)
+    implicitHeight: ringMode ? ringSize : 12
+
+    onStateChanged: { wifiCanvas.requestPaint(); ringCanvas.requestPaint() }
+    onStrengthChanged: { wifiCanvas.requestPaint(); ringCanvas.requestPaint() }
+    onAnimFracChanged: ringCanvas.requestPaint()
+    onRingModeChanged: { wifiCanvas.requestPaint(); ringCanvas.requestPaint() }
 
     // "ethernet" or "wifi" for each link that is up, then the active network's signal (0-100)
     Process {
@@ -45,35 +55,93 @@ Item {
         onTriggered: netProc.running = true
     }
 
-    // Wi-Fi fan: bottom dot + 3 rounded-cap arcs (matches right icon in reference)
+    // Subtle translucent circular backing in ring mode so the white/fg signal arc pops on any wallpaper.
+    Rectangle {
+        visible: root.ringMode
+        anchors.fill: parent
+        radius: Theme.full(width)
+        color: Qt.alpha(Theme.notchBg, Theme.light ? 0.52 : 0.42)
+    }
+
+    // Open-bottom 280-degree signal-strength arc wrapping the icon in ring mode.
+    Canvas {
+        id: ringCanvas
+        visible: root.ringMode
+        anchors.fill: parent
+
+        readonly property color fgCol: Theme.fg
+        readonly property bool squareCap: Theme.r(1) === 0
+        onFgColChanged: requestPaint()
+        onSquareCapChanged: requestPaint()
+        onWidthChanged: requestPaint()
+        onVisibleChanged: if (visible) requestPaint()
+
+        onPaint: {
+            const ctx = getContext("2d")
+            ctx.reset()
+            ctx.clearRect(0, 0, width, height)
+            if (!visible || width <= 0 || height <= 0)
+                return
+
+            const cx = width / 2
+            const cy = height / 2
+            const lw = 2.2
+            const r = Math.min(cx, cy) - lw / 2 - 0.5
+            const start = Math.PI * 0.72
+            const span = Math.PI * 1.56
+
+            ctx.lineWidth = lw
+            ctx.lineCap = squareCap ? "butt" : "round"
+
+            // Background track arc
+            ctx.beginPath()
+            ctx.arc(cx, cy, r, start, start + span)
+            ctx.strokeStyle = String(Qt.alpha(fgCol, 0.24))
+            ctx.stroke()
+
+            // Active signal strength arc
+            if (root.animFrac > 0.01) {
+                ctx.beginPath()
+                ctx.arc(cx, cy, r, start, start + span * root.animFrac)
+                ctx.strokeStyle = String(root.state === "disconnected" ? Qt.alpha(fgCol, 0.3) : fgCol)
+                ctx.stroke()
+            }
+        }
+    }
+
+    // Wi-Fi fan: bottom dot + 3 rounded-cap arcs
     Canvas {
         id: wifiCanvas
-        anchors.fill: parent
+        anchors.centerIn: parent
+        width: root.ringMode ? Math.round(root.ringSize * 0.48) : root.width
+        height: root.ringMode ? Math.round(root.ringSize * 0.38) : root.height
         visible: root.state !== "ethernet"
 
         readonly property color activeColor: Theme.fg
         readonly property color dimColor: Qt.alpha(Theme.fg, 0.22)
         onActiveColorChanged: requestPaint()
+        onWidthChanged: requestPaint()
 
         onPaint: {
             const ctx = getContext("2d")
             ctx.reset()
             ctx.lineCap = "round"
-            ctx.lineWidth = 1.65
+            const s = width / 15
+            ctx.lineWidth = Math.max(1.2, 1.65 * s)
 
             const cx = width / 2
-            const cy = height - 1.8
+            const cy = height - 1.8 * s
             const startAngle = -Math.PI * 0.76
             const endAngle = -Math.PI * 0.24
 
             // Bottom center dot (level 1: > 0%)
             ctx.fillStyle = String(root.state === "wifi" && root.strength > 0 ? activeColor : dimColor)
             ctx.beginPath()
-            ctx.arc(cx, cy, 1.35, 0, Math.PI * 2)
+            ctx.arc(cx, cy, 1.35 * s, 0, Math.PI * 2)
             ctx.fill()
 
             // 3 concentric rounded arcs (levels 2, 3, 4)
-            const radii = [4.0, 6.7, 9.4]
+            const radii = [4.0 * s, 6.7 * s, 9.4 * s]
             const thresholds = [25, 50, 75]
 
             for (let i = 0; i < 3; i++) {
@@ -86,12 +154,13 @@ Item {
         }
     }
 
-    // Ethernet: 4 pill-capped ascending bars (matches left icon in reference)
+    // Ethernet: 4 pill-capped ascending bars
     Row {
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 0.5
+        anchors.centerIn: root.ringMode ? parent : undefined
+        anchors.bottom: root.ringMode ? undefined : parent.bottom
+        anchors.bottomMargin: root.ringMode ? 0 : 0.5
         anchors.horizontalCenter: parent.horizontalCenter
-        spacing: 1.5
+        spacing: root.ringMode ? 1.2 : 1.5
         visible: root.state === "ethernet"
 
         Repeater {
@@ -99,8 +168,8 @@ Item {
             Rectangle {
                 required property int index
                 anchors.bottom: parent.bottom
-                width: 2.3
-                height: 2.5 + index * 2.7 // starts as a dot, grows into tall pills
+                width: root.ringMode ? 1.8 : 2.3
+                height: (root.ringMode ? 2.0 + index * 2.1 : 2.5 + index * 2.7)
                 radius: Theme.full(width)
                 color: Theme.fg
             }

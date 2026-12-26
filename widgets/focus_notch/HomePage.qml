@@ -11,6 +11,7 @@ import "../../services/data"
 import "../notch"
 import "../bar/media"
 import "../bar"
+import "../common"
 
 // The Home page of the focus notch: the now-playing card (player, sources and output),
 // the day's notes and today's focus card. Its state and actions come from the notch, passed in as `notch`.
@@ -890,66 +891,31 @@ Item {
         }
 
         // the default output's volume, under the list
-        Item {
+        PillSlider {
             id: volumeRow
             x: 14
             width: outputView.width - 28
-            height: 20
+            height: 26
             y: outputView.height - height - 14
             visible: Volume.audio !== null
-
-            Text {
-                id: volIcon
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                text: "󰕾"
-                color: Qt.alpha(Theme.fg, 0.6)
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.iconMd
+            glyph: (Volume.muted || Volume.volume <= 0) ? "󰝟"
+                : Volume.volume < 34 ? "󰕿"
+                : Volume.volume < 67 ? "󰖀" : "󰕾"
+            value: Volume.audio ? Math.min(1, Volume.audio.volume) : 0
+            readout: Volume.muted ? "MU" : Volume.volume + "%"
+            dim: Volume.muted
+            iconActive: true
+            accessibleLabel: "Output volume"
+            onMoved: v => {
+                if (!Volume.audio)
+                    return
+                Volume.audio.volume = v
+                if (Volume.audio.muted && v > 0)
+                    Volume.audio.muted = false
             }
-            Rectangle {
-                id: volTrack
-                anchors.left: volIcon.right
-                anchors.leftMargin: 10
-                anchors.right: volReadout.left
-                anchors.rightMargin: 10
-                anchors.verticalCenter: parent.verticalCenter
-                height: 4
-                radius: Theme.r(2)
-                color: Qt.alpha(Theme.fg, 0.12)
-
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.top: parent.top
-                    anchors.bottom: parent.bottom
-                    width: parent.width * Math.max(0, Math.min(1, Volume.audio ? Volume.audio.volume : 0))
-                    radius: parent.radius
-                    color: Theme.accent
-                }
-                // taller than the track, so it is easy to hit
-                MouseArea {
-                    anchors.fill: parent
-                    anchors.topMargin: -8
-                    anchors.bottomMargin: -8
-                    cursorShape: Qt.PointingHandCursor
-                    function set(x) {
-                        if (Volume.audio)
-                            Volume.audio.volume = Math.max(0, Math.min(1, x / width))
-                    }
-                    onPressed: m => set(m.x)
-                    onPositionChanged: m => { if (pressed) set(m.x) }
-                }
-            }
-            Text {
-                id: volReadout
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                width: 28
-                horizontalAlignment: Text.AlignRight
-                text: Volume.volume.toString()
-                color: Qt.alpha(Theme.fg, 0.6)
-                font.family: Theme.fontFamilyAlt
-                font.pixelSize: Theme.fs(11)
+            onGlyphClicked: {
+                if (Volume.audio)
+                    Volume.audio.muted = !Volume.audio.muted
             }
         }
     }

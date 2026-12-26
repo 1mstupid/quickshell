@@ -81,50 +81,57 @@ Item {
     //   1/2/3/4 mode (Screen/Window/Workspace/Region), t toggle Targets/Clips,
     //   a sys audio, m mic, c cursor, f fps, q quality, e format, d delay, o folder,
     //   Space/r start or stop, j/k navigate target or clip, Enter record target or open clip,
-    //   y copy clip path, l send clip to Luma, x×2 armed delete clip.
+    //   y/^y copy clip file, Y/^⇧Y copy clip path, l send clip to Luma, x×2 armed delete clip.
     function handleKey(event): bool {
         const k = event.key
+        const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+        const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+        const plain = !ctrl && !shift
         const locked = Recorder.recording || Recorder.countingDown
 
-        if (k === Qt.Key_1 && !locked) { Recorder.setMode("screen"); return true }
-        if (k === Qt.Key_2 && !locked) { Recorder.setMode("window"); return true }
-        if (k === Qt.Key_3 && !locked) { Recorder.setMode("workspace"); return true }
-        if (k === Qt.Key_4 && !locked) { Recorder.setMode("region"); return true }
+        if (plain) {
+            if (k === Qt.Key_1 && !locked) { Recorder.setMode("screen"); return true }
+            if (k === Qt.Key_2 && !locked) { Recorder.setMode("window"); return true }
+            if (k === Qt.Key_3 && !locked) { Recorder.setMode("workspace"); return true }
+            if (k === Qt.Key_4 && !locked) { Recorder.setMode("region"); return true }
 
-        if (k === Qt.Key_T) {
-            rightTab = rightTab === "targets" ? "clips" : "targets"
-            Sounds.play("slide")
-            return true
-        }
-        if (k === Qt.Key_A && !locked) {
-            Recorder.systemAudio = !Recorder.systemAudio
-            Sounds.play("toggle")
-            return true
-        }
-        if (k === Qt.Key_M && !locked) {
-            Recorder.micAudio = !Recorder.micAudio
-            Sounds.play("toggle")
-            return true
-        }
-        if (k === Qt.Key_C && !locked) {
-            Recorder.showCursor = !Recorder.showCursor
-            Sounds.play("toggle")
-            return true
-        }
-        if (k === Qt.Key_F && !locked) { Recorder.cycleFps(); return true }
-        if (k === Qt.Key_Q && !locked) { Recorder.cycleQuality(); return true }
-        if (k === Qt.Key_E && !locked) { Recorder.cycleContainer(); return true }
-        if (k === Qt.Key_D && !locked) { Recorder.cycleDelay(); return true }
-        if (k === Qt.Key_O) { Recorder.openFolder(); return true }
-
-        if (k === Qt.Key_Space || k === Qt.Key_R) {
-            if (!locked && Recorder.mode === "window" && currentTargets.length === 0)
+            if (k === Qt.Key_T) {
+                rightTab = rightTab === "targets" ? "clips" : "targets"
+                Sounds.play("slide")
                 return true
-            Recorder.toggle()
-            return true
+            }
+            if (k === Qt.Key_A && !locked) {
+                Recorder.systemAudio = !Recorder.systemAudio
+                Sounds.play("toggle")
+                return true
+            }
+            if (k === Qt.Key_M && !locked) {
+                Recorder.micAudio = !Recorder.micAudio
+                Sounds.play("toggle")
+                return true
+            }
+            if (k === Qt.Key_C && !locked) {
+                Recorder.showCursor = !Recorder.showCursor
+                Sounds.play("toggle")
+                return true
+            }
+            if (k === Qt.Key_F && !locked) { Recorder.cycleFps(); return true }
+            if (k === Qt.Key_Q && !locked) { Recorder.cycleQuality(); return true }
+            if (k === Qt.Key_E && !locked) { Recorder.cycleContainer(); return true }
+            if (k === Qt.Key_D && !locked) { Recorder.cycleDelay(); return true }
+            if (k === Qt.Key_O) { Recorder.openFolder(); return true }
+
+            if (k === Qt.Key_Space || k === Qt.Key_R) {
+                if (!locked && Recorder.mode === "window" && currentTargets.length === 0)
+                    return true
+                Recorder.toggle()
+                return true
+            }
         }
 
         if (rightTab === "targets") {
+            if (!plain)
+                return false
             const n = currentTargets.length
             if (k === Qt.Key_Down || k === Qt.Key_J) {
                 if (n > 0) {
@@ -152,14 +159,14 @@ Item {
         // Clips pane navigation & actions
         const clips = Recorder.recentClips
         const nClips = clips.length
-        if (k === Qt.Key_Down || k === Qt.Key_J) {
+        if (plain && (k === Qt.Key_Down || k === Qt.Key_J)) {
             if (nClips > 0) {
                 clipIdx = Math.min(nClips - 1, clipIdx + 1)
                 clipList.positionViewAtIndex(clipIdx, ListView.Contain)
             }
             return true
         }
-        if (k === Qt.Key_Up || k === Qt.Key_K) {
+        if (plain && (k === Qt.Key_Up || k === Qt.Key_K)) {
             if (clipIdx > 0) {
                 clipIdx -= 1
                 clipList.positionViewAtIndex(clipIdx, ListView.Contain)
@@ -168,7 +175,7 @@ Item {
             }
             return true
         }
-        if (k === Qt.Key_Return || k === Qt.Key_Enter) {
+        if (plain && (k === Qt.Key_Return || k === Qt.Key_Enter)) {
             if (clipIdx >= 0 && clipIdx < nClips)
                 Recorder.openClip(clips[clipIdx].path)
             else
@@ -182,15 +189,20 @@ Item {
             return false
 
         if (k === Qt.Key_Y) {
-            Recorder.copyPath(activeClip.path)
-            flash("Copied path")
+            if (shift) {
+                Recorder.copyPath(activeClip.path)
+                flash("Copied path")
+            } else {
+                Recorder.copyFile(activeClip.path)
+                flash("Copied file")
+            }
             return true
         }
-        if (k === Qt.Key_L) {
+        if (plain && k === Qt.Key_L) {
             Recorder.sendToLuma(activeClip.path)
             return true
         }
-        if (k === Qt.Key_X || k === Qt.Key_Delete) {
+        if (plain && (k === Qt.Key_X || k === Qt.Key_Delete)) {
             Recorder.armOrDelete(activeClip.path)
             return true
         }
@@ -763,8 +775,8 @@ Item {
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: {
-                                        Recorder.copyPath(clipRow.modelData.path)
-                                        page.flash("Copied path")
+                                        Recorder.copyFile(clipRow.modelData.path)
+                                        page.flash("Copied file")
                                     }
                                 }
                             }

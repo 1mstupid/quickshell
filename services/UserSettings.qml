@@ -98,6 +98,8 @@ Singleton {
     property bool clock24: Schema.defaultOf("clock24")
     readonly property string clockFormat: clock24 ? "HH:mm" : "h:mm AP"
     property string clockShows: Schema.defaultOf("clockShows")
+    property bool clockAccent: Schema.defaultOf("clockAccent")
+    property string mediaBarStyle: Schema.defaultOf("mediaBarStyle")
     property bool mediaArt: Schema.defaultOf("mediaArt")
     // workspace indicator variant ("pill", "circle", "numbers", "kanji") and fixed count (1..10)
     property string workspaceStyle: Schema.defaultOf("workspaceStyle")
@@ -121,6 +123,8 @@ Singleton {
     readonly property bool atBottom: barPosition === "bottom"
     // the pill and notch styles as separate islands, rather than one pill or a notch
     property bool islands: Schema.defaultOf("islands")
+    // in notch style with islands on: "nudge" (flush side notches) or "island" (individual floating module pills)
+    property string sideStyle: Schema.defaultOf("sideStyle")
     // the space between them, in px at scale 1
     property real islandGap: Schema.defaultOf("islandGap")
     // notch and bar: the workspaces and the clock sit in the screen's top corners
@@ -139,6 +143,38 @@ Singleton {
     property string lumaPos: Schema.defaultOf("lumaPos")
     property string trayPos: Schema.defaultOf("trayPos")
     property string musicPos: Schema.defaultOf("musicPos")
+    // Launcher preferences (see the Launcher settings page)
+    property bool launcherApps: Schema.defaultOf("launcherApps")
+    property bool launcherWindows: Schema.defaultOf("launcherWindows")
+    property bool launcherFiles: Schema.defaultOf("launcherFiles")
+    property bool launcherCalc: Schema.defaultOf("launcherCalc")
+    property bool launcherMusic: Schema.defaultOf("launcherMusic")
+    property bool launcherClipboard: Schema.defaultOf("launcherClipboard")
+    property bool launcherTray: Schema.defaultOf("launcherTray")
+    property bool launcherActions: Schema.defaultOf("launcherActions")
+    property bool launcherWeb: Schema.defaultOf("launcherWeb")
+    property bool launcherEmoji: Schema.defaultOf("launcherEmoji")
+    property bool launcherShell: Schema.defaultOf("launcherShell")
+    property bool launcherLuma: Schema.defaultOf("launcherLuma")
+    property bool launcherFuzzy: Schema.defaultOf("launcherFuzzy")
+    property bool launcherFrecency: Schema.defaultOf("launcherFrecency")
+    property string launcherEmptyView: Schema.defaultOf("launcherEmptyView")
+    property bool launcherHideRunning: Schema.defaultOf("launcherHideRunning")
+    property bool launcherWebFallback: Schema.defaultOf("launcherWebFallback")
+    property string launcherWebEngine: Schema.defaultOf("launcherWebEngine")
+    property string terminal: Schema.defaultOf("terminal")
+    property string launcherFileRoots: Schema.defaultOf("launcherFileRoots")
+    property bool launcherFileHidden: Schema.defaultOf("launcherFileHidden")
+    property real launcherFileMinChars: Schema.defaultOf("launcherFileMinChars")
+    property real launcherFileMaxResults: Schema.defaultOf("launcherFileMaxResults")
+    property real launcherFileMaxDepth: Schema.defaultOf("launcherFileMaxDepth")
+    property bool launcherFileThumbs: Schema.defaultOf("launcherFileThumbs")
+    property real launcherWidth: Schema.defaultOf("launcherWidth")
+    property real launcherMaxRows: Schema.defaultOf("launcherMaxRows")
+    property string launcherDensity: Schema.defaultOf("launcherDensity")
+    property bool launcherPreview: Schema.defaultOf("launcherPreview")
+    property bool launcherHeaders: Schema.defaultOf("launcherHeaders")
+    property bool launcherHighlights: Schema.defaultOf("launcherHighlights")
     // Luma assistant preferences (see the Luma settings page)
     property string lumaModel: Schema.defaultOf("lumaModel")
     property string lumaStyle: Schema.defaultOf("lumaStyle")
@@ -183,6 +219,111 @@ Singleton {
     property bool hyprShadow: Schema.defaultOf("hyprShadow")
     property bool hyprAnimations: Schema.defaultOf("hyprAnimations")
     property real hyprAnimSpeed: Schema.defaultOf("hyprAnimSpeed")
+
+    // Builds argv to launch the configured default terminal (`terminal`, default "ghostty"),
+    // optionally in `dir` and/or running `cmdArgs` (array of strings, e.g. ["nvim", path]).
+    function terminalCommand(dir, cmdArgs) {
+        const raw = String(root.terminal || "ghostty").trim() || "ghostty"
+        const parts = raw.split(/\s+/).filter(Boolean)
+        const bin = parts[0] || "ghostty"
+        const base = bin.split("/").pop().toLowerCase()
+        const argv = parts.slice()
+        const hasDir = typeof dir === "string" && dir !== ""
+        const hasCmd = Array.isArray(cmdArgs) && cmdArgs.length > 0
+
+        if (base === "ghostty") {
+            // Use `+new-window` so Nix-wrapped Ghostty skips prepending `--config-file=...`
+            // (which Ghostty's loadRecursiveFiles() processes AFTER CLI args, clobbering -e
+            // and --gtk-single-instance) and spawns an instant window via the running D-Bus
+            // daemon with explicit --working-directory before -e.
+            if (!argv.some(a => a.startsWith("+")))
+                argv.push("+new-window")
+            if (hasDir || hasCmd)
+                argv.push("--working-directory=" + (hasDir ? dir : (Quickshell.env("HOME") || "/")))
+            if (hasCmd) {
+                argv.push("-e")
+                for (let i = 0; i < cmdArgs.length; i++) argv.push(cmdArgs[i])
+            }
+        } else if (base === "alacritty") {
+            if (hasDir) { argv.push("--working-directory"); argv.push(dir) }
+            if (hasCmd) {
+                argv.push("-e")
+                for (let i = 0; i < cmdArgs.length; i++) argv.push(cmdArgs[i])
+            }
+        } else if (base === "kitty") {
+            if (hasDir) { argv.push("--directory"); argv.push(dir) }
+            if (hasCmd) {
+                for (let i = 0; i < cmdArgs.length; i++) argv.push(cmdArgs[i])
+            }
+        } else if (base === "foot" || base === "footclient") {
+            if (hasDir) { argv.push("-D"); argv.push(dir) }
+            if (hasCmd) {
+                argv.push("-e")
+                for (let i = 0; i < cmdArgs.length; i++) argv.push(cmdArgs[i])
+            }
+        } else if (base === "wezterm") {
+            if (argv.length === 1) argv.push("start")
+            if (hasDir) { argv.push("--cwd"); argv.push(dir) }
+            if (hasCmd) {
+                argv.push("--")
+                for (let i = 0; i < cmdArgs.length; i++) argv.push(cmdArgs[i])
+            }
+        } else {
+            // Generic fallback (e.g. rex, rio, xterm): workingDirectory sets CWD cleanly.
+            if (hasCmd) {
+                argv.push("-e")
+                for (let i = 0; i < cmdArgs.length; i++) argv.push(cmdArgs[i])
+            }
+        }
+        return argv
+    }
+
+    // Launches the configured default terminal, optionally in `dir` and/or running `cmdArgs`.
+    function openTerminal(dir, cmdArgs) {
+        const argv = terminalCommand(dir, cmdArgs)
+        const hasDir = typeof dir === "string" && dir !== ""
+        if (hasDir)
+            Quickshell.execDetached({ command: argv, workingDirectory: dir })
+        else
+            Quickshell.execDetached(argv)
+    }
+
+    // Opens `filePath` in nvim inside the configured default terminal. Resolves `nvim`
+    // and passes the full session PATH through `env` using absolute paths so daemonized
+    // terminals (such as Ghostty's systemd D-Bus service with a minimal PATH) can locate
+    // `nvim` and all NixOS/user tools. When `seedText` is provided, ensures parent
+    // directories exist and seeds the file with noclobber before launching.
+    function openInEditor(filePath, seedText) {
+        if (!filePath || filePath === "")
+            return
+        const clean = String(filePath).replace(/\/+$/, "")
+        const slash = clean.lastIndexOf("/")
+        const parentDir = slash > 0 ? clean.slice(0, slash) : (Quickshell.env("HOME") || "/")
+        const hasSeed = seedText !== undefined && seedText !== null
+        const termPrefix = terminalCommand(parentDir, ["__LUMIN_CMD__"])
+        const markerIdx = termPrefix.indexOf("__LUMIN_CMD__")
+        const before = markerIdx >= 0 ? termPrefix.slice(0, markerIdx) : termPrefix
+        const script =
+            'p="$1"; do_seed="$2"; seed="$3"; shift 3; ' +
+            'if [ "$do_seed" = "1" ]; then ' +
+                'mkdir -p "$(dirname -- "$p")"; ' +
+                '(set -C; printf "%s" "$seed" > "$p") 2>/dev/null; ' +
+            'fi; ' +
+            'cd "$(dirname -- "$p")" 2>/dev/null || true; ' +
+            'u="${USER:-$(id -un 2>/dev/null)}"; ' +
+            'full_path="$PATH"; ' +
+            'for d in "/etc/profiles/per-user/$u/bin" "$HOME/.nix-profile/bin" "/run/current-system/sw/bin" "$HOME/.local/bin"; do ' +
+                'case ":$full_path:" in *":$d:"*) ;; *) [ -d "$d" ] && full_path="${full_path:+$full_path:}$d" ;; esac; ' +
+            'done; ' +
+            'export PATH="$full_path"; ' +
+            'ed="$(command -v nvim 2>/dev/null || echo nvim)"; ' +
+            'env_bin="$(command -v env 2>/dev/null || echo /usr/bin/env)"; ' +
+            'exec "$@" "$env_bin" "PATH=$full_path" "$ed" "$p"'
+        Quickshell.execDetached(
+            ["sh", "-c", script, "sh", filePath, hasSeed ? "1" : "0", hasSeed ? String(seedText) : ""]
+                .concat(before)
+        )
+    }
 
     // takes the [settings] table; a key that is missing or of the wrong type keeps its default
     function parse(table) {

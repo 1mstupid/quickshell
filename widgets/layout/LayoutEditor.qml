@@ -1147,7 +1147,7 @@ PanelWindow {
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "Undo (^z)"
+                    text: "Undo"
                     color: Theme.accent
                     font.family: Theme.fontFamilySans
                     font.pixelSize: Theme.fs(11)

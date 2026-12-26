@@ -145,11 +145,7 @@ Singleton {
     }
 
     function openFile() {
-        Quickshell.execDetached([
-            "sh", "-c",
-            'mkdir -p "$(dirname "$1")"; [ -f "$1" ] || printf "%s" "$2" > "$1"; exec alacritty -e nvim "$1"',
-            "sh", overridePath, enabled ? currentLua() : HyprGen.generateDisabledStub()
-        ])
+        UserSettings.openInEditor(overridePath, enabled ? currentLua() : HyprGen.generateDisabledStub())
     }
 
     Timer {

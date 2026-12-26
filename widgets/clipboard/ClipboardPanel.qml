@@ -50,8 +50,8 @@ PanelWindow {
     readonly property int previewH: showImagePreview ? 156 : showTextPreview ? 88 : 0
     readonly property int undoH: undoItems !== null ? 30 : 0
 
-    // 12 top + 32 search + 6 + 24 tabs + 8 + list + optional preview + optional undo + 8 + 14 hint + 12 bottom
-    readonly property int chromeH: 116
+    // 12 top + 32 search + 7 + 24 tabs + 7 + list + optional preview + optional undo + 12 bottom
+    readonly property int chromeH: 94
     readonly property int maxPanelH: chromeH + maxVisible * itemH + 164
 
     property real t: 0
@@ -436,6 +436,8 @@ PanelWindow {
                                 root.openEntryExternal(root.currentEntry)
                             else
                                 root.copyEntry(root.currentEntry, shift)
+                        } else if (ctrl && event.key === Qt.Key_Y) {
+                            root.copyEntry(root.currentEntry, shift)
                         } else if (ctrl && event.key === Qt.Key_B) {
                             root.pinEntry(root.currentEntry)
                         } else if (ctrl && event.key === Qt.Key_T) {
@@ -569,8 +571,8 @@ PanelWindow {
                         id: warnLbl
                         anchors.centerIn: parent
                         text: root.clearArmed
-                            ? "Clear unpinned? (^⇧Del)"
-                            : (ClipboardHistory.watcherError !== "" ? ClipboardHistory.watcherError + " · ^r" : "Watcher paused · ^r")
+                            ? "Clear unpinned?"
+                            : (ClipboardHistory.watcherError !== "" ? ClipboardHistory.watcherError : "Watcher paused")
                         color: Theme.alert
                         font.family: Theme.fontFamilySans
                         font.pixelSize: Theme.fs(10)
@@ -604,7 +606,7 @@ PanelWindow {
                     visible: root.shown.length === 0
                     text: ClipboardHistory.entries.length === 0 ? "Nothing copied yet"
                         : root.filterTab === "image" && root.searchQuery === "" ? "No copied images yet"
-                        : root.filterTab === "pinned" && root.searchQuery === "" ? "No pinned clips (^b to pin)"
+                        : root.filterTab === "pinned" && root.searchQuery === "" ? "No pinned clips"
                         : "No matches"
                     color: Theme.fgFaint
                     font.family: Theme.fontFamily
@@ -750,7 +752,7 @@ PanelWindow {
                         }
                     }
 
-                    // Right: Pin glyph + Age timestamp + Enter hint
+                    // Right: Pin glyph + Age timestamp
                     Row {
                         id: rightMeta
                         anchors.right: parent.right
@@ -774,16 +776,6 @@ PanelWindow {
                             font.family: Theme.fontFamilyNum
                             font.pixelSize: Theme.fs(10)
                             font.features: ({ "tnum": 1 })
-                        }
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "↵"
-                            visible: row.sel
-                            color: Theme.fg
-                            opacity: 0.75
-                            font.family: Theme.fontFamilyAlt
-                            font.pixelSize: Theme.fs(12)
                         }
                     }
 
@@ -895,7 +887,7 @@ PanelWindow {
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "Undo (^z)"
+                        text: "Undo"
                         color: Theme.accent
                         font.family: Theme.fontFamilySans
                         font.pixelSize: Theme.fs(10)
@@ -908,18 +900,6 @@ PanelWindow {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: root.performUndo()
                 }
-            }
-
-            // ── 6. Compact Hint Line ───────────────────────────────────────
-            Text {
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                text: root.currentEntry && root.currentEntry.kind === "image"
-                    ? "↵ copy image   ^b pin   ^t drops   ^o open   ^⌫ del   tab filter"
-                    : "↵ copy   ^b pin   ^⌫ del   ^⇧del clear   tab filter   esc close"
-                color: Theme.fgFaint
-                font.family: Theme.fontFamilyAlt
-                font.pixelSize: Theme.fs(10)
             }
         }
     }

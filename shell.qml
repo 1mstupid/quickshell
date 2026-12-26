@@ -33,6 +33,7 @@ import "./widgets/colorscheme"
 import "./widgets/share"
 import "./widgets/tray"
 import "./widgets/music"
+import "./widgets/osd"
 import "./widgets/screenshot"
 
 ShellRoot {
@@ -58,6 +59,8 @@ ShellRoot {
     MusicPanel {}
 
     NotifyStack {}
+
+    EdgeOsd {}
 
     SettingsWindow {}
 

@@ -1,5 +1,6 @@
 import QtQuick
 import "../../services"
+import "../common"
 
 // One setting, from its entry in Settings.js (`def`): a switch for a bool, a slider with its
 // value for a number, a field for a text, the options side by side for a choice. The value is
@@ -30,7 +31,7 @@ Item {
         return value !== def.def
     }
 
-    implicitHeight: isNumber ? 66 : 44
+    implicitHeight: isNumber ? 74 : 44
 
     // Focuses the inline text input when activated from the keyboard.
     function focusField() {
@@ -69,10 +70,10 @@ Item {
         }
     }
 
-    // a number from the position on the track, held to the range and the step
-    function at(x, w) {
-        const f = Math.max(0, Math.min(1, x / w))
-        const stepped = Number((Math.round((def.min + f * (def.max - def.min)) / def.step) * def.step).toFixed(3))
+    // a number from a normalized [0, 1] fraction on the track, held to the range and the step
+    function fromFrac(f) {
+        const clamped = Math.max(0, Math.min(1, f))
+        const stepped = Number((Math.round((def.min + clamped * (def.max - def.min)) / def.step) * def.step).toFixed(3))
         return Math.max(def.min, Math.min(def.max, stepped))
     }
 
@@ -200,42 +201,19 @@ Item {
         font.features: ({ "tnum": 1 })
     }
 
-    Rectangle {
-        id: track
+    // Dragging changes the running value, so the shell follows the hand; the file is written
+    // once, when the pointer goes up.
+    PillSlider {
         visible: row.isNumber
         x: 14
-        y: 40
+        y: 38
         width: parent.width - 28
-        height: 10
-        radius: Theme.r(5)
-        color: Qt.alpha(Theme.fg, 0.10)
-        clip: true
-
-        Rectangle {
-            width: !row.isNumber ? 0 : parent.width * (row.value - row.def.min) / (row.def.max - row.def.min)
-            height: parent.height
-            radius: parent.radius
-            color: Theme.accent
-        }
-    }
-
-    // Dragging changes the running value, so the shell follows the hand; the file is written
-    // once, when the button goes up.
-    MouseArea {
-        enabled: row.isNumber
-        anchors.fill: track
-        anchors.topMargin: -10
-        anchors.bottomMargin: -10
-        cursorShape: Qt.PointingHandCursor
-        onPressed: mouse => {
-            Sounds.play("slide")
-            UserSettings[row.def.key] = row.at(mouse.x, width)
-        }
-        onPositionChanged: mouse => {
-            if (pressed)
-                UserSettings[row.def.key] = row.at(mouse.x, width)
-        }
-        onReleased: UserSettings.set(row.def.key, UserSettings[row.def.key])
-        onCanceled: UserSettings.set(row.def.key, UserSettings[row.def.key])
+        height: 22
+        value: !row.isNumber ? 0
+            : Math.max(0, Math.min(1, (row.value - row.def.min) / Math.max(0.0001, row.def.max - row.def.min)))
+        wheelStep: row.isNumber ? (row.def.step / Math.max(0.0001, row.def.max - row.def.min)) : 0.05
+        accessibleLabel: row.def.label
+        onMoved: f => UserSettings[row.def.key] = row.fromFrac(f)
+        onReleased: f => UserSettings.set(row.def.key, row.fromFrac(f))
     }
 }

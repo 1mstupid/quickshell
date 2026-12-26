@@ -150,11 +150,44 @@ function pillRest(c, m) {
     return c.mid.w + (c.mid.w > 0 && c.end.w > 0 ? m.gap : 0) + c.end.w
 }
 
+// Individual floating module pills for a side in Notch/Pill + Island mode:
+// each enabled module gets its own rounded pill (or perfect circle for compact icons),
+// while self-styled modules (e.g. MediaPill, Network signal ring) keep their own width.
+function sideChips(names, widths, m) {
+    const gap = m.chipGap ?? m.gap
+    const pad = m.chipPad ?? m.pad
+    const chipH = m.chipH ?? 26
+    const stackedClock = !!m.stackedClock
+    const stackedH = m.stackedH ?? chipH
+    const selfStyled = m.selfStyled ?? []
+    const circleModules = m.circleModules ?? ["network", "bluetooth", "recording", "pomo", "luma", "waveArt"]
+    let w = 0
+    const at = {}
+    const chips = []
+    for (const n of names) {
+        if (w > 0)
+            w += gap
+        const self = selfStyled.includes(n)
+        const h = (n === "clock" && stackedClock) ? stackedH : chipH
+        const circle = !self && circleModules.includes(n) && widths[n] <= h - 4
+        const chipW = self ? widths[n] : (circle ? h : widths[n] + 2 * pad)
+        const offset = self ? 0 : Math.round((chipW - widths[n]) / 2)
+        chips.push({ name: n, x: w, w: chipW, h: h, circle: circle, selfStyled: self })
+        at[n] = w + offset
+        w += chipW
+    }
+    return { w: w, at: at, chips: chips }
+}
+
 // The widths of the two ends, padding included (0 with nothing there), and of the
 // center pill. `islands` only matters in the pill style.
 function sizes(widths, sides, style, islands, m) {
-    const left = row(shownOn("left", widths, sides, style, m), widths, m.gap).w
-    const right = row(shownOn("right", widths, sides, style, m), widths, m.gap).w
+    const leftNames = shownOn("left", widths, sides, style, m)
+    const rightNames = shownOn("right", widths, sides, style, m)
+    const leftChipsData = m.sideIslands ? sideChips(leftNames, widths, m) : null
+    const rightChipsData = m.sideIslands ? sideChips(rightNames, widths, m) : null
+    const left = leftChipsData ? leftChipsData.w : row(leftNames, widths, m.gap).w
+    const right = rightChipsData ? rightChipsData.w : row(rightNames, widths, m.gap).w
     const padded = w => w > 0 ? w + 2 * m.pad : 0
     const c = center(widths, sides, style, m)
     let pill
@@ -184,7 +217,13 @@ function sizes(widths, sides, style, islands, m) {
         }
         pill = Math.max(m.minW, content + 2 * m.pad)
     }
-    return { left: padded(left), right: padded(right), pill: pill }
+    return {
+        left: leftChipsData ? left : padded(left),
+        right: rightChipsData ? right : padded(right),
+        pill: pill,
+        leftChips: leftChipsData ? leftChipsData.chips : [],
+        rightChips: rightChipsData ? rightChipsData.chips : []
+    }
 }
 
 // Each shown module's x: in its end, or in the center pill at the width it has now.
@@ -195,8 +234,13 @@ function positions(widths, sides, style, m, pillW, waveW, waveIn) {
         for (const n in r.at)
             x[n] = from + r.at[n]
     }
-    put(row(shownOn("left", widths, sides, style, m), widths, m.gap), m.pad)
-    put(row(shownOn("right", widths, sides, style, m), widths, m.gap), m.pad)
+    if (m.sideIslands) {
+        put(sideChips(shownOn("left", widths, sides, style, m), widths, m), 0)
+        put(sideChips(shownOn("right", widths, sides, style, m), widths, m), 0)
+    } else {
+        put(row(shownOn("left", widths, sides, style, m), widths, m.gap), m.pad)
+        put(row(shownOn("right", widths, sides, style, m), widths, m.gap), m.pad)
+    }
     const c = center(widths, sides, style, m)
     if (style === "pill" && m.pinned) {
         if (c.start > 0)

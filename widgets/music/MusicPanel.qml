@@ -1095,7 +1095,7 @@ PanelWindow {
                             Text {
                                 id: rollLbl
                                 anchors.centerIn: parent
-                                text: "󰑐 Re-roll (r)"
+                                text: "󰑐 Re-roll"
                                 color: Theme.onAccent
                                 font.family: Theme.fontFamilySans
                                 font.pixelSize: Theme.fs(10.5)
@@ -1130,7 +1130,7 @@ PanelWindow {
                             Text {
                                 id: mixLbl
                                 anchors.centerIn: parent
-                                text: "󰒟 Mix (S)"
+                                text: "󰒟 Mix"
                                 color: Theme.fg
                                 font.family: Theme.fontFamilySans
                                 font.pixelSize: Theme.fs(10)
@@ -1199,7 +1199,7 @@ PanelWindow {
                             Text {
                                 id: clrQLbl
                                 anchors.centerIn: parent
-                                text: root.clearQueueArmed ? "Confirm clear (X)" : "Clear (X)"
+                                text: root.clearQueueArmed ? "Confirm clear" : "Clear"
                                 color: root.clearQueueArmed ? Theme.onAlert : Theme.fg
                                 font.family: Theme.fontFamilySans
                                 font.pixelSize: Theme.fs(10)
@@ -1260,7 +1260,7 @@ PanelWindow {
                                 spacing: 6
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: root.selectedUris.length + " sel · a next"
+                                    text: root.selectedUris.length + " selected"
                                     color: Theme.fg
                                     font.family: Theme.fontFamilySans
                                     font.pixelSize: Theme.fs(10)
@@ -1366,14 +1366,6 @@ PanelWindow {
                             color: Theme.fgMuted
                             font.family: Theme.fontFamilySans
                             font.pixelSize: Theme.fs(12)
-                        }
-                        Text {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            visible: root.activeTab === "queue" && MusicService.library.length > 0
-                            text: "Press 1 for Crate or S for a fresh mix"
-                            color: Theme.fgFaint
-                            font.family: Theme.fontFamilySans
-                            font.pixelSize: Theme.fs(10)
                         }
                     }
 

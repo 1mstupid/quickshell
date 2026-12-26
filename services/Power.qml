@@ -29,6 +29,8 @@ Singleton {
     property int _ddcMax: 100
     property bool _readStale: false
 
+    signal brightnessOsdRequested()
+
     function refresh() {
         if (!stateProc.running)
             stateProc.running = true
@@ -94,10 +96,13 @@ Singleton {
     }
 
     // `v` is a percentage (0..100), snapped to the step the screen takes.
-    function setBrightness(v) {
+    function setBrightness(v, showOsd) {
         const level = Math.max(0, Math.min(100, Math.round(v / brightnessStep) * brightnessStep))
-        if (brightnessKnown && level === brightness)
+        if (brightnessKnown && level === brightness) {
+            if (showOsd)
+                brightnessOsdRequested()
             return
+        }
         brightness = level
         brightnessKnown = true
         if (hasBacklight) {
@@ -108,6 +113,21 @@ Singleton {
             // Coalesce drags and key repeats into one DDC/CI write.
             ddcDebounce.restart()
         }
+        if (showOsd)
+            brightnessOsdRequested()
+    }
+
+    function stepBrightness(delta) {
+        const step = Math.max(5, brightnessStep)
+        const minB = hasBacklight ? 1 : 0
+        setBrightness(Math.max(minB, Math.min(100, brightness + delta * step)), true)
+    }
+
+    // qs ipc call power brightnessUp | brightnessDown
+    IpcHandler {
+        target: "power"
+        function brightnessUp(): void { root.stepBrightness(1) }
+        function brightnessDown(): void { root.stepBrightness(-1) }
     }
 
     // One ddcutil at a time, as reads and writes share the monitor's I2C bus;

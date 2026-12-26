@@ -548,6 +548,7 @@ Scope {
         Keys.onPressed: event => {
             const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
             const enter = event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+            const shift = (event.modifiers & Qt.ShiftModifier) !== 0
             if (event.key === Qt.Key_Escape) {
                 if (root.query !== "") {
                     // back to the folder in view, still on the wallpaper that was picked
@@ -555,6 +556,13 @@ Scope {
                     root.query = ""
                     root.currentIndex = Math.max(0, root.browsed.indexOf(keep))
                 } else {
+                    root.close()
+                }
+            } else if (ctrl && event.key === Qt.Key_Y && root.shown.length > 0) {
+                const path = root.shown[root.currentIndex]
+                if (path) {
+                    if (shift) TrayService.copyPaths([path])
+                    else TrayService.copyFiles([path])
                     root.close()
                 }
             } else if (ctrl && event.key === Qt.Key_R) {

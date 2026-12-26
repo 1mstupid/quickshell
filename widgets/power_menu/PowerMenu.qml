@@ -395,16 +395,6 @@ PanelWindow {
                     font.pixelSize: Theme.fs(11)
                     font.features: ({ "tnum": 1 })
                 }
-
-                Text {
-                    anchors.right: parent.right
-                    anchors.rightMargin: 12
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: root.armedIndex === root.selectedIndex ? "↵ confirm" : (root.currentAction.hold ? "hold ↵" : "↵")
-                    color: root.armedIndex === root.selectedIndex ? Theme.alert : Theme.fgFaint
-                    font.family: Theme.fontFamilyAlt
-                    font.pixelSize: Theme.fs(11)
-                }
             }
         }
     }

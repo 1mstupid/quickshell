@@ -25,6 +25,8 @@ Singleton {
     property bool shown: false
     property bool armed: false   // ignore the initial values at startup
 
+    signal changedForOsd()
+
     Timer {
         interval: 1000
         running: true
@@ -41,6 +43,7 @@ Singleton {
         if (!armed) return
         shown = true
         hideTimer.restart()
+        changedForOsd()
     }
 
     onVolumeChanged: poke()

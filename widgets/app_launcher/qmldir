@@ -4,3 +4,4 @@ singleton Calc Calc.qml
 singleton Files Files.qml
 singleton Thumbs Thumbs.qml
 Thumbnail Thumbnail.qml
+LauncherPreview LauncherPreview.qml

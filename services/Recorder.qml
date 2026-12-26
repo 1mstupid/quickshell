@@ -374,10 +374,14 @@ Singleton {
         Quickshell.execDetached(["sh", "-c", 'mkdir -p "$1" && exec xdg-open "$1"', "sh", outputDir])
     }
 
+    function copyFile(path) {
+        if (!path) return
+        TrayService.copyFiles([path])
+    }
+
     function copyPath(path) {
         if (!path) return
-        Sounds.play("done")
-        Quickshell.execDetached(["wl-copy", "--", path])
+        TrayService.copyPaths([path])
     }
 
     // Attaches a recorded clip directly to Luma for bug analysis.

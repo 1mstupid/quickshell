@@ -17,6 +17,7 @@ const GROUPS = [
     { id: "bar", title: "Bar & Island", glyph: "󰍜" },
     { id: "workspaces", title: "Workspaces", glyph: "󰍹" },
     { id: "panels", title: "Panels", glyph: "󰀻" },
+    { id: "launcher", title: "Launcher", glyph: "󰍉" },
     { id: "strip", title: "Strip", glyph: "󰔟" },
     { id: "appearance", title: "Appearance", glyph: "󰏘" },
     { id: "wm", title: "Window Manager", glyph: "󱂬" },
@@ -62,6 +63,10 @@ const SETTINGS = [
                 { value: "bottom", label: "Bottom" }] },
     // the pill split into three: workspaces, clock and the other modules
     { key: "islands", type: "bool", def: true, styles: ["pill", "notch"], group: "bar", label: "Floating islands" },
+    // in notch/pill styles with islands on: side groups can stay grouped ("nudge") or float as individual module pills ("island")
+    { key: "sideStyle", type: "choice", def: "nudge", styles: ["pill", "notch"], requires: "islands", group: "bar", label: "Side style",
+      options: [{ value: "nudge", label: "Nudge" },
+                { value: "island", label: "Island" }] },
     // the space between the islands (pill and notch), so it only shows with them on
     // the filled bar floated off the screen: from its two sides, and from the edge it sits on
     { key: "barOffsetX", type: "number", def: 0, min: 0, max: 800, step: 1, unit: "px", styles: ["bar"], group: "bar", label: "Bar offset X" },
@@ -119,6 +124,53 @@ const SETTINGS = [
     panelPosSetting("trayPos", "Tray panel", "right"),
     panelPosSetting("musicPos", "Music crate", "right"),
 
+    // Launcher: providers, ranking, file search tuning, layout, and web bangs (every source toggleable)
+    { key: "launcherApps", type: "bool", def: true, group: "launcher", label: "Applications" },
+    { key: "launcherWindows", type: "bool", def: true, group: "launcher", label: "Open windows" },
+    { key: "launcherFiles", type: "bool", def: true, group: "launcher", label: "File search" },
+    { key: "launcherCalc", type: "bool", def: true, group: "launcher", label: "Calculator (qalc)" },
+    { key: "launcherMusic", type: "bool", def: true, group: "launcher", label: "MPD music (#)" },
+    { key: "launcherClipboard", type: "bool", def: true, group: "launcher", label: "Clipboard history (%)" },
+    { key: "launcherTray", type: "bool", def: true, group: "launcher", label: "Tray folders & Drops" },
+    { key: "launcherActions", type: "bool", def: true, group: "launcher", label: "Shell actions (!)" },
+    { key: "launcherWeb", type: "bool", def: true, group: "launcher", label: "Web bangs & URLs" },
+    { key: "launcherEmoji", type: "bool", def: true, group: "launcher", label: "Emoji picker (:)" },
+    { key: "launcherShell", type: "bool", def: true, group: "launcher", label: "Shell runner (>)" },
+    { key: "launcherLuma", type: "bool", def: true, group: "launcher", label: "Luma AI handoff (?)" },
+
+    { key: "launcherFuzzy", type: "bool", def: true, group: "launcher", label: "Fuzzy matching" },
+    { key: "launcherFrecency", type: "bool", def: true, group: "launcher", label: "Frecency ranking" },
+    { key: "launcherEmptyView", type: "choice", def: "compact", group: "launcher", label: "Empty query shows",
+      options: [{ value: "compact", label: "Compact" },
+                { value: "recents", label: "Recents" },
+                { value: "actions", label: "Home" }] },
+    { key: "launcherHideRunning", type: "bool", def: true, requires: "launcherApps", group: "launcher", label: "Hide running apps" },
+    { key: "launcherWebFallback", type: "bool", def: true, requires: "launcherWeb", group: "launcher", label: "Fallback web search" },
+    { key: "launcherWebEngine", type: "choice", def: "google", requires: "launcherWeb", group: "launcher", label: "Default search engine",
+      options: [{ value: "google", label: "Google" },
+                { value: "ddg", label: "DDG" },
+                { value: "kagi", label: "Kagi" },
+                { value: "brave", label: "Brave" }] },
+    // Shell-wide default terminal emulator used by Launcher, Luma, Journal, and Hyprland file actions.
+    { key: "terminal", type: "text", def: "ghostty", group: "launcher", label: "Default terminal" },
+
+    { key: "launcherFileRoots", type: "text", def: "~", requires: "launcherFiles", group: "launcher", label: "File search roots" },
+    { key: "launcherFileHidden", type: "bool", def: false, requires: "launcherFiles", group: "launcher", label: "Include hidden files" },
+    { key: "launcherFileMinChars", type: "number", def: 2, min: 1, max: 5, step: 1, unit: "ch", requires: "launcherFiles", group: "launcher", label: "Min file query length" },
+    { key: "launcherFileMaxResults", type: "number", def: 40, min: 10, max: 100, step: 5, unit: "", requires: "launcherFiles", group: "launcher", label: "Max file results" },
+    { key: "launcherFileMaxDepth", type: "number", def: 6, min: 1, max: 12, step: 1, unit: "", requires: "launcherFiles", group: "launcher", label: "Max file depth" },
+    { key: "launcherFileThumbs", type: "bool", def: true, requires: "launcherFiles", group: "launcher", label: "File thumbnails" },
+
+    { key: "launcherWidth", type: "number", def: 460, min: 360, max: 720, step: 20, unit: "px", group: "launcher", label: "Panel width" },
+    { key: "launcherMaxRows", type: "number", def: 7, min: 4, max: 12, step: 1, unit: "", group: "launcher", label: "Max visible rows" },
+    { key: "launcherDensity", type: "choice", def: "normal", group: "launcher", label: "Row density",
+      options: [{ value: "compact", label: "Compact" },
+                { value: "normal", label: "Normal" },
+                { value: "comfortable", label: "Comfy" }] },
+    { key: "launcherPreview", type: "bool", def: true, group: "launcher", label: "Split preview pane" },
+    { key: "launcherHeaders", type: "bool", def: true, group: "launcher", label: "Section headers" },
+    { key: "launcherHighlights", type: "bool", def: true, group: "launcher", label: "Match highlights" },
+
     // the shape and type of the shell, apart from its colours (Skins.js lists them)
     { key: "skin", type: "choice", def: "default", group: "appearance", label: "Skin",
       options: [{ value: "default", label: "Default" },
@@ -164,7 +216,11 @@ const SETTINGS = [
     { key: "hyprAnimations", type: "bool", def: true, requires: "hyprOverrides", group: "wm", label: "Animations" },
     { key: "hyprAnimSpeed", type: "number", def: 1.0, min: 0.5, max: 2.0, step: 0.1, unit: "x", requires: ["hyprOverrides", "hyprAnimations"], group: "wm", label: "Animation speed" },
 
-    // the bar's media module: the cover in a round frame with the track's progress round it
+    // the bar's media module: Auto (wave in center, compact pill on side islands), always Wave, or always Pill
+    { key: "mediaBarStyle", type: "choice", def: "auto", group: "media", label: "Bar media style",
+      options: [{ value: "auto", label: "Auto" },
+                { value: "wave", label: "Wave" },
+                { value: "pill", label: "Pill" }] },
     { key: "mediaArt", type: "bool", def: false, group: "media", label: "Album art" },
 
     // workspaces indicator style and count
@@ -177,9 +233,12 @@ const SETTINGS = [
 
     // 12 or 24 hours on the clocks (the bar and the lock screen)
     { key: "clock24", type: "bool", def: false, group: "clock", label: "24-hour clock" },
-    // what the bar's clock shows: the time (a right click flips it to the date), or both
+    // what the bar's clock shows: time only (right-click flips to date), inline time & date, or 2-line stacked
     { key: "clockShows", type: "choice", def: "time", group: "clock", label: "Bar clock shows",
-      options: [{ value: "time", label: "Time" }, { value: "both", label: "Time and date" }] },
+      options: [{ value: "time", label: "Time" },
+                { value: "both", label: "Inline" },
+                { value: "stacked", label: "Stacked" }] },
+    { key: "clockAccent", type: "bool", def: true, group: "clock", label: "Accent time" },
     { key: "dateFormat", type: "choice", def: "ddd d MMM", group: "clock", label: "Date format",
       options: [{ value: "ddd d MMM", label: "Fri 11 Dec" },
                 { value: "d MMM", label: "11 Dec" },

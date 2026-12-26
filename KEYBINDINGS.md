@@ -1,0 +1,289 @@
+# Lumin Quickshell Keybindings & IPC Reference
+
+Complete keyboard shortcut and `qs ipc call` reference for every panel and widget in Lumin.
+
+---
+
+## Global IPC Commands (`qs ipc call …`)
+
+| Command | Action |
+|---|---|
+| `qs ipc call applauncher toggle` | Toggle App Launcher |
+| `qs ipc call clipboard toggle` | Toggle Clipboard History |
+| `qs ipc call tray toggle` | Toggle Tray Panel |
+| `qs ipc call music toggle` \| `crate` \| `queue` | Toggle Music Panel (or jump straight to Crate / Queue) |
+| `qs ipc call luma toggle` \| `toggleWindow` | Toggle Luma overlay panel / floating window |
+| `qs ipc call screenshot capture` | Start frozen Screenshot & Study Lens overlay |
+| `qs ipc call wallpapers toggle` \| `random` | Toggle Wallpaper Picker / apply random wallpaper |
+| `qs ipc call colorschemes toggle` \| `toggleMode` | Toggle Colorscheme Picker / flip Light & Dark mode |
+| `qs ipc call drawer toggle` | Toggle Control Center Drawer |
+| `qs ipc call powermenu toggle` | Toggle Power Menu |
+| `qs ipc call settings toggle` \| `show` \| `hide` | Toggle Settings Window |
+| `qs ipc call layout toggle` | Toggle Desktop & Edge Widget Layout Editor |
+| `qs ipc call focusnotch toggle` | Toggle Focus Notch panel |
+| `qs ipc call quota inspect` \| `next` \| `toggle` \| `refresh` | Inspect AI Quota callout / cycle rings / show-hide / refresh |
+| `qs ipc call bar toggle` | Show or hide the bar |
+| `qs ipc call pill toggle` | Switch bar style between `notch` and `pill` |
+| `qs ipc call overview toggle` | Toggle Hyprland overview (`hyprexpo`) |
+| `qs ipc call focusmode toggle` \| `on` \| `off` \| `forceOff` | Control distraction-free Focus Mode |
+| `qs ipc call power brightnessUp` \| `brightnessDown` | Step screen brightness up / down and show vertical edge OSD |
+| `qs ipc call osd volume` \| `brightness` \| `hide` | Show or hide the vertical edge OSD |
+| `qs ipc call lock lock` | Lock the session |
+
+---
+
+## App Launcher
+
+Prefixes (every provider is toggleable in **Settings → Launcher**):
+- `:` emoji · `>` shell command (+ history) · `?` Luma AI · `!` shell actions & custom aliases
+- `@` open windows · `#` MPD music · `%` clipboard history · `f ` files only · `~/` or `/` browse folder
+- `<bang> <query>` web search (`g`, `ddg`, `k`, `br`, `yt`, `gh`, `nix`, `no`, `hm`, `aw`, `w`, `r`, `mdn`, `cr`, `npm`, `maps`, `tr`, plus `~/.local/xdg/config/launcher-bangs.json`) · direct URLs · math (`qalc`)
+
+| Key | Action |
+|---|---|
+| `↑` / `↓`, `Tab` / `Shift+Tab`, `Ctrl+j/k`, `Ctrl+n/p` | Move selection |
+| `PgUp` / `PgDn`, `Ctrl+d`, `Ctrl+u` (empty input) | Jump a page (`Ctrl+u` with text clears before cursor) |
+| `Home` / `End` (empty or with `Ctrl`) | Jump to top / bottom |
+| `Enter` | Primary action (launch app / focus window / open file or browse dir / play music / copy clip, calc or emoji / run action or command / open URL / ask Luma) |
+| `Shift+Enter` | Secondary action (new app instance on window / queue next on music / copy plain on clipboard / open in terminal on file / ask Luma in background) |
+| `Ctrl+Enter` | Browse file's parent folder or Tray folder / append track to music queue / open clipboard item externally |
+| `Ctrl+y` / `Ctrl+c` (no text selected) | Copy file URI (`text/uri-list`), clipboard item, Tray shelf files, URL, calc, or emoji |
+| `Ctrl+Shift+Y` | Copy plain file path or plain text |
+| `Ctrl+t` | Stage file or clipboard image/files in Tray `Drops` |
+| `Ctrl+e` (on file) | Open file in `nvim` (via default terminal) |
+| `Ctrl+o` (on file) | Open file's directory in default terminal (`ghostty`) |
+| `Ctrl+Shift+P` | Toggle split preview pane live |
+| `Backspace` (in browse mode, empty query) | Go up one directory |
+| `Esc` | Leave folder browse mode, or close launcher |
+
+---
+
+## Clipboard History
+
+| Key | Action |
+|---|---|
+| Type | Live search across previews, snippets, and item kinds |
+| `↑` / `↓`, `Ctrl+j/k`, `Ctrl+n/p` | Move selection |
+| `PgUp` / `PgDn`, `Ctrl+d`, `Ctrl+u` | Page down / up (`Ctrl+u` with text clears query) |
+| `Home` / `End` (empty or with `Ctrl`) | Jump to first / last entry |
+| `Tab` / `Shift+Tab` | Cycle filter tabs (`All` / `Text` / `Images` / `Pinned`) |
+| `Ctrl+1`–`4` | Jump directly to filter tab 1–4 |
+| `Enter` / `Ctrl+y` | Copy selected entry back to clipboard (preserving MIME/file URI/image) |
+| `Shift+Enter` / `Ctrl+Shift+Y` | Copy plain text/paths (`Shift+Enter` opens external for images) |
+| `Ctrl+b` | Pin / unpin selected entry |
+| `Ctrl+t` | Stage selected image or files to Tray `Drops` |
+| `Ctrl+o` | Open selected image, link, or files externally |
+| `Ctrl+r` | Sync and restart Wayland clipboard watchers |
+| `Ctrl+Del` / `Ctrl+Backspace` (empty query) | Delete selected entry |
+| `Ctrl+Shift+Del` (twice) | Arm & confirm Clear Unpinned |
+| `Ctrl+z` (empty query) / `Ctrl+Shift+z` | Undo recent delete / clear (5s window) |
+| `Esc` | Disarm clear, clear search, or close panel |
+
+---
+
+## Tray Panel
+
+| Key | Action |
+|---|---|
+| `h/j/k/l` or Arrows | Navigate shelves, Recent strip, or 2D file grid |
+| `Shift` + `h/j/k/l` / Arrows | Range-select files in grid |
+| `g` / `G` (`Home` / `End`), `PgUp` / `PgDn` / `Ctrl+u` | Jump to start / end / page |
+| `1`–`9` | Jump straight into Folder / Shelf #1–#9 |
+| `Tab` / `Shift+Tab` | Swap Folders ↔ Recent (overview), or cycle shelves (drill-in) |
+| `/` or `Ctrl+f` | Focus search bar |
+| `Space` | Toggle multi-select on file & advance cursor (opens card on Folders) |
+| `Enter` / `o` | Open folder/shelf, enter subdir (preserving multi-select), or open files |
+| `Shift+O` | Open current folder/card in external file manager |
+| `Backspace` / `-` | Step up one directory or return to overview |
+| `y` / `Ctrl+y` / `Ctrl+c` | Copy selected (or focused) files as `text/uri-list` (`Ctrl+y` also works in search) |
+| `Shift+Y` / `Ctrl+Shift+Y` | Copy plain file paths |
+| `d` / `Ctrl+d` | Stage selected files into `Drops` |
+| `m` | Open Send-to-folder/shelf popover (`Tab` toggles Copy/Move, `1`–`9` picks target) |
+| `t` | Send selected files via Taildrop |
+| `a` / `Ctrl+a` | Select all visible files |
+| `u` | Clear multi-selection |
+| `f` | Toggle Media-only filter |
+| `s` | Cycle sort mode |
+| `p` | Pin / unpin Tray panel open |
+| `r` | Refresh folders |
+| `+` / `n` | Open Pin Folder popover (`Tab` completes directory path / switches to New Shelf) |
+| `Shift+N` | Open New Drop Shelf popover |
+| `x` / `Del` | Remove from shelf, or two-tap arm & confirm Trash for real files |
+| `Ctrl+z` | Undo recent removal (5s window) |
+| `Esc` | Close popover, disarm trash, step up directory, clear selection, or hide panel |
+
+---
+
+## Music Crate & Library
+
+| Key | Action |
+|---|---|
+| `1`–`4`, `Tab` / `Shift+Tab` | Switch tabs (`Crate`, `Folders`, `Artists`, `Queue`) |
+| `/` or `Ctrl+f` | Focus search / queue filter |
+| `h/j/k/l` or Arrows | Navigate cover grid or track list |
+| `r` | Re-roll fresh Crate selection (weighted away from recent tracks) |
+| `Ctrl+r` | Re-index MPD library |
+| `Shift+S` | Shuffle-mix current context into queue |
+| `v` | Toggle Grid ↔ List view |
+| `Space` | Toggle multi-select on track & advance cursor |
+| `u` | Clear multi-selection |
+| `Enter` / `o` | Play track or enter folder / artist |
+| `a` / `Shift+Enter` | Queue next |
+| `e` | Append to end of queue |
+| `Backspace` / `-` | Go up folder / back to artists list |
+| `p` | Play / Pause |
+| `[` / `]` | Previous / Next track |
+| `<` / `>` (`Shift+,` / `Shift+.`) | Seek −10s / +10s |
+| `z` / `Shift+R` | Toggle MPD Random / Repeat |
+| `.` / `c` (Queue tab) | Jump to currently playing track |
+| `x` / `d` / `Del` (Queue tab) | Remove focused track from queue |
+| `Shift+X` (Queue tab, twice) | Arm & confirm Clear Queue |
+| `Shift+J` / `Shift+K` (Queue tab) | Reorder track down / up in queue |
+| `Esc` | Clear search, step up, clear selection, or close panel |
+
+---
+
+## Luma Assistant
+
+Inline directives in prompt: `@clip` · `@screen` · `@watch 8s` · `@run` · `@cmd`.
+
+| Key | Action |
+|---|---|
+| `Enter` | Send prompt |
+| `Shift+Enter` | Insert newline |
+| `↑` / `↓` (empty prompt) | Scroll conversation feed |
+| `Ctrl+v` | Smart paste (files, images, or long text attach as chips) |
+| `Ctrl+Shift+v` | Force-attach clipboard as chip |
+| `Ctrl+k` | Toggle Context Inspector & Pinned Memory drawer |
+| `Ctrl+d` | Detach to floating Hyprland window / dock back to panel |
+| `Ctrl+y` / `Ctrl+c` (no text selected) | Copy latest answer |
+| `Ctrl+s` | Save latest answer as a note to vault |
+| `Ctrl+z` (empty prompt) / `Ctrl+Shift+z` | Undo last applied action (todo/workspaces/toggle) |
+| `Ctrl+l` (twice) | Arm & confirm Clear conversation |
+| `Ctrl+x` (while busy) | Cancel active request |
+| `Esc` | Close context drawer, or hide overlay panel |
+
+---
+
+## Screenshot & Study Lens
+
+| Key | Action |
+|---|---|
+| `r` / `w` / `s` | Switch mode: Region / Window / Full Screen |
+| `g` | Enter 2×2 Quadrant Bisect mode (`1`–`4` narrow, `Backspace` pop, `g`/`Enter`/`Space` lock box) |
+| `h/j/k/l` or Arrows | Move selection box (Region) or cycle windows (Window mode) |
+| `Alt` + `h/j/k/l` or Arrows | Resize selection box (`Shift` = 8px fine, default = 24px, `Ctrl` = 96px coarse) |
+| `Tab` / `Shift+Tab` | Cycle open windows on active screen |
+| `m` / `]` / `[` | Switch active monitor (multi-screen) |
+| `Enter` | Save screenshot |
+| `c` / `y` | Copy screenshot to clipboard |
+| `e` | Open screenshot in editor |
+| `1` / `2` / `3` | Send selection to Luma Study Lens: Hint / Explain / LaTeX |
+| `a` / `?` / `/` | Open inline custom question prompt for Luma (`Enter` send, `Esc` back) |
+| `Esc` | Exit quadrant grid, or cancel screenshot |
+
+---
+
+## Wallpaper & Colorscheme Pickers
+
+| Key | Action |
+|---|---|
+| Type | Live fuzzy search (no focus click needed) |
+| `←` / `→` (or `↑` / `↓`), `Ctrl+h/j/k/l`, `Ctrl+n/p` | Move selection with live preview |
+| `Home` / `End` | Jump to first / last match |
+| `Backspace` / `Ctrl+Backspace` | Delete char / delete word |
+| `Enter` | Apply selected wallpaper or colorscheme |
+| `Ctrl+m` / `Ctrl+t` (Colorscheme) | Toggle Light / Dark live preview |
+| `Ctrl+r` (Wallpaper) | Apply random wallpaper from active pool |
+| `Ctrl+y` / `Ctrl+Shift+Y` (Wallpaper) | Copy highlighted wallpaper file URI / plain path and close |
+| `Esc` | Clear search query, or cancel & restore snapshot |
+
+---
+
+## Power Menu
+
+| Key | Action |
+|---|---|
+| `↑` / `↓`, `j` / `k`, `Tab` / `Shift+Tab` | Move selection (`Suspend`, `Lock`, `Reboot`, `Power off`) |
+| `Enter` / `Space` | Trigger `Lock` immediately; hold 1s (or tap twice within 3s) for `Suspend` / `Reboot` / `Power off` |
+| `Esc` | Disarm pending confirmation, or close menu |
+
+---
+
+## Control Center Drawer
+
+| Key | Action |
+|---|---|
+| `1`–`4` | Jump to section: Stateful rows / Quick toggles / Sliders / Power profile |
+| `h/j/k/l` or Arrows | Navigate controls or adjust sliders / power profile |
+| `Enter` / `Space` | Toggle or activate focused control |
+| `→` / `l` / `e` / `o` | Expand sub-panel (Wi-Fi, Bluetooth, VPN, Focus, Per-app mixer) |
+| `m` | Mute / unmute audio |
+| `Backspace` / `←` / `h` / `Esc` | Leave sub-panel, or close drawer |
+
+---
+
+## Focus Notch
+
+| Key | Action |
+|---|---|
+| `Tab` / `Shift+Tab` | Step across tabs & subpages (`Home`, `Work: Day/Week/Focus`, `Ports`, `Usage: Day/Week/Month`, `Share`, `Buds`, `Record`) |
+| `Space` (Home) | Play / Pause media |
+| `n` / `→`, `p` / `←` (Home) | Next / Previous track |
+| `>` / `<` (`Shift+.` / `Shift+,`, Home) | Seek +10s / −10s |
+| `q` / `s` (Home) | Toggle MPD Queue subview (`j/k` move, `J/K` reorder, `Enter` play, `d/x` remove, `r/z/y` modes) |
+| `o` (Home) | Toggle Audio Output subview |
+| `a` (Home) | Jump to Day tab & focus add-task input |
+| `f` (Home) | Start focusing on next agenda item |
+| `c` (Home, twice) | Arm & confirm Clear All notifications |
+| `y` / `Ctrl+y` (Share & Record clips) | Copy selected file / recording clip as `text/uri-list` (`Shift+Y` / `Ctrl+Shift+Y` for plain path) |
+| `Esc` | Leave subview, or close Focus Notch |
+
+---
+
+## Settings Window & Bar Layout (`BarOrder`)
+
+| Key | Action |
+|---|---|
+| `Tab` / `Shift+Tab` | Switch settings pages |
+| `j` / `k` or `↑` / `↓` | Move between setting rows (on **Bar & Island**, stepping past the last row enters **Module order**) |
+| `h` / `l` or `←` / `→` | Step choices / sliders (`Shift` = 5× slider step) |
+| `Enter` / `Space` | Toggle switch, cycle choice, or focus text input |
+| `r` | Reset focused setting to default |
+| `Ctrl+z` | Undo recent setting reset (5s window) |
+| `m` (Bar & Island page) | Toggle focus between settings list and **Module order** |
+| **In Module order:** `h/l` / `j/k` | Select chip in lane / jump between `Left`, `Center`, `Right` lanes |
+| **In Module order:** `Space` / `Enter` | Grab or drop chip (`h/l` reorders, `j/k` or `1`–`3` switches lane) |
+| **In Module order:** `Shift+h/j/k/l` or `1`–`3` | Instant reorder or move chip to `Left` / `Center` / `Right` |
+| **In Module order:** `r` / `Shift+R` | Reset focused module's side to `auto` / reset full `barOrder` to `auto` |
+| `Esc` | Drop grabbed chip in Module order, exit text input, or close Settings |
+
+---
+
+## Desktop & Edge Widget Layout Editor
+
+| Key | Action |
+|---|---|
+| `d` | Toggle focus between Canvas (placed widgets) and Toggle Dock |
+| `Tab` / `Shift+Tab` | Cycle visible widgets (Canvas) or dock items (Dock) |
+| `h/j/k/l` or Arrows | Move desktop widget (`Shift` = 5×); on **edge widgets**, `h/l` flips Left/Right edge and `j/k` slides vertically |
+| `1`–`4` | Snap to corners (`top-left`, `top-right`, `bottom-left`, `bottom-right`), or top/bottom of Left/Right edge |
+| `+` / `-` | Scale scalable widgets (`clock`, `lyrics`, `media`, image frames) |
+| `s` | Cycle widget shape (`media`, `clock`, image frames) |
+| `f` / `p` | Add image frame from clipboard / replace image on focused frame |
+| `x` / `Del` | Hide widget or remove image frame |
+| `Ctrl+z` / `u` | Undo removed image frame (5s window) |
+| `Esc` | Exit Layout Editor |
+
+---
+
+## AI Quota Edge Widget
+
+Trigger via `qs ipc call quota inspect` (toggle) or `qs ipc call quota next` (open & cycle).
+
+| Key | Action |
+|---|---|
+| `j` / `k`, `↑` / `↓`, `Tab` / `Shift+Tab` | Step between model group rings |
+| `1`–`9` | Jump directly to ring #1–#9 |
+| `r` | Refresh quota snapshot |
+| `Esc` / `Enter` / `q` | Dismiss callout |

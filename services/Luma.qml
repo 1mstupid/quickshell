@@ -328,16 +328,12 @@ Singleton {
     function openPinsInNvim() {
         if (pins.length === 0)
             pinsFile.setText(LumaParse.serializePins([]))
-        Quickshell.execDetached(["alacritty", "-e", "nvim", pinsPath])
+        UserSettings.openInEditor(pinsPath)
     }
 
     // Initializes luma-commands.txt with noclobber (never overwrites existing edits) and opens it in nvim.
     function openCommandPolicyInNvim() {
-        Quickshell.execDetached([
-            "sh", "-c",
-            'mkdir -p "$(dirname "$2")"; (set -C; printf "%s" "$1" > "$2") 2>/dev/null; exec alacritty -e nvim "$2"',
-            "sh", LumaParse.defaultCommandPolicyText(), commandPolicyPath
-        ])
+        UserSettings.openInEditor(commandPolicyPath, LumaParse.defaultCommandPolicyText())
     }
 
     // Runs an allowed or explicitly confirmed command in $HOME and attaches combined output to the entry.

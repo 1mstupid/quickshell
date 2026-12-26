@@ -713,11 +713,18 @@ Item {
                     event.accepted = true
                     return
                 }
+                if ((root.tab === "share" || root.tab === "record")
+                        && (event.modifiers === Qt.NoModifier
+                            || event.modifiers === Qt.ShiftModifier
+                            || event.modifiers === Qt.ControlModifier
+                            || event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier))
+                        && (root.tab === "share" ? sharePage.handleKey(event) : recordPage.handleKey(event))) {
+                    event.accepted = true
+                    return
+                }
                 if (event.modifiers === Qt.NoModifier) {
                     if ((root.tab === "focus" && focusPage.handleKey(event))
-                            || (root.tab === "ports" && portsPage.handleKey(event))
-                            || (root.tab === "share" && sharePage.handleKey(event))
-                            || (root.tab === "record" && recordPage.handleKey(event))) {
+                            || (root.tab === "ports" && portsPage.handleKey(event))) {
                         event.accepted = true
                         return
                     }

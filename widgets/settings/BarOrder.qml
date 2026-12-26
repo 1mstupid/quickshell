@@ -39,6 +39,220 @@ Item {
     readonly property var order: UserSettings.barOrder === "auto" ? [] : UserSettings.barOrder.split(",")
     readonly property var lanes: BarLayout.lanes(sides, on, UserSettings.barStyle, order)
 
+    // Keyboard focus & grab state (driven by SettingsWindow on the Bar & Island page).
+    property bool kbActive: false
+    property string kbSelected: ""
+    property bool kbGrabbed: false
+
+    signal requestLeaveUp()
+    signal focusMoved()
+
+    function laneOf(name) {
+        for (const s of sideNames)
+            if (lanes[s].includes(name))
+                return s
+        return ""
+    }
+
+    function hasChips() {
+        return lanes.left.length + lanes.center.length + lanes.right.length > 0
+    }
+
+    function ensureSelection() {
+        if (kbSelected !== "" && laneOf(kbSelected) !== "")
+            return true
+        for (const s of sideNames) {
+            if (lanes[s].length > 0) {
+                kbSelected = lanes[s][0]
+                return true
+            }
+        }
+        kbSelected = ""
+        kbGrabbed = false
+        return false
+    }
+
+    function enterFromTop() {
+        kbGrabbed = false
+        for (const s of sideNames) {
+            if (lanes[s].length > 0) {
+                kbSelected = lanes[s][0]
+                focusMoved()
+                return true
+            }
+        }
+        return false
+    }
+
+    function focusedBounds() {
+        const s = laneOf(kbSelected)
+        if (s === "")
+            return { top: 0, bottom: implicitHeight }
+        return { top: tops[s] - headerH, bottom: tops[s] + boxH(s) }
+    }
+
+    function moveWithinLane(name, delta) {
+        const side = laneOf(name)
+        if (!side || BarLayout.fixed(name, side))
+            return false
+        const free = lanes[side].filter(n => !BarLayout.fixed(n, side))
+        const curK = free.indexOf(name)
+        if (curK < 0)
+            return false
+        const nextK = Math.max(0, Math.min(free.length - 1, curK + delta))
+        if (nextK === curK)
+            return false
+        const order = BarLayout.placed(ed.sides, ed.on, UserSettings.barStyle,
+            ed.order, name, side, nextK)
+        Sounds.play("slide")
+        UserSettings.set("barOrder", order)
+        focusMoved()
+        return true
+    }
+
+    function moveToLane(name, targetSide) {
+        const curSide = laneOf(name)
+        if (!curSide || curSide === targetSide)
+            return false
+        const targetFree = lanes[targetSide].filter(n => !BarLayout.fixed(n, targetSide))
+        const order = BarLayout.placed(ed.sides, ed.on, UserSettings.barStyle,
+            ed.order, name, targetSide, targetFree.length)
+        Sounds.play("toggle")
+        UserSettings.set(name + "Side", targetSide)
+        UserSettings.set("barOrder", order)
+        kbSelected = name
+        focusMoved()
+        return true
+    }
+
+    function stepLane(delta) {
+        const curSide = laneOf(kbSelected)
+        if (!curSide)
+            return false
+        const curIdx = sideNames.indexOf(curSide)
+        const curSlot = Math.max(0, lanes[curSide].indexOf(kbSelected))
+        for (let i = curIdx + delta; i >= 0 && i < sideNames.length; i += delta) {
+            const s = sideNames[i]
+            if (lanes[s].length > 0) {
+                kbSelected = lanes[s][Math.min(curSlot, lanes[s].length - 1)]
+                Sounds.play("slide")
+                focusMoved()
+                return true
+            }
+        }
+        if (delta < 0) {
+            requestLeaveUp()
+            return true
+        }
+        return false
+    }
+
+    function handleKey(event): bool {
+        if (!ensureSelection())
+            return false
+        const k = event.key
+        const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+
+        if (k === Qt.Key_Space || k === Qt.Key_Return || k === Qt.Key_Enter) {
+            kbGrabbed = !kbGrabbed
+            Sounds.play("toggle")
+            focusMoved()
+            return true
+        }
+
+        if (k === Qt.Key_R) {
+            if (shift) {
+                if (UserSettings.barOrder !== "auto") {
+                    Sounds.play("toggle")
+                    UserSettings.set("barOrder", "auto")
+                    focusMoved()
+                }
+            } else {
+                const key = kbSelected + "Side"
+                if (UserSettings[key] !== "auto") {
+                    Sounds.play("toggle")
+                    UserSettings.set(key, "auto")
+                    focusMoved()
+                }
+            }
+            return true
+        }
+
+        if (kbGrabbed) {
+            if (k === Qt.Key_Left || k === Qt.Key_H) { moveWithinLane(kbSelected, -1); return true }
+            if (k === Qt.Key_Right || k === Qt.Key_L) { moveWithinLane(kbSelected, 1); return true }
+            if (k === Qt.Key_Up || k === Qt.Key_K) {
+                const idx = sideNames.indexOf(laneOf(kbSelected))
+                if (idx > 0) moveToLane(kbSelected, sideNames[idx - 1])
+                return true
+            }
+            if (k === Qt.Key_Down || k === Qt.Key_J) {
+                const idx = sideNames.indexOf(laneOf(kbSelected))
+                if (idx >= 0 && idx < sideNames.length - 1) moveToLane(kbSelected, sideNames[idx + 1])
+                return true
+            }
+            if (k === Qt.Key_1) { moveToLane(kbSelected, "left"); return true }
+            if (k === Qt.Key_2) { moveToLane(kbSelected, "center"); return true }
+            if (k === Qt.Key_3) { moveToLane(kbSelected, "right"); return true }
+            return false
+        }
+
+        // Browse mode (Shift + direction performs an instant move without toggling Grab)
+        if (k === Qt.Key_Left || k === Qt.Key_H) {
+            if (shift) { moveWithinLane(kbSelected, -1); return true }
+            const list = lanes[laneOf(kbSelected)]
+            const idx = list.indexOf(kbSelected)
+            if (idx > 0) {
+                kbSelected = list[idx - 1]
+                Sounds.play("slide")
+                focusMoved()
+            }
+            return true
+        }
+        if (k === Qt.Key_Right || k === Qt.Key_L) {
+            if (shift) { moveWithinLane(kbSelected, 1); return true }
+            const list = lanes[laneOf(kbSelected)]
+            const idx = list.indexOf(kbSelected)
+            if (idx >= 0 && idx < list.length - 1) {
+                kbSelected = list[idx + 1]
+                Sounds.play("slide")
+                focusMoved()
+            }
+            return true
+        }
+        if (k === Qt.Key_Up || k === Qt.Key_K) {
+            if (shift) {
+                const idx = sideNames.indexOf(laneOf(kbSelected))
+                if (idx > 0) moveToLane(kbSelected, sideNames[idx - 1])
+                return true
+            }
+            return stepLane(-1)
+        }
+        if (k === Qt.Key_Down || k === Qt.Key_J) {
+            if (shift) {
+                const idx = sideNames.indexOf(laneOf(kbSelected))
+                if (idx >= 0 && idx < sideNames.length - 1) moveToLane(kbSelected, sideNames[idx + 1])
+                return true
+            }
+            return stepLane(1)
+        }
+        if (k === Qt.Key_1) { moveToLane(kbSelected, "left"); return true }
+        if (k === Qt.Key_2) { moveToLane(kbSelected, "center"); return true }
+        if (k === Qt.Key_3) { moveToLane(kbSelected, "right"); return true }
+        return false
+    }
+
+    onKbActiveChanged: {
+        if (!kbActive)
+            kbGrabbed = false
+        else
+            ensureSelection()
+    }
+    onLanesChanged: {
+        if (kbActive)
+            ensureSelection()
+    }
+
     // the chip in hand: where it came from, the lane it is over, where it would land among
     // the movable chips there, and where it is
     property string dragName: ""
@@ -140,6 +354,9 @@ Item {
                 Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                 radius: Theme.r(10)
                 color: Qt.alpha(Theme.fg, laneBox.target ? 0.1 : 0.05)
+                border.width: (ed.kbActive && ed.kbGrabbed && ed.laneOf(ed.kbSelected) === laneBox.modelData)
+                    ? Theme.bw(1) : 0
+                border.color: Qt.alpha(Theme.accent, 0.45)
                 Behavior on color { ColorAnimation { duration: 120 } }
 
                 Text {
@@ -167,23 +384,31 @@ Item {
                 : ed.views.right.indexOf(modelData) >= 0 ? "right" : ""
             readonly property int slot: home === "" ? -1 : ed.views[home].indexOf(modelData)
             readonly property bool held: ed.dragName === modelData
+            readonly property bool kbFocused: ed.kbActive && ed.kbSelected === modelData
+            readonly property bool kbHeld: kbFocused && ed.kbGrabbed
+            readonly property bool activeHeld: held || kbHeld
 
             visible: home !== ""
             width: ed.chipW
             height: ed.chipH
             radius: Theme.full(height)
-            z: held ? 2 : 1
+            z: activeHeld ? 2 : 1
             x: held ? ed.dragX : ed.lanePad + (slot % ed.perRow) * (ed.chipW + ed.gap)
             y: held ? ed.dragY : (home === "" ? 0 : ed.tops[home]) + ed.lanePad
                 + Math.floor(slot / ed.perRow) * (ed.chipH + ed.gap)
             Behavior on x { enabled: !chip.held; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
             Behavior on y { enabled: !chip.held; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-            color: held ? Theme.accent : Qt.alpha(Theme.fg, 0.12)
+            color: activeHeld ? Theme.accent
+                : kbFocused ? Qt.alpha(Theme.accent, 0.18)
+                : Qt.alpha(Theme.fg, 0.12)
+            border.width: (kbFocused && !activeHeld) ? Theme.bw(2) : 0
+            border.color: Theme.accent
+            Behavior on color { ColorAnimation { duration: 120 } }
 
             Text {
                 anchors.centerIn: parent
                 text: ed.labelOf(chip.modelData)
-                color: chip.held ? Theme.bg : Theme.fg
+                color: chip.activeHeld ? Theme.onAccent : Theme.fg
                 font.family: Theme.fontFamilySans
                 font.pixelSize: Theme.fs(12)
             }
@@ -202,6 +427,8 @@ Item {
                 onPressed: m => {
                     grabX = m.x
                     grabY = m.y
+                    ed.kbSelected = chip.modelData
+                    ed.kbGrabbed = false
                     ed.dragX = chip.x
                     ed.dragY = chip.y
                     ed.dragFrom = chip.home
