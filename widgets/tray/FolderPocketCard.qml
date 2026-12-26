@@ -74,7 +74,7 @@ Item {
 
     readonly property string subtitleText: {
         if (armedRemove)
-            return isShelf ? "Delete shelf? (x)" : "Unpin folder? (x)"
+            return isShelf ? "Delete shelf?" : "Unpin folder?"
         if (missing)
             return "Missing"
         if (itemCount <= 0)

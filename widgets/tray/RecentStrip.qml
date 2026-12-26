@@ -166,6 +166,7 @@ Item {
                     readonly property bool selected: strip.selectedMap[path] === true
                     readonly property bool focused: strip.zoneFocused && strip.focusedIndex === index
                     readonly property bool inDrops: TrayService.inDrops(path)
+                    readonly property string clipState: TrayService.clipMap[path] || ""
                     readonly property bool hovered: tileHover.hovered || dropsBtnMa.containsMouse || selBtnMa.containsMouse
 
                     Component.onCompleted: {
@@ -211,7 +212,7 @@ Item {
                         anchors.fill: parent
                         radius: Theme.r(12)
                         color: Theme.softSkin ? Theme.surfaceElevated : Qt.alpha(Theme.fg, 0.08)
-                        opacity: dragHandler.active ? 0.45 : 1.0
+                        opacity: dragHandler.active ? 0.45 : (tile.clipState === "cut" ? 0.58 : 1.0)
                         Behavior on opacity { NumberAnimation { duration: 100 } }
 
                         Item {
@@ -349,13 +350,36 @@ Item {
                             }
                         }
 
-                        // Focus / selection border
+                        // Yank / Cut register badge (bottom-right)
+                        Rectangle {
+                            z: 5
+                            visible: tile.clipState !== ""
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            anchors.margins: 4
+                            width: 16
+                            height: 16
+                            radius: Theme.r(5)
+                            color: tile.clipState === "cut" ? Theme.alert : Theme.green
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: tile.clipState === "cut" ? "󰆐" : "󰆏"
+                                color: tile.clipState === "cut" ? Theme.onAlert : Theme.onAccent
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fs(9)
+                            }
+                        }
+
+                        // Focus / selection / yank-cut border
                         Rectangle {
                             anchors.fill: parent
                             radius: parent.radius
                             color: "transparent"
-                            border.width: (tile.focused || tile.selected) ? Theme.bw(2) : Theme.bw(1)
+                            border.width: (tile.focused || tile.selected || tile.clipState !== "") ? Theme.bw(2) : Theme.bw(1)
                             border.color: tile.focused ? Theme.accent
+                                : tile.clipState === "cut" ? Theme.alert
+                                : tile.clipState === "copy" ? Theme.green
                                 : tile.selected ? Qt.alpha(Theme.accent, 0.8)
                                 : Theme.surfaceBorder
                         }

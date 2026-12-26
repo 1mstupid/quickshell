@@ -9,9 +9,9 @@ import "../wallpaper/Fuzzy.js" as Fuzzy
 // Standalone edge-attached Tray panel (`qs ipc call tray toggle`), positioned via
 // `UserSettings.trayPos` (default: "right"). Built for keyboard-first multi-file
 // workflows: stylized folder pocket cards, virtual Drop shelves, merged RECENT strip,
-// 2D multi-select drill-in grid, multi-URI clipboard copy (`y` / `^c`), path copy (`Y`),
-// Drops staging (`d`), quick target send (`m`), Taildrop handoff (`t`), and non-blocking
-// input masking when pinned (`p`) or dragging files out.
+// 2D multi-select drill-in grid, Yazi-style yank/cut/paste (`y`/`x`/`p`/`c`), quick
+// clipboard copy (`^y`/`^c`, paths `Y`), Drops staging (`d`), quick target send (`m`),
+// Taildrop handoff (`t`), Trash/Remove (`D`/`Del`), and non-blocking pin (`P`/`^p`).
 PanelWindow {
     id: root
 
@@ -50,6 +50,7 @@ PanelWindow {
     readonly property real baseGridH: Math.min(440, Math.max(350, Math.round(screenH * 0.44)))
     property real panelH: (inView ? baseGridH : baseOverviewH)
         + (hasSelection ? 44 : 0)
+        + (TrayService.hasClipboard ? 36 : 0)
         + (undoEntry !== null ? 32 : 0)
 
     Behavior on panelH {
@@ -149,6 +150,14 @@ PanelWindow {
         } else if (u.kind === "shelf") {
             TrayService.restoreShelf(u.shelf, u.index)
             showStatus("Restored " + u.shelf.name, false)
+        } else if (u.kind === "diskMove") {
+            TrayService.undoMove(u.movedPairs)
+        } else if (u.kind === "shelfPaste") {
+            if (u.addedPaths && u.addedPaths.length > 0)
+                TrayService.removeFromShelf(u.shelfId, u.addedPaths)
+            if (u.fromShelfId && u.removedPaths && u.removedPaths.length > 0)
+                TrayService.restoreShelfItems(u.fromShelfId, u.removedPaths)
+            showStatus("Undid shelf paste", false)
         }
         return true
     }
@@ -345,6 +354,16 @@ PanelWindow {
         function onFeedback(msg, isErr) {
             root.showStatus(msg, isErr)
         }
+        function onMoveCompleted(movedPairs, destLabel) {
+            if (Array.isArray(movedPairs) && movedPairs.length > 0) {
+                const n = movedPairs.length
+                root.pushUndo({
+                    kind: "diskMove",
+                    movedPairs: movedPairs,
+                    label: "Moved " + n + (n === 1 ? " item" : " items") + " to " + destLabel
+                })
+            }
+        }
     }
 
     Connections {
@@ -409,7 +428,7 @@ PanelWindow {
         const next = keepExisting ? selectedList.slice() : []
         for (let i = lo; i <= hi; i++) {
             const e = list[i]
-            if (e && !e.dir && next.indexOf(e.path) < 0)
+            if (e && !e.missing && next.indexOf(e.path) < 0)
                 next.push(e.path)
         }
         setSelection(next)
@@ -634,6 +653,79 @@ PanelWindow {
         }
     }
 
+    function pasteDestination() {
+        if (inView && activeCard) {
+            if (activeCard.kind === "shelf")
+                return { kind: "shelf", id: activeCard.id, name: activeCard.name }
+            if (dirTrail.length > 0) {
+                const dir = dirTrail[dirTrail.length - 1]
+                return { kind: "folder", path: dir, name: TrayService.nameOf(dir) || activeCard.name }
+            }
+            return null
+        }
+        if (zone === "folders" && folderIndex < shownCards.length) {
+            const c = shownCards[folderIndex]
+            if (c.kind === "shelf")
+                return { kind: "shelf", id: c.id, name: c.name }
+            if (c.path && !c.missing)
+                return { kind: "folder", path: c.path, name: c.name }
+        }
+        return null
+    }
+
+    function triggerYankOrCut(mode) {
+        disarm()
+        let srcShelf = ""
+        if (!inView && zone === "folders" && selectedList.length === 0) {
+            if (folderIndex >= shownCards.length)
+                return
+            const c = shownCards[folderIndex]
+            if (c.kind === "folder") {
+                showStatus("Open folder to " + (mode === "cut" ? "cut" : "yank") + " files", false)
+                return
+            }
+            srcShelf = c.id
+        } else if (inView && activeCard && activeCard.kind === "shelf") {
+            srcShelf = activeCard.id
+        }
+
+        const paths = actionPaths()
+        if (paths.length === 0) {
+            showStatus(mode === "cut" ? "Nothing to cut" : "Nothing to yank", false)
+            return
+        }
+        if (TrayService.stageClipboard(mode, paths, srcShelf))
+            clearSelection()
+    }
+
+    function triggerPaste() {
+        disarm()
+        if (!TrayService.hasClipboard) {
+            showStatus("Nothing yanked or cut", false)
+            return
+        }
+        const dest = pasteDestination()
+        if (!dest) {
+            showStatus("Open or focus a folder or shelf to paste", false)
+            return
+        }
+        if (dest.kind === "shelf") {
+            const res = TrayService.pasteToShelf(dest.id)
+            if (res && (res.addedPaths.length > 0 || res.removedPaths.length > 0)) {
+                pushUndo({
+                    kind: "shelfPaste",
+                    shelfId: res.shelfId,
+                    addedPaths: res.addedPaths,
+                    fromShelfId: res.fromShelfId,
+                    removedPaths: res.removedPaths,
+                    label: (res.removedPaths.length > 0 ? "Moved to " : "Pasted to ") + res.shelfName
+                })
+            }
+        } else {
+            TrayService.pasteToFolder(dest.path)
+        }
+    }
+
     function triggerStageDrops() {
         const paths = actionPaths()
         if (paths.length === 0) {
@@ -687,7 +779,7 @@ PanelWindow {
                     armedKind = "card"
                     armedTarget = "drops"
                     armTimer.restart()
-                    showStatus("Press x again to clear Drops", false)
+                    showStatus("Press D or Del again to clear Drops", false)
                     Sounds.play("toggle")
                 }
                 return
@@ -724,8 +816,8 @@ PanelWindow {
             armedKind = "trash"
             armedTarget = sig
             armTimer.restart()
-            const msg = paths.length === 1 ? ("Trash " + TrayService.nameOf(paths[0]) + "? Press x again")
-                : ("Trash " + paths.length + " items? Press x again")
+            const msg = paths.length === 1 ? ("Trash " + TrayService.nameOf(paths[0]) + "? Press D or Del again")
+                : ("Trash " + paths.length + " items? Press D or Del again")
             showStatus(msg, true)
             Sounds.play("toggle")
         }
@@ -797,8 +889,13 @@ PanelWindow {
                     return
                 }
 
-                // Multi-file clipboard copy (`y`, `^y`, or `^c`), plain paths (`Y` / `^⇧Y`)
-                if (((plain || (ctrl && !shift)) && key === Qt.Key_Y) || (ctrl && !shift && key === Qt.Key_C)) {
+                // Yazi-style Yank (`y`, stays open + syncs URI clipboard), quick copy & hide (`^y` / `^c`), plain paths (`Y` / `^⇧Y`)
+                if (plain && key === Qt.Key_Y) {
+                    root.triggerYankOrCut("copy")
+                    event.accepted = true
+                    return
+                }
+                if ((ctrl && !shift && key === Qt.Key_Y) || (ctrl && !shift && key === Qt.Key_C)) {
                     root.triggerCopy(false)
                     event.accepted = true
                     return
@@ -809,9 +906,31 @@ PanelWindow {
                     return
                 }
 
-                // Stage to Drops (`d` or `^d`)
-                if ((plain && key === Qt.Key_D) || (ctrl && key === Qt.Key_D)) {
+                // Yazi-style Cut (`x`), Paste (`p`), and Clear register (`c`)
+                if (plain && key === Qt.Key_X) {
+                    root.triggerYankOrCut("cut")
+                    event.accepted = true
+                    return
+                }
+                if (plain && key === Qt.Key_P) {
+                    root.triggerPaste()
+                    event.accepted = true
+                    return
+                }
+                if (plain && key === Qt.Key_C) {
+                    TrayService.clearClipboard(false)
+                    event.accepted = true
+                    return
+                }
+
+                // Stage to Drops (`d` or `^d`); Remove / Trash (`Shift+D` or `Delete`)
+                if ((plain && key === Qt.Key_D) || (ctrl && !shift && key === Qt.Key_D)) {
                     root.triggerStageDrops()
+                    event.accepted = true
+                    return
+                }
+                if ((shift && !ctrl && key === Qt.Key_D) || key === Qt.Key_Delete) {
+                    root.triggerRemoveOrTrash()
                     event.accepted = true
                     return
                 }
@@ -860,7 +979,8 @@ PanelWindow {
                     event.accepted = true
                     return
                 }
-                if (plain && key === Qt.Key_P) {
+                // Pin / unpin Tray panel (`Shift+P` or `Ctrl+P`)
+                if ((shift && !ctrl && key === Qt.Key_P) || (ctrl && !shift && key === Qt.Key_P)) {
                     TrayService.togglePin()
                     event.accepted = true
                     return
@@ -881,13 +1001,6 @@ PanelWindow {
                 }
                 if (shift && !ctrl && key === Qt.Key_N) {
                     root.openAddPopover("shelf")
-                    event.accepted = true
-                    return
-                }
-
-                // Remove / Trash (`x` or `Delete`)
-                if ((plain && key === Qt.Key_X) || key === Qt.Key_Delete) {
-                    root.triggerRemoveOrTrash()
                     event.accepted = true
                     return
                 }
@@ -915,13 +1028,13 @@ PanelWindow {
                     return
                 }
 
-                // Space: toggle mark on focused file & advance cursor (`yazi`-style rapid multi-select!)
+                // Space: toggle mark on focused item (file or folder) & advance cursor (`yazi`-style!)
                 if (plain && key === Qt.Key_Space) {
                     root.disarm()
                     if (root.inView) {
                         const list = root.shownGridEntries
                         const cur = list[root.gridIndex]
-                        if (cur && !cur.dir) {
+                        if (cur && !cur.missing) {
                             root.toggleSelectPath(cur.path)
                             root.selectAnchor = root.gridIndex
                             if (root.gridIndex < list.length - 1)
@@ -1826,7 +1939,7 @@ PanelWindow {
                     onItemToggleSelect: idx => {
                         root.gridIndex = idx
                         const entry = root.shownGridEntries[idx]
-                        if (entry && !entry.dir) {
+                        if (entry && !entry.missing) {
                             root.toggleSelectPath(entry.path)
                             root.selectAnchor = idx
                         }
@@ -1961,7 +2074,7 @@ PanelWindow {
                                 }
                             }
 
-                            // Primary action: Copy URI list (`y`)
+                            // Primary action: Yank (`y`) — stages copy register + syncs URI clipboard
                             Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
                                 height: 24
@@ -1970,12 +2083,12 @@ PanelWindow {
                                 color: copyBtnMa.containsMouse ? Qt.lighter(Theme.accent, 1.08) : Theme.accent
 
                                 Accessible.role: Accessible.Button
-                                Accessible.name: "Copy selected files"
+                                Accessible.name: "Yank selected files"
 
                                 Text {
                                     id: copyBtnLbl
                                     anchors.centerIn: parent
-                                    text: "󰆏 Copy"
+                                    text: "󰆏 Yank"
                                     color: Theme.onAccent
                                     font.family: Theme.fontFamilySans
                                     font.pixelSize: Theme.fs(10)
@@ -1986,7 +2099,37 @@ PanelWindow {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.triggerCopy(false)
+                                    onClicked: root.triggerYankOrCut("copy")
+                                }
+                            }
+
+                            // Cut (`x`) — stages move register
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: 24
+                                width: cutBtnLbl.implicitWidth + 14
+                                radius: Theme.full(height)
+                                color: cutBtnMa.containsMouse ? Qt.alpha(Theme.alert, 0.22) : Qt.alpha(Theme.fg, 0.09)
+                                border.width: Theme.bw(1)
+                                border.color: Theme.surfaceBorder
+
+                                Accessible.role: Accessible.Button
+                                Accessible.name: "Cut selected files to move"
+
+                                Text {
+                                    id: cutBtnLbl
+                                    anchors.centerIn: parent
+                                    text: "󰆐 Cut"
+                                    color: Theme.fg
+                                    font.family: Theme.fontFamilySans
+                                    font.pixelSize: Theme.fs(10)
+                                }
+                                MouseArea {
+                                    id: cutBtnMa
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.triggerYankOrCut("cut")
                                 }
                             }
 
@@ -2113,6 +2256,135 @@ PanelWindow {
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: root.triggerRemoveOrTrash()
+                                }
+                            }
+                        }
+                    }
+
+                    // Persistent Yazi-style Yank / Cut Register Bar (visible until pasted or cleared)
+                    Rectangle {
+                        id: clipBar
+                        visible: TrayService.hasClipboard
+                        width: parent.width
+                        height: 30
+                        radius: Theme.r(10)
+                        readonly property bool isCut: TrayService.clipMode === "cut"
+                        readonly property var dest: {
+                            root.inView
+                            root.activeCard
+                            root.dirTrail
+                            root.zone
+                            root.folderIndex
+                            root.shownCards
+                            return root.pasteDestination()
+                        }
+                        color: isCut
+                            ? Qt.alpha(Theme.alert, Theme.light ? 0.12 : 0.16)
+                            : Qt.alpha(Theme.green, Theme.light ? 0.12 : 0.16)
+                        border.width: Theme.bw(1)
+                        border.color: isCut ? Qt.alpha(Theme.alert, 0.45) : Qt.alpha(Theme.green, 0.45)
+
+                        Row {
+                            anchors.left: parent.left
+                            anchors.leftMargin: 8
+                            anchors.right: clipBarRight.left
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 7
+
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: 18
+                                width: clipModeLbl.implicitWidth + 12
+                                radius: Theme.full(height)
+                                color: clipBar.isCut ? Theme.alert : Theme.green
+
+                                Text {
+                                    id: clipModeLbl
+                                    anchors.centerIn: parent
+                                    text: (clipBar.isCut ? "󰆐 " : "󰆏 ")
+                                        + TrayService.clipPaths.length
+                                        + (clipBar.isCut ? " cut" : " yanked")
+                                    color: clipBar.isCut ? Theme.onAlert : Theme.onAccent
+                                    font.family: Theme.fontFamilySans
+                                    font.pixelSize: Theme.fs(9.5)
+                                    font.weight: Font.DemiBold
+                                }
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.max(40, parent.width - clipModeLbl.implicitWidth - 20)
+                                elide: Text.ElideMiddle
+                                textFormat: Text.PlainText
+                                text: {
+                                    const list = TrayService.clipPaths
+                                    if (!list || list.length === 0) return ""
+                                    const first = TrayService.nameOf(list[0])
+                                    return list.length === 1 ? first : (first + "  +" + (list.length - 1) + " more")
+                                }
+                                color: Theme.fg
+                                font.family: Theme.fontFamilySans
+                                font.pixelSize: Theme.fs(10.5)
+                            }
+                        }
+
+                        Row {
+                            id: clipBarRight
+                            anchors.right: parent.right
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 6
+
+                            Rectangle {
+                                visible: clipBar.dest !== null
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: 22
+                                width: pasteBtnLbl.implicitWidth + 14
+                                radius: Theme.full(height)
+                                color: clipBar.isCut
+                                    ? (pasteBtnMa.containsMouse ? Qt.lighter(Theme.alert, 1.08) : Theme.alert)
+                                    : (pasteBtnMa.containsMouse ? Qt.lighter(Theme.green, 1.08) : Theme.green)
+
+                                Text {
+                                    id: pasteBtnLbl
+                                    anchors.centerIn: parent
+                                    text: clipBar.dest
+                                        ? ((clipBar.isCut ? "Move to " : "Paste in ") + clipBar.dest.name)
+                                        : "Paste"
+                                    color: clipBar.isCut ? Theme.onAlert : Theme.onAccent
+                                    font.family: Theme.fontFamilySans
+                                    font.pixelSize: Theme.fs(10)
+                                    font.weight: Font.DemiBold
+                                }
+                                MouseArea {
+                                    id: pasteBtnMa
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.triggerPaste()
+                                }
+                            }
+
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 20
+                                height: 20
+                                radius: Theme.full(width)
+                                color: clrClipMa.containsMouse ? Qt.alpha(Theme.fg, 0.14) : "transparent"
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "󰅖"
+                                    color: clrClipMa.containsMouse ? Theme.fg : Theme.fgMuted
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fs(10)
+                                }
+                                MouseArea {
+                                    id: clrClipMa
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: TrayService.clearClipboard(false)
                                 }
                             }
                         }

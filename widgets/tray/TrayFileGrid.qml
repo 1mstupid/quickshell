@@ -119,6 +119,7 @@ Item {
             readonly property bool selected: grid.selectedMap[path] === true
             readonly property bool focused: grid.focusedIndex === index
             readonly property bool inDrops: !grid.isShelf && TrayService.inDrops(path)
+            readonly property string clipState: TrayService.clipMap[path] || ""
             readonly property bool hovered: cellHover.hovered || selBadgeMa.containsMouse
 
             Component.onCompleted: {
@@ -160,16 +161,24 @@ Item {
                 anchors.fill: parent
                 anchors.margins: 4
                 radius: Theme.r(12)
-                opacity: cellWrap.missing ? 0.5 : (dragHandler.active ? 0.45 : 1.0)
+                opacity: cellWrap.missing ? 0.5
+                    : dragHandler.active ? 0.45
+                    : cellWrap.clipState === "cut" ? 0.58 : 1.0
                 color: cellWrap.selected
                     ? Qt.alpha(Theme.accent, Theme.light ? 0.16 : 0.20)
-                    : cellWrap.focused
-                        ? (Theme.softSkin ? Theme.surfaceHover : Qt.alpha(Theme.fg, 0.11))
-                        : cellWrap.hovered
-                            ? (Theme.softSkin ? Theme.surfaceHover : Qt.alpha(Theme.fg, 0.08))
-                            : (Theme.softSkin ? Theme.surfaceElevated : Qt.alpha(Theme.fg, 0.05))
-                border.width: (cellWrap.focused || cellWrap.selected) ? Theme.bw(1.8) : Theme.bw(1)
+                    : cellWrap.clipState === "cut"
+                        ? Qt.alpha(Theme.alert, Theme.light ? 0.10 : 0.14)
+                        : cellWrap.clipState === "copy"
+                            ? Qt.alpha(Theme.green, Theme.light ? 0.10 : 0.14)
+                            : cellWrap.focused
+                                ? (Theme.softSkin ? Theme.surfaceHover : Qt.alpha(Theme.fg, 0.11))
+                                : cellWrap.hovered
+                                    ? (Theme.softSkin ? Theme.surfaceHover : Qt.alpha(Theme.fg, 0.08))
+                                    : (Theme.softSkin ? Theme.surfaceElevated : Qt.alpha(Theme.fg, 0.05))
+                border.width: (cellWrap.focused || cellWrap.selected || cellWrap.clipState !== "") ? Theme.bw(1.8) : Theme.bw(1)
                 border.color: cellWrap.focused ? Theme.accent
+                    : cellWrap.clipState === "cut" ? Theme.alert
+                    : cellWrap.clipState === "copy" ? Theme.green
                     : cellWrap.selected ? Qt.alpha(Theme.accent, 0.75)
                     : Theme.surfaceBorder
                 Behavior on color { ColorAnimation { duration: 100 } }
@@ -232,9 +241,29 @@ Item {
                         font.pixelSize: Theme.fs(24)
                     }
 
+                    // Yank / Cut register badge (top-left, takes precedence over Drops dot)
+                    Rectangle {
+                        z: 5
+                        visible: cellWrap.clipState !== ""
+                        x: 4
+                        y: 4
+                        width: 18
+                        height: 18
+                        radius: Theme.r(6)
+                        color: cellWrap.clipState === "cut" ? Theme.alert : Theme.green
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: cellWrap.clipState === "cut" ? "󰆐" : "󰆏"
+                            color: cellWrap.clipState === "cut" ? Theme.onAlert : Theme.onAccent
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(10)
+                        }
+                    }
+
                     // Staged-in-Drops indicator dot (top-left)
                     Rectangle {
-                        visible: cellWrap.inDrops
+                        visible: cellWrap.inDrops && cellWrap.clipState === ""
                         x: 5
                         y: 5
                         width: 8
@@ -245,10 +274,10 @@ Item {
                         border.color: Theme.notchBg
                     }
 
-                    // Multi-select checkbox badge (top-right)
+                    // Multi-select checkbox badge (top-right, works on files and folders)
                     Rectangle {
                         z: 5
-                        visible: !cellWrap.isDir && (cellWrap.hovered || cellWrap.selected)
+                        visible: !cellWrap.missing && (cellWrap.hovered || cellWrap.selected)
                         anchors.right: parent.right
                         anchors.top: parent.top
                         anchors.margins: 4

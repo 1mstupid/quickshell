@@ -45,8 +45,21 @@ Singleton {
     property var dirEntries: []
     property bool dirLoading: false
 
+    // Yazi-style yank / cut file register:
+    //   clipMode: "" | "copy" | "cut"
+    //   clipPaths: [path, ...]
+    //   clipMap: { [path]: "copy" | "cut" }
+    //   clipSourceShelf: shelf id when cut originated inside a virtual shelf
+    property string clipMode: ""
+    property var clipPaths: []
+    property var clipMap: ({})
+    property string clipSourceShelf: ""
+    readonly property bool hasClipboard: clipMode !== "" && clipPaths.length > 0
+
     // Status message signal for inline feedback inside TrayPanel
     signal feedback(string message, bool isError)
+    // Emitted after a successful disk move so TrayPanel can offer 5s Ctrl+Z undo
+    signal moveCompleted(var movedPairs, string destLabel)
 
     // Convenience accessors for AppLauncher (`^t`) and SharePanel drops
     readonly property var dropsShelf: {
@@ -1028,7 +1041,115 @@ print(json.dumps(out))
         Quickshell.execDetached(["xdg-open", p])
     }
 
-    function transferToFolder(destDir, pathsOrUrls, moveMode) {
+    // ── Yazi-Style Yank / Cut / Paste Register ────────────────────────────
+    function stageClipboard(mode, paths, sourceShelfId) {
+        const list = normalizePaths(paths)
+        if (list.length === 0)
+            return false
+        const m = mode === "cut" ? "cut" : "copy"
+        const map = {}
+        for (const p of list)
+            map[p] = m
+        clipMode = m
+        clipPaths = list
+        clipMap = map
+        clipSourceShelf = (m === "cut" && sourceShelfId) ? String(sourceShelfId) : ""
+
+        // Yank also populates Wayland `text/uri-list` clipboard so external Ctrl+V works too
+        if (m === "copy") {
+            const payload = list.length === 1
+                ? fileUrl(list[0])
+                : list.map(fileUrl).join("\r\n") + "\r\n"
+            Quickshell.execDetached(["wl-copy", "--type", "text/uri-list", "--", payload])
+        }
+        Sounds.play(m === "cut" ? "toggle" : "done")
+        const noun = list.length === 1 ? nameOf(list[0]) : (list.length + " items")
+        const msg = (m === "cut" ? "Cut " : "Yanked ") + noun
+        PillState.flash(msg)
+        feedback(msg, false)
+        return true
+    }
+
+    function clearClipboard(silent) {
+        if (!hasClipboard)
+            return false
+        clipMode = ""
+        clipPaths = []
+        clipMap = ({})
+        clipSourceShelf = ""
+        if (!silent) {
+            Sounds.play("toggle")
+            feedback("Cleared register", false)
+        }
+        return true
+    }
+
+    function _remapShelfPaths(movedPairs) {
+        if (!Array.isArray(movedPairs) || movedPairs.length === 0)
+            return
+        const map = {}
+        for (const pair of movedPairs) {
+            if (pair && pair.from && pair.to)
+                map[pair.from] = pair.to
+        }
+        let changed = false
+        const next = shelves.map(s => {
+            let sChanged = false
+            const updated = []
+            for (const p of (s.items || [])) {
+                const rep = map[p] || p
+                if (rep !== p)
+                    sChanged = true
+                if (updated.indexOf(rep) < 0)
+                    updated.push(rep)
+            }
+            if (sChanged) {
+                changed = true
+                return { id: s.id, name: s.name, items: updated, updatedAt: Math.floor(Date.now() / 1000) }
+            }
+            return s
+        })
+        if (changed) {
+            shelves = next
+            save()
+        }
+    }
+
+    function pasteToFolder(destDir) {
+        if (!hasClipboard)
+            return false
+        const isCut = clipMode === "cut"
+        transferToFolder(destDir, clipPaths, isCut, isCut)
+        return true
+    }
+
+    function pasteToShelf(shelfId) {
+        if (!hasClipboard || !shelfId)
+            return null
+        const target = shelves.find(s => s.id === shelfId)
+        if (!target)
+            return null
+        const isCut = clipMode === "cut"
+        const srcShelf = clipSourceShelf
+        const before = (target.items || []).slice()
+        const paths = clipPaths.slice()
+        const newlyAdded = paths.filter(p => before.indexOf(p) < 0)
+        addToShelf(shelfId, paths)
+        let removedFromSrc = []
+        if (isCut && srcShelf !== "" && srcShelf !== shelfId)
+            removedFromSrc = removeFromShelf(srcShelf, paths)
+        if (isCut)
+            clearClipboard(true)
+        return {
+            shelfId: shelfId,
+            shelfName: target.name,
+            addedPaths: newlyAdded,
+            fromShelfId: srcShelf !== shelfId ? srcShelf : "",
+            removedPaths: removedFromSrc
+        }
+    }
+
+    function transferToFolder(destDir, pathsOrUrls, moveMode, clearClipOnDone) {
         const dest = expandPath(destDir)
         const list = normalizePaths(pathsOrUrls)
         if (dest === "" || list.length === 0 || transferProc.running)
@@ -1036,6 +1157,7 @@ print(json.dumps(out))
         const req = JSON.stringify({ dest: dest, paths: list, move: !!moveMode })
         transferProc.destLabel = nameOf(dest) || dest
         transferProc.moveMode = !!moveMode
+        transferProc.clearClipOnDone = !!clearClipOnDone
         transferProc.command = ["python3", "-c", `
 import json, os, shutil, sys
 
@@ -1045,8 +1167,10 @@ paths = req["paths"]
 move = bool(req.get("move"))
 
 if not os.path.isdir(dest):
-    print(json.dumps({"ok": False, "count": 0, "error": "Destination folder does not exist"}))
+    print(json.dumps({"ok": False, "count": 0, "skippedSame": 0, "moved": [], "error": "Destination folder does not exist"}))
     sys.exit(0)
+
+dest_abs = os.path.abspath(dest)
 
 def unique_target(directory, name):
     base, ext = os.path.splitext(name)
@@ -1058,26 +1182,38 @@ def unique_target(directory, name):
     return cand
 
 done = 0
+skipped_same = 0
+moved = []
 errors = []
 for src in paths:
     if not os.path.exists(src):
         errors.append(os.path.basename(src) + " not found")
         continue
     try:
-        if os.path.dirname(os.path.abspath(src)) == os.path.abspath(dest) and move:
+        src_abs = os.path.abspath(src)
+        if os.path.dirname(src_abs) == dest_abs and move:
+            skipped_same += 1
             continue
-        dst = unique_target(dest, os.path.basename(src.rstrip("/")))
+        if os.path.isdir(src_abs):
+            try:
+                if os.path.commonpath([src_abs, dest_abs]) == src_abs:
+                    errors.append("Cannot " + ("move" if move else "copy") + " folder into itself")
+                    continue
+            except ValueError:
+                pass
+        dst = unique_target(dest_abs, os.path.basename(src_abs.rstrip("/")))
         if move:
-            shutil.move(src, dst)
-        elif os.path.isdir(src):
-            shutil.copytree(src, dst)
+            shutil.move(src_abs, dst)
+            moved.append({"from": src_abs, "to": dst})
+        elif os.path.isdir(src_abs):
+            shutil.copytree(src_abs, dst)
         else:
-            shutil.copy2(src, dst)
+            shutil.copy2(src_abs, dst)
         done += 1
     except Exception as e:
         errors.append(str(e))
 
-print(json.dumps({"ok": len(errors) == 0, "count": done, "error": errors[0] if errors else ""}))
+print(json.dumps({"ok": len(errors) == 0, "count": done, "skippedSame": skipped_same, "moved": moved, "error": errors[0] if errors else ""}))
 `, req]
         transferProc.running = true
     }
@@ -1086,6 +1222,7 @@ print(json.dumps({"ok": len(errors) == 0, "count": done, "error": errors[0] if e
         id: transferProc
         property string destLabel: ""
         property bool moveMode: false
+        property bool clearClipOnDone: false
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -1096,6 +1233,67 @@ print(json.dumps({"ok": len(errors) == 0, "count": done, "error": errors[0] if e
                         const msg = verb + res.count + (res.count === 1 ? " item" : " items") + " to " + transferProc.destLabel
                         PillState.flash(msg)
                         root.feedback(msg, false)
+                        if (transferProc.moveMode && Array.isArray(res.moved) && res.moved.length > 0) {
+                            root._remapShelfPaths(res.moved)
+                            root.moveCompleted(res.moved, transferProc.destLabel)
+                        }
+                        if (transferProc.clearClipOnDone)
+                            root.clearClipboard(true)
+                        root.scanAll()
+                        if (root.listedDir !== "")
+                            root.listDir(root.listedDir)
+                    } else if (res.error) {
+                        root.feedback(res.error, true)
+                    } else if (res.skippedSame > 0) {
+                        root.feedback("Already in " + transferProc.destLabel, false)
+                    }
+                } catch (e) {
+                    root.feedback("File transfer failed", true)
+                }
+            }
+        }
+    }
+
+    function undoMove(movedPairs) {
+        if (!Array.isArray(movedPairs) || movedPairs.length === 0 || undoMoveProc.running)
+            return false
+        undoMoveProc.command = ["python3", "-c", `
+import json, os, shutil, sys
+pairs = json.loads(sys.argv[1])
+restored = []
+errors = []
+for pair in reversed(pairs):
+    src = pair.get("to", "")
+    dst = pair.get("from", "")
+    if not src or not dst or not os.path.exists(src):
+        continue
+    if os.path.exists(dst):
+        errors.append(os.path.basename(dst) + " already exists")
+        continue
+    try:
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.move(src, dst)
+        restored.append({"from": src, "to": dst})
+    except Exception as e:
+        errors.append(str(e))
+print(json.dumps({"count": len(restored), "restored": restored, "error": errors[0] if errors else ""}))
+`, JSON.stringify(movedPairs)]
+        undoMoveProc.running = true
+        return true
+    }
+
+    Process {
+        id: undoMoveProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const res = JSON.parse(text)
+                    if (res.count > 0) {
+                        root._remapShelfPaths(res.restored || [])
+                        Sounds.play("done")
+                        const msg = "Undid move (" + res.count + (res.count === 1 ? " item)" : " items)")
+                        PillState.flash(msg)
+                        root.feedback(msg, false)
                         root.scanAll()
                         if (root.listedDir !== "")
                             root.listDir(root.listedDir)
@@ -1103,7 +1301,7 @@ print(json.dumps({"ok": len(errors) == 0, "count": done, "error": errors[0] if e
                         root.feedback(res.error, true)
                     }
                 } catch (e) {
-                    root.feedback("File transfer failed", true)
+                    root.feedback("Could not undo move", true)
                 }
             }
         }
