@@ -130,7 +130,9 @@ Prefixes (every provider is toggleable in **Settings → Launcher**):
 | `Enter` / `o` | Play track or enter folder / artist |
 | `a` / `Shift+Enter` | Queue next |
 | `e` | Append to end of queue |
-| `Backspace` / `-` | Go up folder / back to artists list |
+| `Shift+A` / `b` / `f` | Jump to focused track's Artist / Album (or folder if untagged) / Folder |
+| `Ctrl+a` / `Shift+B` / `Shift+F` | Jump directly to currently playing song's Artist / Album / Folder |
+| `Backspace` / `-` | Exit album view / go up folder / back to artists list |
 | `p` | Play / Pause |
 | `[` / `]` | Previous / Next track |
 | `<` / `>` (`Shift+,` / `Shift+.`) | Seek −10s / +10s |

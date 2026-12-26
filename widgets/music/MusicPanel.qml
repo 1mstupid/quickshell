@@ -68,10 +68,14 @@ PanelWindow {
     ]
 
     property bool gridMode: true
-    readonly property bool effectiveListMode: activeTab === "queue" || !gridMode
+    readonly property bool effectiveListMode: (activeTab === "queue" && selectedAlbum === "") || !gridMode
     property string searchQuery: ""
     property string folderPath: ""          // "" = root (playlists + top-level dirs)
     property string selectedArtist: ""      // "" = artist list, non-empty = tracks by artist
+    property string selectedAlbum: ""       // non-empty = drill-in album view (Backspace/Esc returns)
+    property string selectedAlbumArtist: ""
+    property string selectedAlbumFolder: ""
+    property int _preAlbumIndex: 0
     property int focusedIndex: 0
 
     // Multi-track selection (URIs) for marking multiple songs across Crate rolls / folders
@@ -243,10 +247,43 @@ PanelWindow {
             }))
     }
 
+    readonly property var albumItems: {
+        if (selectedAlbum === "")
+            return []
+        const lib = MusicService.library || []
+        const wantAlb = selectedAlbum.toLowerCase()
+        let matches = lib.filter(t => (t.album || "").trim().toLowerCase() === wantAlb)
+        if (matches.length > 1 && selectedAlbumFolder !== "") {
+            const folders = {}
+            for (let i = 0; i < matches.length; i++)
+                folders[matches[i].folder || ""] = true
+            if (Object.keys(folders).length > 1) {
+                const wantArt = selectedAlbumArtist.toLowerCase()
+                const narrowed = matches.filter(t =>
+                    (t.folder || "") === selectedAlbumFolder
+                    || (wantArt !== "" && (t.artist || "").toLowerCase() === wantArt)
+                )
+                if (narrowed.length > 0)
+                    matches = narrowed
+            }
+        }
+        matches.sort((a, b) => (a.file || "").localeCompare(b.file || "", undefined, { numeric: true }))
+        return matches.map(tr => ({
+            kind: "track",
+            id: "al:" + tr.file,
+            title: tr.title,
+            subtitle: tr.artist || tr.album || "",
+            duration: tr.duration || "",
+            artUri: tr.file,
+            badgeText: "",
+            file: tr.file
+        }))
+    }
+
     readonly property var shownItems: {
         const q = searchQuery.trim()
 
-        if (activeTab === "queue") {
+        if (activeTab === "queue" && selectedAlbum === "") {
             const qList = (MpcQueue.tracks || []).map(tr => ({
                 kind: "track",
                 id: "q:" + tr.pos + ":" + tr.file,
@@ -279,6 +316,9 @@ PanelWindow {
             }))
         }
 
+        if (selectedAlbum !== "")
+            return albumItems
+
         if (activeTab === "crate") {
             return (MusicService.crateTracks || []).map(tr => ({
                 kind: "track",
@@ -308,8 +348,12 @@ PanelWindow {
         Sounds.play("open")
         clearQueueArmed = false
         clearQueueTimer.stop()
-        if (MusicService.requestedTab && MusicService.requestedTab !== "")
+        if (MusicService.requestedTab && MusicService.requestedTab !== "") {
+            selectedAlbum = ""
+            selectedAlbumArtist = ""
+            selectedAlbumFolder = ""
             activeTab = MusicService.requestedTab
+        }
         searchInput.text = ""
         searchQuery = ""
         focusedIndex = 0
@@ -446,7 +490,132 @@ PanelWindow {
         return []
     }
 
+    function libraryTrackByUri(uri) {
+        if (!uri)
+            return null
+        const lib = MusicService.library || []
+        for (let i = 0; i < lib.length; i++) {
+            if (lib[i].file === uri)
+                return lib[i]
+        }
+        return null
+    }
+
+    // Resolves the track for Jump-to-Artist / Album / Folder:
+    // - `usePlaying === true`: always targets the currently playing song.
+    // - `usePlaying === false`: targets the focused track, falling back to the playing song
+    //   when the cursor is on a non-track card (folder, playlist, artist) or empty list.
+    function resolveJumpTrack(usePlaying, allowArtistCard) {
+        if (!usePlaying) {
+            const cur = shownItems[focusedIndex]
+            if (cur && cur.kind === "track" && cur.file) {
+                const found = libraryTrackByUri(cur.file)
+                if (found) return found
+                return { file: cur.file, title: cur.title || "", artist: cur.subtitle || "", album: "", folder: "" }
+            }
+            if (allowArtistCard && cur && cur.kind === "artist" && cur.artistName)
+                return { file: "", title: "", artist: cur.artistName, album: "", folder: "" }
+        }
+        if (currentFile !== "") {
+            const found = libraryTrackByUri(currentFile)
+            if (found) return found
+        }
+        if (currentQueueTrack) {
+            return {
+                file: currentQueueTrack.file || "",
+                title: currentQueueTrack.title || "",
+                artist: currentQueueTrack.artist || (media.artistText || ""),
+                album: "",
+                folder: ""
+            }
+        }
+        if (media.present && media.artistText !== "") {
+            return { file: "", title: media.player?.trackTitle || "", artist: media.artistText, album: "", folder: "" }
+        }
+        return null
+    }
+
+    function _focusTrackByUri(uri) {
+        if (!uri) {
+            focusedIndex = 0
+            return
+        }
+        const idx = shownItems.findIndex(it => it.file === uri)
+        focusedIndex = idx >= 0 ? idx : 0
+        Qt.callLater(ensureFocusedVisible)
+    }
+
+    function jumpToArtist(usePlaying) {
+        const tr = resolveJumpTrack(usePlaying, true)
+        if (!tr) {
+            showStatus("No song to jump from")
+            return
+        }
+        const artist = (tr.artist && tr.artist !== "") ? tr.artist : "Unknown Artist"
+        selectedAlbum = ""
+        selectedAlbumArtist = ""
+        selectedAlbumFolder = ""
+        if (searchInput.text !== "") searchInput.text = ""
+        searchQuery = ""
+        activeTab = "artists"
+        selectedArtist = artist
+        Sounds.play("open")
+        showStatus("Artist · " + artist)
+        _focusTrackByUri(tr.file)
+    }
+
+    function jumpToFolder(usePlaying, customStatus) {
+        const tr = resolveJumpTrack(usePlaying)
+        if (!tr || !tr.file) {
+            showStatus("No folder for song")
+            return
+        }
+        const dir = tr.folder !== undefined && tr.folder !== ""
+            ? tr.folder
+            : (tr.file.lastIndexOf("/") >= 0 ? tr.file.slice(0, tr.file.lastIndexOf("/")) : "")
+        selectedAlbum = ""
+        selectedAlbumArtist = ""
+        selectedAlbumFolder = ""
+        if (searchInput.text !== "") searchInput.text = ""
+        searchQuery = ""
+        activeTab = "folders"
+        folderPath = dir
+        Sounds.play("open")
+        const label = dir !== "" ? dir.slice(dir.lastIndexOf("/") + 1) : "Library"
+        showStatus(customStatus || ("Folder · " + label))
+        _focusTrackByUri(tr.file)
+    }
+
+    function jumpToAlbum(usePlaying) {
+        const tr = resolveJumpTrack(usePlaying)
+        if (!tr) {
+            showStatus("No song to jump from")
+            return
+        }
+        const album = (tr.album || "").trim()
+        if (album === "") {
+            if (tr.file)
+                jumpToFolder(usePlaying, "No album tag · Folder")
+            else
+                showStatus("No album info")
+            return
+        }
+        if (selectedAlbum === "")
+            _preAlbumIndex = focusedIndex
+        if (searchInput.text !== "") searchInput.text = ""
+        searchQuery = ""
+        selectedAlbumArtist = tr.artist || ""
+        selectedAlbumFolder = tr.folder || ""
+        selectedAlbum = album
+        Sounds.play("open")
+        showStatus("Album · " + album)
+        _focusTrackByUri(tr.file)
+    }
+
     function triggerRoll() {
+        selectedAlbum = ""
+        selectedAlbumArtist = ""
+        selectedAlbumFolder = ""
         if (activeTab !== "crate")
             activeTab = "crate"
         searchInput.text = ""
@@ -461,6 +630,10 @@ PanelWindow {
         if (selectedUris.length > 0) {
             MusicService.shuffleUris(selectedUris.slice(), selectedUris.length + " selected")
             clearSelection()
+            return
+        }
+        if (selectedAlbum !== "" && albumItems.length > 0) {
+            MusicService.shuffleUris(albumItems.map(x => x.file), selectedAlbum)
             return
         }
         const cur = shownItems[focusedIndex]
@@ -513,7 +686,7 @@ PanelWindow {
             return
         }
         // Track activation
-        if (activeTab === "queue" && item.pos > 0 && selectedUris.length === 0) {
+        if (activeTab === "queue" && selectedAlbum === "" && item.pos > 0 && selectedUris.length === 0) {
             Sounds.play("toggle")
             MpcQueue.playPos(item.pos)
             return
@@ -526,6 +699,15 @@ PanelWindow {
     }
 
     function goUp() {
+        if (selectedAlbum !== "") {
+            selectedAlbum = ""
+            selectedAlbumArtist = ""
+            selectedAlbumFolder = ""
+            focusedIndex = Math.max(0, Math.min(_preAlbumIndex, shownItems.length - 1))
+            Sounds.play("page")
+            Qt.callLater(ensureFocusedVisible)
+            return true
+        }
         if (activeTab === "folders" && folderPath !== "") {
             const slash = folderPath.lastIndexOf("/")
             folderPath = slash >= 0 ? folderPath.slice(0, slash) : ""
@@ -543,7 +725,11 @@ PanelWindow {
     }
 
     function switchTab(key) {
-        if (activeTab === key)
+        const hadAlbum = selectedAlbum !== ""
+        selectedAlbum = ""
+        selectedAlbumArtist = ""
+        selectedAlbumFolder = ""
+        if (activeTab === key && !hadAlbum)
             return
         activeTab = key
         focusedIndex = 0
@@ -668,8 +854,41 @@ PanelWindow {
                     return
                 }
 
+                // Quick jump to focused track's Artist (`Shift+A`), Album (`b`), Folder (`f`)
+                // — or currently playing song's Artist (`Ctrl+a`), Album (`Shift+B`), Folder (`Shift+F`)
+                if (shift && !ctrl && k === Qt.Key_A) {
+                    root.jumpToArtist(false)
+                    event.accepted = true
+                    return
+                }
+                if (ctrl && !shift && k === Qt.Key_A) {
+                    root.jumpToArtist(true)
+                    event.accepted = true
+                    return
+                }
+                if (plain && k === Qt.Key_B) {
+                    root.jumpToAlbum(false)
+                    event.accepted = true
+                    return
+                }
+                if (shift && !ctrl && k === Qt.Key_B) {
+                    root.jumpToAlbum(true)
+                    event.accepted = true
+                    return
+                }
+                if (plain && k === Qt.Key_F) {
+                    root.jumpToFolder(false)
+                    event.accepted = true
+                    return
+                }
+                if (shift && !ctrl && k === Qt.Key_F) {
+                    root.jumpToFolder(true)
+                    event.accepted = true
+                    return
+                }
+
                 // View toggle (`v`: Grid <-> List)
-                if (plain && k === Qt.Key_V && root.activeTab !== "queue") {
+                if (plain && k === Qt.Key_V && (root.activeTab !== "queue" || root.selectedAlbum !== "")) {
                     root.gridMode = !root.gridMode
                     Sounds.play("toggle")
                     event.accepted = true
@@ -778,7 +997,7 @@ PanelWindow {
                 }
 
                 // Queue-specific actions: `.`/`c` current, `x`/`d`/`Del` remove, `X` clear queue, `J`/`K` reorder
-                if (root.activeTab === "queue") {
+                if (root.activeTab === "queue" && root.selectedAlbum === "") {
                     if (plain && (k === Qt.Key_Period || k === Qt.Key_C)) {
                         root.jumpToCurrentQueue()
                         Sounds.play("slide")
@@ -1082,7 +1301,7 @@ PanelWindow {
 
                         // Crate mode: Re-roll slot machine (`r`) + Shuffle Mix (`S`)
                         Rectangle {
-                            visible: root.activeTab === "crate" && root.searchQuery === ""
+                            visible: root.activeTab === "crate" && root.selectedAlbum === "" && root.searchQuery === ""
                             anchors.verticalCenter: parent.verticalCenter
                             height: 24
                             width: rollLbl.implicitWidth + 16
@@ -1114,7 +1333,7 @@ PanelWindow {
                         }
 
                         Rectangle {
-                            visible: root.activeTab !== "queue" && root.searchQuery === ""
+                            visible: (root.activeTab !== "queue" || root.selectedAlbum !== "") && root.searchQuery === ""
                                 && root.selectedUris.length === 0 && root.statusText === ""
                             anchors.verticalCenter: parent.verticalCenter
                             height: 24
@@ -1147,14 +1366,15 @@ PanelWindow {
                             }
                         }
 
-                        // Folders / Artists navigation breadcrumb (`🏠 ↑ folder`)
+                        // Album / Folders / Artists navigation breadcrumb (`↑ ...`)
                         Row {
-                            visible: (root.activeTab === "folders" || root.activeTab === "artists") && root.searchQuery === ""
+                            visible: (root.selectedAlbum !== "" || root.activeTab === "folders" || root.activeTab === "artists") && root.searchQuery === ""
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 5
 
                             Text {
-                                visible: (root.activeTab === "folders" && root.folderPath !== "")
+                                visible: root.selectedAlbum !== ""
+                                    || (root.activeTab === "folders" && root.folderPath !== "")
                                     || (root.activeTab === "artists" && root.selectedArtist !== "")
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: "󰁝"
@@ -1173,12 +1393,14 @@ PanelWindow {
 
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: Math.min(implicitWidth, 120)
-                                elide: Text.ElideLeft
-                                text: root.activeTab === "folders"
-                                    ? (root.folderPath !== "" ? root.folderPath : "Library")
-                                    : (root.selectedArtist !== "" ? root.selectedArtist : (root.shownItems.length + " artists"))
-                                color: Theme.fgMuted
+                                width: Math.min(implicitWidth, 140)
+                                elide: Text.ElideRight
+                                text: root.selectedAlbum !== ""
+                                    ? ("󰀥 " + root.selectedAlbum)
+                                    : root.activeTab === "folders"
+                                        ? (root.folderPath !== "" ? root.folderPath : "Library")
+                                        : (root.selectedArtist !== "" ? root.selectedArtist : (root.shownItems.length + " artists"))
+                                color: root.selectedAlbum !== "" ? Theme.fg : Theme.fgMuted
                                 font.family: Theme.fontFamilySans
                                 font.pixelSize: Theme.fs(10.5)
                             }
@@ -1186,7 +1408,7 @@ PanelWindow {
 
                         // Queue controls
                         Rectangle {
-                            visible: root.activeTab === "queue" && MpcQueue.tracks.length > 0
+                            visible: root.activeTab === "queue" && root.selectedAlbum === "" && MpcQueue.tracks.length > 0
                             anchors.verticalCenter: parent.verticalCenter
                             height: 24
                             width: clrQLbl.implicitWidth + 14
@@ -1284,7 +1506,7 @@ PanelWindow {
 
                         // List / Grid pill switcher (matching reference screenshot!)
                         Rectangle {
-                            visible: root.activeTab !== "queue"
+                            visible: root.activeTab !== "queue" || root.selectedAlbum !== ""
                             anchors.verticalCenter: parent.verticalCenter
                             height: 24
                             width: 52
@@ -1441,7 +1663,7 @@ PanelWindow {
                             listMode: true
                             focused: root.focusedIndex === index
                             selected: modelData.file !== "" && root.selectedMap[modelData.file] === true
-                            playing: (root.activeTab === "queue"
+                            playing: ((root.activeTab === "queue" && root.selectedAlbum === "")
                                 ? (modelData.pos === MpcQueue.currentPos)
                                 : (modelData.file !== "" && modelData.file === root.currentFile))
                                 && MpcQueue.playing
@@ -1550,19 +1772,43 @@ PanelWindow {
                                     width: parent.width
                                     text: nowPlayingDock.npTitle
                                     elide: Text.ElideRight
-                                    color: Theme.fg
+                                    color: npTitleMa.containsMouse ? Theme.accent : Theme.fg
                                     font.family: Theme.fontFamilySans
                                     font.pixelSize: Theme.fs(11.5)
                                     font.weight: Font.DemiBold
+                                    Behavior on color { ColorAnimation { duration: 100 } }
+                                    MouseArea {
+                                        id: npTitleMa
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: root.currentFile !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                        onClicked: {
+                                            if (root.currentFile !== "") {
+                                                root.jumpToAlbum(true)
+                                                keyHost.forceActiveFocus()
+                                            }
+                                        }
+                                    }
                                 }
                                 Text {
                                     width: parent.width
                                     visible: text !== ""
                                     text: nowPlayingDock.npArtist
                                     elide: Text.ElideRight
-                                    color: Theme.fgMuted
+                                    color: npArtistMa.containsMouse ? Theme.fg : Theme.fgMuted
                                     font.family: Theme.fontFamilySans
                                     font.pixelSize: Theme.fs(10)
+                                    Behavior on color { ColorAnimation { duration: 100 } }
+                                    MouseArea {
+                                        id: npArtistMa
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            root.jumpToArtist(true)
+                                            keyHost.forceActiveFocus()
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1827,11 +2073,22 @@ PanelWindow {
                                 spacing: 1
                                 Text {
                                     width: parent.width; text: nowPlayingDock.npTitle; elide: Text.ElideRight
-                                    color: Theme.fg; font.family: Theme.fontFamilySans; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold
+                                    color: hTitleMa.containsMouse ? Theme.accent : Theme.fg; font.family: Theme.fontFamilySans; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold
+                                    Behavior on color { ColorAnimation { duration: 100 } }
+                                    MouseArea {
+                                        id: hTitleMa; anchors.fill: parent; hoverEnabled: true
+                                        cursorShape: root.currentFile !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                        onClicked: { if (root.currentFile !== "") { root.jumpToAlbum(true); keyHost.forceActiveFocus() } }
+                                    }
                                 }
                                 Text {
                                     width: parent.width; visible: text !== ""; text: nowPlayingDock.npArtist; elide: Text.ElideRight
-                                    color: Theme.fgMuted; font.family: Theme.fontFamilySans; font.pixelSize: Theme.fs(10)
+                                    color: hArtistMa.containsMouse ? Theme.fg : Theme.fgMuted; font.family: Theme.fontFamilySans; font.pixelSize: Theme.fs(10)
+                                    Behavior on color { ColorAnimation { duration: 100 } }
+                                    MouseArea {
+                                        id: hArtistMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                        onClicked: { root.jumpToArtist(true); keyHost.forceActiveFocus() }
+                                    }
                                 }
                             }
                         }
