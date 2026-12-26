@@ -84,7 +84,7 @@ PanelWindow {
     property bool committed: false
     property string _wpPreviewShown: ""
 
-    // Pre-warm full-res background preview wallpapers (adjacent + opposite mode) at `decodeW`,
+    // Pre-warm full-res background preview wallpapers (±1, ±2 neighbors + opposite mode) at `decodeW`,
     // plus all 11 schemes' opposite-mode 640px card thumbnails so Ctrl+m also hits cache in 0 ms.
     readonly property var preloadPaths: {
         if (!visible || committed || shown.length === 0)
@@ -95,6 +95,8 @@ PanelWindow {
         if (cur) pushUnique(imageFor(cur.id, !lightMode))
         if (currentIndex + 1 < shown.length) pushUnique(imageFor(shown[currentIndex + 1].id))
         if (currentIndex - 1 >= 0) pushUnique(imageFor(shown[currentIndex - 1].id))
+        if (currentIndex + 2 < shown.length) pushUnique(imageFor(shown[currentIndex + 2].id))
+        if (currentIndex - 2 >= 0) pushUnique(imageFor(shown[currentIndex - 2].id))
         return out
     }
     readonly property var cardThumbPreloadPaths: {
@@ -475,11 +477,8 @@ PanelWindow {
         const next = currentIndex + delta
         if (next < 0 || next > shown.length - 1)
             return
-        const rapid = !!repeat || (now - lastMove < 180)
         lastMove = now
-        _lastMoveRepeat = rapid
         currentIndex = next
-        _lastMoveRepeat = false
         Sounds.play("slide")
     }
 
@@ -543,7 +542,7 @@ PanelWindow {
         onClicked: root.close()
     }
 
-    // Pre-decode adjacent & opposite-mode wallpapers at `WallpaperPreview.decodeW`.
+    // Pre-decode ±2 neighbor & opposite-mode wallpapers at `WallpaperPreview.decodeW`.
     Repeater {
         model: root.preloadPaths
         Image {

@@ -278,23 +278,24 @@ Scope {
     }
     onShownChanged: if (visible && !committed && !closing) schedulePreview(true)
 
-    // Live preview state: immediate on fresh taps/clicks/wheel (matching ColorschemePicker's
-    // snappiness), lightly coalesced (70 ms) only while holding key-repeat so zooming across
-    // many wallpapers never flashes intermediate frames.
+    // Live preview state: immediate on key steps, clicks, and wheel (matching ColorschemePicker's
+    // snappiness); coalesced (70 ms) only while typing a search query.
     property string _previewPath: ""
     property var themeSnap: null
     property bool modeSnap: false
     property bool committed: false
     property bool closing: false
 
-    // Neighbor preload paths (prev & next) decoded into QQuickPixmapCache at `decodeW`
-    // while browsing so stepping onto an adjacent wallpaper hits the cache in 0 ms.
+    // Neighbor preload paths (±1 and ±2) decoded into QQuickPixmapCache at `decodeW`
+    // while browsing so stepping onto nearby wallpapers hits the cache without waiting on a decode.
     readonly property var preloadPaths: {
         if (!visible || committed || shown.length === 0)
             return []
         const out = []
         if (currentIndex + 1 < shown.length) out.push(shown[currentIndex + 1])
         if (currentIndex - 1 >= 0) out.push(shown[currentIndex - 1])
+        if (currentIndex + 2 < shown.length) out.push(shown[currentIndex + 2])
+        if (currentIndex - 2 >= 0) out.push(shown[currentIndex - 2])
         return out
     }
 
@@ -714,11 +715,8 @@ Scope {
         const next = currentIndex + delta
         if (next < 0 || next > shown.length - 1)
             return
-        const rapid = !!repeat || (now - lastMove < 180)
         lastMove = now
-        _lastMoveRepeat = rapid
         currentIndex = next
-        _lastMoveRepeat = false
         Sounds.play("slide")
     }
 
@@ -745,9 +743,7 @@ Scope {
         if (next === currentIndex)
             return
         lastMove = now
-        _lastMoveRepeat = !!repeat
         currentIndex = next
-        _lastMoveRepeat = false
         Sounds.play("slide")
     }
 
@@ -834,8 +830,8 @@ Scope {
         onClicked: root.close()
     }
 
-    // Invisible 1x1 neighbor preloaders sharing `WallpaperPreview.decodeW` so QQuickPixmapCache
-    // already holds adjacent wallpapers decoded before the next arrow press.
+    // Invisible 1x1 neighbor preloaders (±2 each side) sharing `WallpaperPreview.decodeW` so
+    // QQuickPixmapCache already holds nearby wallpapers decoded before the next arrow press.
     Repeater {
         model: root.preloadPaths
         Image {
