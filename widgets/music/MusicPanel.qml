@@ -835,10 +835,10 @@ PanelWindow {
                     return
                 }
 
-                // SLOT MACHINE RE-ROLL (`r`), RE-INDEX (`^r`) & SHUFFLE MIX (`S`)
+                // SLOT MACHINE RE-ROLL (`r`), UPDATE + RE-INDEX (`^r`) & SHUFFLE MIX (`S`)
                 if (ctrl && k === Qt.Key_R) {
-                    MusicService.refreshLibrary()
-                    root.showStatus("Re-indexing library…")
+                    MusicService.refreshLibrary(true)
+                    root.showStatus("Updating MPD library…")
                     Sounds.play("slide")
                     event.accepted = true
                     return

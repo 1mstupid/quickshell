@@ -31,6 +31,7 @@ Singleton {
     // Live map: track uri -> local cached JPEG path ("" if confirmed missing)
     property var artMap: ({})
     property var _artPending: []
+    property double _suppressWatchUntil: 0
 
     signal feedback(string message)
 
@@ -68,13 +69,18 @@ Singleton {
         function hide(): void { root.hide() }
         function crate(): void { root.toggle("crate") }
         function queue(): void { root.toggle("queue") }
+        function rescan(): void { root.refreshLibrary(true) }
     }
 
     // ── Library Index & Instant In-Memory + Backend Crate Rolls ────────────
-    function refreshLibrary() {
+    function refreshLibrary(updateMpd) {
         if (indexProc.running)
             return
         loading = true
+        indexProc.updating = !!updateMpd
+        indexProc.command = updateMpd
+            ? ["python3", root.helper, "index", "--update"]
+            : ["python3", root.helper, "index"]
         indexProc.running = true
     }
 
@@ -279,12 +285,53 @@ Singleton {
     }
 
     // ── Subprocesses ───────────────────────────────────────────────────────
+    // Event-driven MPD watcher: auto-reindexes when MPD updates its database or playlists.
+    Timer {
+        id: dbDebounce
+        interval: 400
+        onTriggered: {
+            if (root.loaded && !indexProc.running)
+                root.refreshLibrary(false)
+        }
+    }
+
+    Timer {
+        id: dbRetryTimer
+        interval: 10000
+        onTriggered: {
+            if (!dbWatchProc.running)
+                dbWatchProc.running = true
+        }
+    }
+
+    Process {
+        id: dbWatchProc
+        command: ["mpc", "idleloop", "database", "stored_playlist"]
+        running: true
+        stdout: SplitParser {
+            onRead: line => {
+                const ev = line.trim()
+                if (ev !== "database" && ev !== "stored_playlist")
+                    return
+                if (!root.loaded || indexProc.running || Date.now() < root._suppressWatchUntil)
+                    return
+                dbDebounce.restart()
+            }
+        }
+        onExited: dbRetryTimer.restart()
+    }
+
     Process {
         id: indexProc
+        property bool updating: false
         command: ["python3", root.helper, "index"]
         stdout: StdioCollector {
             onStreamFinished: {
+                const wasUpdating = indexProc.updating
+                indexProc.updating = false
                 root.loading = false
+                if (wasUpdating)
+                    root._suppressWatchUntil = Date.now() + 1500
                 try {
                     const res = JSON.parse(text)
                     root.loaded = true
@@ -303,6 +350,10 @@ Singleton {
                         root.artMap = nextArt
                         if (root.crateTracks.length === 0 && tracks.length > 0)
                             root.rollCrate(16)
+                        if (wasUpdating) {
+                            Sounds.play("done")
+                            root.feedback("Library synced · " + tracks.length + " tracks")
+                        }
                     } else {
                         root.error = res.error || "MPD unavailable"
                     }
@@ -311,7 +362,11 @@ Singleton {
                 }
             }
         }
-        onExited: root.loading = false
+        onExited: code => {
+            root.loading = false
+            if (code !== 0)
+                indexProc.updating = false
+        }
     }
 
     Process {

@@ -8,7 +8,7 @@ art extraction (`mpc readpicture` / `mpc albumart` with local disk & ffmpeg
 fallback), and playback/queue actions.
 
 Subcommands:
-  index                     Outputs full MPD library JSON + playlists + status.
+  index [--update]          Outputs full MPD library JSON + playlists + status (optionally runs `mpc update --wait` first).
   roll <count> [exclude]    Outputs a smart rediscovery batch of <count> tracks.
   art <uri1> [uri2 ...]     Extracts/caches cover art concurrently; emits `ART\t<uri>\t<path>`.
   play <json_uris>          Inserts & plays one or more tracks immediately (updates seen log).
@@ -179,7 +179,9 @@ def fetch_playlists():
     return sorted({ln.strip() for ln in raw.splitlines() if ln.strip()}, key=str.lower)
 
 
-def cmd_index():
+def cmd_index(update_mpd=False):
+    if update_mpd:
+        run_mpc(["-q", "update", "--wait"], timeout=30.0)
     tracks = fetch_all_tracks()
     playlists = fetch_playlists()
     ok = bool(tracks or playlists or run_mpc(["status"], timeout=2.0).strip())
@@ -470,7 +472,7 @@ def main():
         sys.exit(2)
     cmd = sys.argv[1]
     if cmd == "index":
-        cmd_index()
+        cmd_index(update_mpd=("--update" in sys.argv[2:]))
     elif cmd == "roll":
         count = int(sys.argv[2]) if len(sys.argv) >= 3 and sys.argv[2].isdigit() else 16
         excl = sys.argv[3] if len(sys.argv) >= 4 else ""
