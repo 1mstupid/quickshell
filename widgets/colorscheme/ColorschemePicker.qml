@@ -29,14 +29,33 @@ PanelWindow {
     WlrLayershell.keyboardFocus: root.visible && PillState.owner === "colorschemes" ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     WlrLayershell.namespace: "quickshell-colorschemes"
 
-    property int bandWidth: Math.min(460, root.width - 48)
+    readonly property int screenW: root.width > 0 ? root.width : (root.screen ? root.screen.width : 1920)
+    property int bandWidth: Math.min(440, screenW - 48)
     property int pad: 14
-    property int headerH: 22
-    property int rowH: 40
+    property int headerH: 24
+    property int headerGap: 14
+    property int rowH: 54
     property int rowGap: 6
-    property int selH: 96
-    property int listH: 4 * (rowH + rowGap) + selH
-    property int bandHeight: pad + headerH + 14 + listH + pad
+    property int selH: 94
+    property int maxVisibleRows: 5
+    property int emptyH: 56
+
+    readonly property int chromeH: pad + headerH + headerGap + pad
+    readonly property int maxListH: selH + (maxVisibleRows - 1) * (rowH + rowGap)
+    readonly property int maxBandHeight: chromeH + maxListH
+    readonly property real contentH: shown.length <= 0
+        ? 0
+        : (selH + Math.max(0, shown.length - 1) * (rowH + rowGap))
+    readonly property real targetListH: shown.length === 0
+        ? emptyH
+        : Math.min(maxListH, contentH)
+
+    property real bandHeight: chromeH + targetListH
+    Behavior on bandHeight {
+        enabled: root.visible
+        NumberAnimation { duration: 190; easing.type: Easing.OutCubic }
+    }
+    readonly property real listH: Math.max(0, bandHeight - chromeH)
 
     readonly property string dirPath: Quickshell.env("HOME") + "/Pictures/Wallpapers"
 
@@ -50,9 +69,14 @@ PanelWindow {
     readonly property var shown: query === "" ? schemes : Fuzzy.rank(schemes, query, s => s.name)
     // an index into `shown`
     property int currentIndex: 0
-    onQueryChanged: currentIndex = 0
-    onCurrentIndexChanged: if (visible && !committed) previewSelected()
-    onShownChanged: if (visible && !committed) previewSelected()
+    property bool _lastMoveRepeat: false
+    onQueryChanged: {
+        _lastMoveRepeat = true
+        currentIndex = 0
+        _lastMoveRepeat = false
+    }
+    onCurrentIndexChanged: if (visible && !committed) previewSelected(_lastMoveRepeat)
+    onShownChanged: if (visible && !committed) previewSelected(true)
 
     // Live theme + wallpaper preview state: snapshot on open, restore on cancel, keep on apply.
     property var themeSnap: null
@@ -60,35 +84,66 @@ PanelWindow {
     property bool committed: false
     property string _wpPreviewShown: ""
 
-    Timer {
-        id: wpPreviewTimer
-        interval: 120
-        onTriggered: {
-            if (!root.visible || root.committed)
-                return
-            const scheme = root.shown[root.currentIndex]
-            if (!scheme)
-                return
-            const img = root.imageFor(scheme.id)
-            if (img === "")
-                return
-            if (img === root.wallpaperPath && root._wpPreviewShown === "")
-                return
-            root._wpPreviewShown = img
-            WallpaperPreview.show(img)
+    // Pre-warm full-res background preview wallpapers (adjacent + opposite mode) at `decodeW`,
+    // plus all 11 schemes' opposite-mode 640px card thumbnails so Ctrl+m also hits cache in 0 ms.
+    readonly property var preloadPaths: {
+        if (!visible || committed || shown.length === 0)
+            return []
+        const out = []
+        const pushUnique = p => { if (p && p !== "" && out.indexOf(p) < 0) out.push(p) }
+        const cur = shown[currentIndex]
+        if (cur) pushUnique(imageFor(cur.id, !lightMode))
+        if (currentIndex + 1 < shown.length) pushUnique(imageFor(shown[currentIndex + 1].id))
+        if (currentIndex - 1 >= 0) pushUnique(imageFor(shown[currentIndex - 1].id))
+        return out
+    }
+    readonly property var cardThumbPreloadPaths: {
+        if (!visible)
+            return []
+        const out = []
+        for (let i = 0; i < schemes.length; i++) {
+            const p = imageFor(schemes[i].id, !lightMode)
+            if (p && p !== "" && out.indexOf(p) < 0)
+                out.push(p)
         }
+        return out
     }
 
-    function previewSelected() {
-        if (!visible || committed)
+    function applyPreviewNow() {
+        if (!root.visible || root.committed)
             return
-        const scheme = shown[currentIndex]
+        const scheme = root.shown[root.currentIndex]
         if (!scheme)
             return
-        wpPreviewTimer.restart()
-        const v = Schemes.variantFor(scheme, lightMode)
+        const v = Schemes.variantFor(scheme, root.lightMode)
         if (v)
-            Theme.applyPreview(v.palette, Schemes.isLightVariant(scheme, lightMode))
+            Theme.applyPreview(v.palette, Schemes.isLightVariant(scheme, root.lightMode))
+        const img = root.imageFor(scheme.id)
+        if (img === "")
+            return
+        if (img === root.wallpaperPath && root._wpPreviewShown === "")
+            return
+        root._wpPreviewShown = img
+        WallpaperPreview.show(img)
+    }
+
+    Timer {
+        id: wpPreviewTimer
+        interval: 90
+        onTriggered: root.applyPreviewNow()
+    }
+
+    function previewSelected(coalesce) {
+        if (!visible || committed)
+            return
+        if (shown.length === 0 || !shown[currentIndex])
+            return
+        if (coalesce) {
+            wpPreviewTimer.restart()
+        } else {
+            wpPreviewTimer.stop()
+            applyPreviewNow()
+        }
     }
 
     // the scheme in use, mode, and the wallpaper the script is given. Read from the
@@ -105,11 +160,15 @@ PanelWindow {
 
     // the list's scroll: the chosen row centred, held inside the list's ends. Only the chosen
     // row is tall, so the rows above it are all rowH and its top is currentIndex * (rowH + rowGap).
-    readonly property real contentH: shown.length * (rowH + rowGap) - rowGap + (selH - rowH)
-    readonly property real scrollTarget: Math.max(0, Math.min(contentH - listH,
-        currentIndex * (rowH + rowGap) + selH / 2 - listH / 2))
+    readonly property real scrollTarget: Math.max(0, Math.min(
+        Math.max(0, contentH - targetListH),
+        currentIndex * (rowH + rowGap) + selH / 2 - targetListH / 2
+    ))
     property real scroll: scrollTarget
-    Behavior on scroll { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+    Behavior on scroll {
+        enabled: root.visible
+        NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+    }
 
     // Focus the scheme currently in use (falling back to "system" when unset or removed).
     function focusCurrent() {
@@ -253,7 +312,7 @@ PanelWindow {
             return
         root.lightMode = !root.lightMode
         Sounds.play("toggle")
-        root.previewSelected()
+        root.previewSelected(false)
     }
 
     // Headless mode toggle (IPC / Control Drawer). When the picker is open, toggles
@@ -340,10 +399,24 @@ PanelWindow {
                 if (!groups[key]) groups[key] = []
                 groups[key].push(p)
             }
+            const prev = root.folderImages || {}
             const picked = {}
-            for (const key in groups)
-                picked[key] = groups[key][Math.floor(Math.random() * groups[key].length)]
-            root.folderImages = picked
+            let changed = false
+            for (const key in groups) {
+                const list = groups[key]
+                // Keep the previously picked image sticky while it still exists so rescanning
+                // on open never invalidates cached 640px card thumbnails mid-navigation.
+                if (prev[key] && list.indexOf(prev[key]) >= 0) {
+                    picked[key] = prev[key]
+                } else {
+                    picked[key] = list[Math.floor(Math.random() * list.length)]
+                    changed = true
+                }
+            }
+            if (!changed && Object.keys(prev).length !== Object.keys(picked).length)
+                changed = true
+            if (changed)
+                root.folderImages = picked
         }
     }
 
@@ -402,8 +475,12 @@ PanelWindow {
         const next = currentIndex + delta
         if (next < 0 || next > shown.length - 1)
             return
+        const rapid = !!repeat || (now - lastMove < 180)
         lastMove = now
+        _lastMoveRepeat = rapid
         currentIndex = next
+        _lastMoveRepeat = false
+        Sounds.play("slide")
     }
 
     // Keyboard: letters go into the search; the arrows move, Enter applies. Esc clears
@@ -432,9 +509,15 @@ PanelWindow {
             } else if (ctrl && (event.key === Qt.Key_N || event.key === Qt.Key_J || event.key === Qt.Key_L)) {
                 root.moveBy(1, event.isAutoRepeat)
             } else if (event.key === Qt.Key_Home && root.shown.length > 0) {
-                root.currentIndex = 0
+                if (root.currentIndex !== 0) {
+                    root.currentIndex = 0
+                    Sounds.play("slide")
+                }
             } else if (event.key === Qt.Key_End && root.shown.length > 0) {
-                root.currentIndex = root.shown.length - 1
+                if (root.currentIndex !== root.shown.length - 1) {
+                    root.currentIndex = root.shown.length - 1
+                    Sounds.play("slide")
+                }
             } else if (event.key === Qt.Key_Backspace) {
                 root.query = ctrl
                     ? root.query.replace(/[\s\-_\/]+$/, "").replace(/[^\s\-_\/]+$/, "")
@@ -460,11 +543,42 @@ PanelWindow {
         onClicked: root.close()
     }
 
+    // Pre-decode adjacent & opposite-mode wallpapers at `WallpaperPreview.decodeW`.
+    Repeater {
+        model: root.preloadPaths
+        Image {
+            required property string modelData
+            width: 1
+            height: 1
+            opacity: 0
+            asynchronous: true
+            cache: true
+            sourceSize.width: WallpaperPreview.decodeW
+            source: modelData !== "" ? ("file://" + modelData) : ""
+        }
+    }
+
+    // Pre-decode opposite-mode 640px card thumbnails so Ctrl+m toggles stay cache-hot.
+    Repeater {
+        model: root.cardThumbPreloadPaths
+        Image {
+            required property string modelData
+            width: 1
+            height: 1
+            opacity: 0
+            asynchronous: true
+            cache: true
+            sourceSize.width: 640
+            source: modelData !== "" ? ("file://" + modelData) : ""
+        }
+    }
+
     PanelFrame {
         id: frame
         position: UserSettings.colorschemePos
         contentW: root.bandWidth
         contentH: root.bandHeight
+        anchorH: root.maxBandHeight
         progress: root.t
 
         // search row: the magnifier, what is typed (or what to type), and which row of how many
@@ -560,7 +674,7 @@ PanelWindow {
         Item {
             id: strip
             x: root.pad
-            y: root.pad + root.headerH + 14
+            y: root.pad + root.headerH + root.headerGap
             width: Math.max(0, parent.width - 2 * root.pad)
             height: root.listH
             clip: true
@@ -602,111 +716,166 @@ PanelWindow {
                         readonly property bool inUse: modelData.id === root.activeSchemeId
                         readonly property var variant: Schemes.variantFor(modelData, root.lightMode)
 
-                        readonly property string schemeBg: !variant ? Theme.bg : variant.palette[0]
+                        readonly property color schemeBg: !variant ? Theme.bg : variant.palette[0]
+                        readonly property color schemeFg: !variant ? Theme.fg : variant.palette[2]
+                        readonly property color schemeAccent: !variant ? Theme.accent : variant.palette[4]
                         readonly property string art: root.imageFor(modelData.id)
-                        readonly property int inset: 12
+                        readonly property int inset: 14
                         readonly property real grow: Math.max(0, Math.min(1,
                             (height - root.rowH) / (root.selH - root.rowH)))
 
                         width: strip.width
                         height: current ? root.selH : root.rowH
-                        Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                        radius: Theme.r(12)
-                        color: Qt.alpha(Theme.fg, 0.06 * grow)
-
-                        Item {
-                            id: artMask
-                            anchors.fill: parent
-                            visible: false
-                            layer.enabled: true
-
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: cell.radius
-                                color: "white"
-                            }
+                        Behavior on height {
+                            enabled: root.visible
+                            NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
                         }
-                        Item {
+                        radius: Theme.r(12)
+                        color: rowMouse.containsMouse
+                            ? Qt.alpha(Theme.fg, Theme.light ? 0.07 : 0.08)
+                            : (Theme.softSkin ? Theme.surfaceElevated : Qt.alpha(Theme.fg, Theme.light ? 0.04 : 0.045))
+                        Behavior on color { ColorAnimation { duration: 110 } }
+
+                        // Solid rounded scheme background painted directly (never inside an FBO),
+                        // so rapid height animations can never drop to a blank dark frame.
+                        Rectangle {
                             anchors.fill: parent
-                            visible: cell.grow > 0
+                            radius: cell.radius
+                            color: cell.schemeBg
                             opacity: cell.grow
-                            layer.enabled: visible && width > 0 && height > 0
-                            layer.effect: MultiEffect {
-                                maskEnabled: true
-                                maskSource: artMask
+                            visible: cell.grow > 0
+                        }
+
+                        // Fixed-size `selH` rounded mask & artwork FBO kept warm while the picker
+                        // is open so Qt6 never reallocates GPU textures per frame while expanding
+                        // or collapsing rows, and all 11 640px thumbnails stay permanently decoded.
+                        Item {
+                            id: artClip
+                            anchors.fill: parent
+                            clip: cell.grow < 0.99
+
+                            Item {
+                                id: artMask
+                                x: 0
+                                y: 0
+                                width: strip.width
+                                height: root.selH
+                                visible: false
+                                layer.enabled: root.visible && cell.art !== "" && width > 0 && height > 0
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: cell.radius
+                                    color: "white"
+                                }
                             }
 
-                            Image {
-                                anchors.fill: parent
-                                visible: cell.art !== ""
-                                source: cell.current && cell.art !== "" ? "file://" + cell.art : ""
-                                sourceSize.width: 640
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
-                                opacity: status === Image.Ready ? 0.6 : 0
-                                Behavior on opacity { NumberAnimation { duration: 160 } }
-                            }
-                            Rectangle {
-                                anchors.fill: parent
-                                gradient: Gradient {
-                                    orientation: Gradient.Horizontal
-                                    GradientStop { position: 0.0; color: Qt.alpha(cell.schemeBg, 1.0) }
-                                    GradientStop { position: 0.5; color: Qt.alpha(cell.schemeBg, cell.art !== "" ? 0.95 : 1.0) }
-                                    GradientStop { position: 0.8; color: Qt.alpha(cell.schemeBg, cell.art !== "" ? 0.4 : 0.95) }
-                                    GradientStop { position: 1.0; color: Qt.alpha(cell.schemeBg, cell.art !== "" ? 0.0 : 0.9) }
+                            Item {
+                                id: artLayer
+                                x: 0
+                                y: 0
+                                width: strip.width
+                                height: root.selH
+                                visible: root.visible && cell.art !== ""
+                                opacity: cell.grow
+                                layer.enabled: visible && width > 0 && height > 0
+                                layer.effect: MultiEffect {
+                                    maskEnabled: true
+                                    maskSource: artMask
+                                }
+
+                                Image {
+                                    anchors.fill: parent
+                                    source: cell.art !== "" ? ("file://" + cell.art) : ""
+                                    sourceSize.width: 640
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    cache: true
+                                    opacity: status === Image.Ready ? 0.88 : 0
+                                    Behavior on opacity { NumberAnimation { duration: 140 } }
+                                }
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    gradient: Gradient {
+                                        orientation: Gradient.Horizontal
+                                        GradientStop { position: 0.0;  color: Qt.alpha(cell.schemeBg, 1.0) }
+                                        GradientStop { position: 0.34; color: Qt.alpha(cell.schemeBg, 0.98) }
+                                        GradientStop { position: 0.56; color: Qt.alpha(cell.schemeBg, 0.78) }
+                                        GradientStop { position: 0.78; color: Qt.alpha(cell.schemeBg, 0.22) }
+                                        GradientStop { position: 1.0;  color: Qt.alpha(cell.schemeBg, 0.06) }
+                                    }
                                 }
                             }
                         }
 
-                        Rectangle {
+                        // Unified left-aligned title (+ active-scheme bullet) that scales cleanly in place.
+                        Row {
+                            id: titleRow
                             x: cell.inset
-                            y: (root.rowH - height) / 2
-                            width: 28
-                            height: 28
-                            radius: Theme.r(8)
-                            color: Qt.alpha(Theme.fg, 0.06)
-                            opacity: 1 - cell.grow
+                            y: 11 + 15 * cell.grow
+                            spacing: 7
 
                             Rectangle {
-                                anchors.centerIn: parent
-                                width: 12
-                                height: 12
-                                radius: Theme.r(6)
-                                color: !cell.variant ? Theme.accent : cell.variant.palette[4]
+                                visible: cell.inUse
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.round(5 + 1.5 * cell.grow)
+                                height: width
+                                radius: Theme.full(width)
+                                color: cell.schemeAccent
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: cell.modelData.name
+                                color: cell.grow > 0.35 ? cell.schemeFg
+                                    : (rowMouse.containsMouse ? Theme.fg : Theme.fgMuted)
+                                font.family: Theme.fontFamilySans
+                                font.pixelSize: Theme.fs(Math.round(13 + 4 * cell.grow))
+                                font.weight: cell.grow > 0.5 ? Font.DemiBold : Font.Medium
+                                Behavior on color { ColorAnimation { duration: 120 } }
                             }
                         }
 
-                        Text {
-                            x: (cell.inset + 28 + 12) * (1 - cell.grow) + cell.inset * cell.grow
-                            y: ((root.rowH - height) / 2) * (1 - cell.grow) + 22 * cell.grow
-                            text: cell.modelData.name
-                            color: cell.current && cell.variant ? cell.variant.palette[2]
-                                : cell.inUse ? Theme.accent
-                                : cell.current ? Theme.fg : Qt.alpha(Theme.fg, 0.8)
-                            font.family: Theme.fontFamilySans
-                            font.pixelSize: Math.round(13 + 4 * cell.grow)
-                            font.weight: cell.current ? Font.DemiBold : Font.Normal
+                        // Stacked 6 ANSI swatch dots below the title (subtle when idle, vivid when selected).
+                        Row {
+                            x: cell.inset
+                            y: 34 + 24 * cell.grow
+                            spacing: 5 + 2 * cell.grow
+                            opacity: 0.45 + 0.55 * cell.grow
+
+                            Repeater {
+                                model: !cell.variant ? [] : cell.variant.ansi.slice(1, 7)
+
+                                Rectangle {
+                                    required property string modelData
+                                    readonly property real d: 7 + 2.5 * cell.grow
+                                    width: d
+                                    height: d
+                                    radius: Theme.full(d)
+                                    color: modelData
+                                }
+                            }
                         }
 
-                        Repeater {
-                            model: !cell.variant ? [] : cell.variant.ansi.slice(1, 7)
-
-                            Rectangle {
-                                required property int index
-                                required property string modelData
-                                readonly property real d: 10 + 4 * cell.grow
-                                width: d
-                                height: d
-                                radius: Theme.full(d)
-                                color: modelData
-                                x: (cell.width - cell.inset - 90 + index * 16) * (1 - cell.grow)
-                                    + (cell.inset + index * 22) * cell.grow
-                                y: ((root.rowH - 10) / 2) * (1 - cell.grow) + (root.selH - 40) * cell.grow
-                            }
+                        // Crisp outer rim painted above the artwork mask so light/dark cards separate cleanly.
+                        Rectangle {
+                            z: 3
+                            anchors.fill: parent
+                            radius: cell.radius
+                            color: "transparent"
+                            border.width: Theme.outlined ? Theme.outlineWidth : Theme.bw(1)
+                            border.color: cell.grow > 0.45
+                                ? (Theme.outlined ? Theme.outlineColor : Qt.alpha(cell.schemeFg, 0.18))
+                                : (Theme.outlined ? Theme.outlineColor : Theme.surfaceBorder)
+                            Behavior on border.color { ColorAnimation { duration: 140 } }
                         }
 
                         MouseArea {
+                            id: rowMouse
+                            z: 4
                             anchors.fill: parent
+                            hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
                                 if (root.currentIndex !== cell.index) {

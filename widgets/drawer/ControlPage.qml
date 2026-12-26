@@ -33,7 +33,10 @@ Item {
     readonly property color accentTint: Qt.alpha(Theme.primary, Theme.light ? 0.16 : 0.18)
     readonly property color focusWash: Qt.alpha(Theme.primary, Theme.light ? 0.14 : 0.16)
     readonly property color hoverWash: Theme.softSkin ? Theme.surfaceHover : Qt.alpha(Theme.fg, Theme.light ? 0.06 : 0.07)
-    readonly property color idleTileBg: Theme.softSkin ? Theme.surfaceElevated : Qt.alpha(Theme.fg, 0.05)
+    readonly property color recessedBg: Theme.softSkin
+        ? Theme.surfaceRecessed
+        : Qt.alpha(Theme.fg, Theme.light ? 0.10 : 0.13)
+    readonly property color recessedHoverBg: Theme.mix(recessedBg, Theme.fg, Theme.light ? 0.07 : 0.12)
 
     // every link that is up, so a wired connection shows even while the Wi-Fi radio is off
     readonly property string netSummary: {
@@ -80,6 +83,7 @@ Item {
             subLoader.item.pwFor = ""
             return true
         }
+        Sounds.play("page")
         view = ""
         return true
     }
@@ -584,7 +588,7 @@ Item {
         }
     }
 
-    // ── Section 2 component: compact vertical toggle tile for the horizontal strip ──
+    // ── Section 2 component: icon-only circular tactile toggle badge ─────────
     component StripTile: Rectangle {
         id: tile
 
@@ -592,47 +596,49 @@ Item {
         property string title
         property bool active: false
         property bool focused: false
+        property bool disabled: false
         property bool playsSound: true
         signal clicked()
 
-        height: 58
-        radius: Theme.r(12)
-        color: tile.active
-            ? (tileMouse.containsMouse ? Qt.alpha(Theme.primary, Theme.light ? 0.22 : 0.24) : root.accentTint)
-            : (tileMouse.containsMouse ? root.hoverWash : root.idleTileBg)
-        border.width: tile.focused ? Theme.bw(1.5) : (Theme.softSkin ? Theme.bw(1) : 0)
-        border.color: tile.focused ? Qt.alpha(Theme.primary, 0.8)
-            : (tile.active ? Qt.alpha(Theme.primary, 0.35) : Theme.surfaceBorder)
-        Behavior on color { ColorAnimation { duration: 120 } }
-        Behavior on border.color { ColorAnimation { duration: 120 } }
+        readonly property bool hovered: !tile.disabled && tileMouse.containsMouse
+
+        height: 44
+        radius: Theme.r(10)
+        color: tile.focused ? root.focusWash : "transparent"
+        Behavior on color { ColorAnimation { duration: 100 } }
 
         Accessible.role: Accessible.Button
         Accessible.name: tile.title
 
-        Column {
+        Rectangle {
+            id: badge
             anchors.centerIn: parent
-            spacing: 5
-            width: parent.width - 8
+            width: 36
+            height: 36
+            radius: Theme.full(height)
+            color: tile.active
+                ? (tile.hovered ? Theme.mix(Theme.accent, Theme.onAccent, 0.10) : Theme.accent)
+                : (tile.hovered ? root.recessedHoverBg : root.recessedBg)
+            border.width: tile.active
+                ? (Theme.outlined ? Theme.outlineWidth : 0)
+                : (Theme.outlined ? Theme.outlineWidth : Theme.bw(1))
+            border.color: tile.active
+                ? Theme.outlineColor
+                : (tile.focused ? Qt.alpha(Theme.primary, 0.6)
+                    : (Theme.outlined ? Theme.outlineColor : Theme.surfaceBorder))
+            scale: !tile.disabled && tileMouse.pressed ? 0.92 : 1.0
+            Behavior on color { ColorAnimation { duration: 110 } }
+            Behavior on border.color { ColorAnimation { duration: 110 } }
+            Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
 
             Text {
-                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.centerIn: parent
                 text: tile.glyph
-                color: tile.active ? Theme.primary : Qt.alpha(Theme.fg, 0.78)
+                color: tile.active ? Theme.onAccent
+                    : (tile.focused || tile.hovered ? Theme.fg : Theme.fgMuted)
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fs(16)
-                Behavior on color { ColorAnimation { duration: 120 } }
-            }
-
-            Text {
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                elide: Text.ElideRight
-                text: tile.title
-                color: Theme.fg
-                opacity: tile.active || tile.focused ? 0.95 : 0.65
-                font.family: Theme.fontFamilySans
-                font.pixelSize: Theme.fs(11)
-                font.weight: tile.active ? Font.Medium : Font.Normal
+                Behavior on color { ColorAnimation { duration: 110 } }
             }
         }
 
@@ -640,8 +646,10 @@ Item {
             id: tileMouse
             anchors.fill: parent
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: tile.disabled ? Qt.ArrowCursor : Qt.PointingHandCursor
             onClicked: {
+                if (tile.disabled)
+                    return
                 if (tile.playsSound)
                     Sounds.play("toggle")
                 tile.clicked()
@@ -700,8 +708,8 @@ Item {
             height: sRow.height
             radius: Theme.full(height)
             color: sRow.expanded ? Theme.accent
-                : mixerMouse.containsMouse ? root.hoverWash
-                : (Theme.softSkin ? Theme.surfaceRecessed : Qt.alpha(Theme.fg, Theme.light ? 0.10 : 0.13))
+                : mixerMouse.containsMouse ? root.recessedHoverBg
+                : root.recessedBg
             border.width: sRow.expanded ? 0 : (Theme.outlined ? Theme.outlineWidth : Theme.bw(1))
             border.color: Theme.outlined ? Theme.outlineColor : Theme.surfaceBorder
             Behavior on color { ColorAnimation { duration: 110 } }
@@ -860,8 +868,17 @@ Item {
             }
         }
 
+        // Hairline between stateful rows and quick toggle strip
+        Rectangle {
+            width: parent.width
+            height: 1
+            color: Theme.surfaceBorder
+            visible: !root.inView && root.sec1.length > 0 && sec2Row.visibleTileCount > 0
+        }
+
         // ── Section 2: Plain on/off toggle strip ─────────────────────────────
         Row {
+            id: sec2Row
             width: parent.width
             spacing: root.stripGap
             readonly property int visibleTileCount: (UserSettings.nightLight ? 1 : 0)
@@ -907,6 +924,7 @@ Item {
             StripTile {
                 width: parent.tileW
                 focused: root.focusedKey === "theme"
+                disabled: FocusMode.active
                 opacity: FocusMode.active ? 0.4 : 1
                 playsSound: !FocusMode.active
                 glyph: Theme.light ? "󰖨" : "󰔎"
@@ -923,7 +941,7 @@ Item {
             width: parent.width
             height: 1
             color: Theme.surfaceBorder
-            visible: !root.inView && root.showSliders && (root.sec1.length > 0 || root.sec2.length > 0)
+            visible: !root.inView && root.showSliders && (root.sec1.length > 0 || sec2Row.visibleTileCount > 0)
         }
 
         // ── Section 3: Pill sliders (+ expandable per-app mixer) ─────────────
@@ -1064,11 +1082,17 @@ Item {
 
         // ── Sub-panel view (replaces sections while open) ────────────────────
         Column {
+            id: subViewCol
             visible: root.inView
             width: parent.width
             spacing: 6
 
+            // Wi-Fi, Bluetooth, and VPN exit via keyboard binds only (Esc / Backspace / ← / h);
+            // Focus retains the clickable Back button because ←/h adjust its horizontal controls.
+            readonly property bool showBackButton: root.view === "focus"
+
             Rectangle {
+                visible: subViewCol.showBackButton
                 width: backRow.implicitWidth + 20
                 height: 26
                 radius: Theme.r(8)
@@ -1098,7 +1122,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.view = ""
+                    onClicked: root.leaveView()
                 }
             }
 
@@ -1108,13 +1132,15 @@ Item {
                     ? Math.max(230, subLoader.item.implicitHeight)
                     : 230
 
-                // the lists keep their own 10 px margins, so the loader reaches past
-                // the padding to line them up with the rows
+                // The lists keep their own 10 px margins, so the loader reaches past
+                // the card padding horizontally (and at the top when no Back pill sits above)
+                // to align cleanly with the drawer's outer padding.
                 Loader {
                     id: subLoader
                     x: -10
+                    y: subViewCol.showBackButton ? 0 : -10
                     width: parent.width + 20
-                    height: parent.height
+                    height: parent.height + (subViewCol.showBackButton ? 0 : 10)
                     active: root.inView
                     source: root.view === "wifi" ? "WifiPanel.qml"
                                             : root.view === "bluetooth" ? "BluetoothPanel.qml"

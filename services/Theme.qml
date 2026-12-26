@@ -204,16 +204,19 @@ Singleton {
     }
 
     // Live-preview snapshot / apply / restore used by ColorschemePicker and WallpaperPicker.
+    // Serialize every QColor to an immutable string: in Qt6 QML V4, storing `property color`
+    // directly captures a live value-type reference that mutates when `applyPreview()` writes
+    // the property, leaving `restore()` with stale preview colors (e.g. dark fg on dark bg).
     function snapshot() {
         return {
-            light: light,
-            altbg: altbg,
-            fg: fg,
-            border: border,
-            primary: primary,
-            secondary: secondary,
-            alert: alert,
-            disabled: disabled
+            light: Boolean(light),
+            altbg: String(altbg),
+            fg: String(fg),
+            border: String(border),
+            primary: String(primary),
+            secondary: String(secondary),
+            alert: String(alert),
+            disabled: String(disabled)
         }
     }
 

@@ -54,19 +54,26 @@ Scope {
                     prevImg.source = targetUrl
                     return
                 }
-                // Preserve the currently visible preview frame in `prevImg` before swapping `nextImg`.
-                if (nextImg.status === Image.Ready && String(nextImg.source) !== "" && nextImg.opacity > 0.01)
+                // Only promote `nextImg` into `prevImg` once it has mostly settled so rapid
+                // stepping never snaps a half-faded intermediate frame to full opacity.
+                if (nextImg.status === Image.Ready && String(nextImg.source) !== "" && nextImg.opacity >= 0.85)
                     prevImg.source = nextImg.source
                 fadeIn.stop()
                 nextImg.opacity = 0
                 nextImg.source = targetUrl
+                // Cache hits (e.g. neighbor preloaders or revisited wallpapers) stay Image.Ready
+                // synchronously without firing `onStatusChanged`, so start the crossfade directly.
+                if (nextImg.status === Image.Ready && !fadeIn.running)
+                    fadeIn.restart()
             }
 
             Image {
                 id: prevImg
                 anchors.fill: parent
+                sourceSize.width: WallpaperPreview.decodeW
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
+                cache: true
                 smooth: true
                 source: ""
             }
@@ -74,8 +81,10 @@ Scope {
             Image {
                 id: nextImg
                 anchors.fill: parent
+                sourceSize.width: WallpaperPreview.decodeW
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
+                cache: true
                 smooth: true
                 opacity: 0
                 source: ""
@@ -89,7 +98,7 @@ Scope {
                     property: "opacity"
                     from: 0
                     to: 1
-                    duration: 160
+                    duration: 90
                     easing.type: Easing.OutCubic
                     onFinished: {
                         if (previewWin.targetUrl !== "")
@@ -118,23 +127,93 @@ Scope {
     WlrLayershell.keyboardFocus: root.visible && PillState.owner === "wallpapers" ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     WlrLayershell.namespace: "quickshell-wallpapers"
 
-    // Switches to a vertical sidebar carousel when placed on the left or right edge.
+    readonly property int screenW: root.width > 0 ? root.width : (root.screen ? root.screen.width : 1920)
+    readonly property int screenH: root.height > 0 ? root.height : (root.screen ? root.screen.height : 1080)
+    // Switches to a vertical sidebar layout when placed on the left or right edge.
     readonly property bool vertical: UserSettings.wallpaperPos === "left" || UserSettings.wallpaperPos === "right"
-    property int pad: 14
-    property int headerH: 22
-    property int cardWidth: 240
-    property int cardHeight: 140
-    property int nameH: 18
-    property int bandWidth: vertical ? (cardWidth + 2 * pad) : Math.min(1050, root.width - 48)
-    property int bandHeight: vertical ? Math.min(720, root.height - 96) : 230
-    property int carouselH: vertical ? Math.max(cardHeight, bandHeight - 2 * pad - headerH - 12 - 10 - nameH) : 140
+    // "carousel" (3-card coverflow) or "grid" (multi-column thumbnail grid).
+    property string viewMode: "carousel"
+    readonly property bool gridMode: viewMode === "grid"
+    // Temporary toggle allowing all wallpapers in the active mode to be browsed under a specific scheme.
+    property bool browseAllMode: false
+
+    readonly property int pad: 14
+    readonly property int headerH: 26
+    readonly property int headerGap: 12
+    readonly property int chromeTop: pad + headerH + headerGap
+    readonly property int emptyH: 56
+
+    // Coverflow carousel card geometry
+    readonly property int cardWidth: vertical ? 232 : 280
+    readonly property int cardHeight: vertical ? 136 : 168
+    readonly property int captionH: vertical ? 22 : 24
+    readonly property int carouselStageH: cardHeight + captionH + 24
+    readonly property int carouselFullH: chromeTop + carouselStageH + pad
+
+    // Grid view geometry
+    readonly property int gridCols: vertical ? 2 : 3
+    readonly property int gridActiveCols: Math.max(1, Math.min(gridCols, shown.length))
+    readonly property int gridGap: 10
+    readonly property int gridMaxRows: vertical ? 4 : 3
+    readonly property int gridTileW: vertical ? 136 : 226
+    readonly property int gridThumbH: vertical ? 84 : 132
+    readonly property int gridCellH: gridThumbH + 24
+    readonly property int gridRowCount: shown.length <= 0 ? 0 : Math.ceil(shown.length / gridActiveCols)
+    readonly property int gridVisibleRows: Math.min(gridMaxRows, gridRowCount)
+    readonly property int gridStageH: gridRowCount === 0
+        ? emptyH
+        : (gridVisibleRows * gridCellH + Math.max(0, gridVisibleRows - 1) * gridGap)
+    readonly property int gridMaxBandH: Math.min(screenH - 96,
+        chromeTop + gridMaxRows * gridCellH + (gridMaxRows - 1) * gridGap + pad)
+
+    readonly property real targetBandWidth: {
+        const cap = Math.max(260, screenW - 48)
+        if (vertical)
+            return Math.min(cap, gridMode
+                ? (gridCols * gridTileW + (gridCols - 1) * gridGap + 2 * pad)
+                : (cardWidth + 2 * pad + 12))
+        if (gridMode) {
+            if (shown.length <= 1)
+                return Math.min(cap, 380)
+            return Math.min(cap, Math.max(380,
+                gridActiveCols * gridTileW + (gridActiveCols - 1) * gridGap + 2 * pad))
+        }
+        if (shown.length <= 1)
+            return Math.min(cap, 380)
+        if (shown.length === 2)
+            return Math.min(cap, 556)
+        return Math.min(cap, 748)
+    }
+
+    readonly property real targetBandHeight: {
+        const cap = Math.max(120, screenH - 96)
+        if (shown.length === 0)
+            return chromeTop + emptyH + pad
+        if (gridMode)
+            return Math.min(cap, chromeTop + gridStageH + pad)
+        if (vertical) {
+            if (shown.length === 1)
+                return Math.min(cap, chromeTop + cardHeight + captionH + 16 + pad)
+            if (shown.length === 2)
+                return Math.min(cap, chromeTop + 340 + pad)
+            return Math.min(cap, 620)
+        }
+        return Math.min(cap, carouselFullH)
+    }
+
+    property real bandWidth: targetBandWidth
+    Behavior on bandWidth {
+        enabled: root.visible
+        NumberAnimation { duration: 190; easing.type: Easing.OutCubic }
+    }
+    property real bandHeight: targetBandHeight
+    Behavior on bandHeight {
+        enabled: root.visible
+        NumberAnimation { duration: 190; easing.type: Easing.OutCubic }
+    }
+    readonly property real stageH: Math.max(0, bandHeight - chromeTop - pad)
 
     readonly property string dirPath: Quickshell.env("HOME") + "/Pictures/Wallpapers"
-
-    // Carousel spacing: gap between neighbouring cards, and how fast they shrink.
-    property real gap: 12
-    property real minScale: 0.6
-    property real scaleStep: 0.3
 
     // 0 = closed, 1 = open
     property real t: 0
@@ -162,7 +241,9 @@ Scope {
         return parts.length >= 3 && parts[1] === modeFolder
     }
 
-    readonly property string group: isSystemScheme ? ("all · " + modeFolder) : modeFolder
+    readonly property bool canTogglePool: !isSystemScheme
+    readonly property bool showingAllMode: isSystemScheme || browseAllMode
+    readonly property string group: showingAllMode ? "All" : "Folder"
     readonly property bool inFolder: true
 
     // Under the System scheme, browse every wallpaper in the active mode (plus uncategorized
@@ -183,29 +264,70 @@ Scope {
     // best first
     // an index into `shown`
     property int currentIndex: 0
-    onQueryChanged: currentIndex = 0
-    onCurrentIndexChanged: if (visible && !committed) previewTimer.restart()
-    onShownChanged: if (visible && !committed) previewTimer.restart()
+    property bool _lastMoveRepeat: false
+    onQueryChanged: {
+        _lastMoveRepeat = true
+        carousel.snapIndex(0)
+        _lastMoveRepeat = false
+    }
+    onCurrentIndexChanged: {
+        if (visible && !committed && !closing)
+            schedulePreview(_lastMoveRepeat)
+        if (gridMode && currentIndex >= 0 && currentIndex < shown.length)
+            gridView.positionViewAtIndex(currentIndex, GridView.Contain)
+    }
+    onShownChanged: if (visible && !committed && !closing) schedulePreview(true)
 
-    // Live preview state: debounced ~120 ms while browsing; delegated to WallpaperPreview.
+    // Live preview state: immediate on fresh taps/clicks/wheel (matching ColorschemePicker's
+    // snappiness), lightly coalesced (70 ms) only while holding key-repeat so zooming across
+    // many wallpapers never flashes intermediate frames.
     property string _previewPath: ""
     property var themeSnap: null
+    property bool modeSnap: false
     property bool committed: false
+    property bool closing: false
+
+    // Neighbor preload paths (prev & next) decoded into QQuickPixmapCache at `decodeW`
+    // while browsing so stepping onto an adjacent wallpaper hits the cache in 0 ms.
+    readonly property var preloadPaths: {
+        if (!visible || committed || shown.length === 0)
+            return []
+        const out = []
+        if (currentIndex + 1 < shown.length) out.push(shown[currentIndex + 1])
+        if (currentIndex - 1 >= 0) out.push(shown[currentIndex - 1])
+        return out
+    }
 
     Timer {
         id: previewTimer
-        interval: 120
+        interval: 70
         onTriggered: root.updatePreview()
     }
 
+    function schedulePreview(coalesce) {
+        if (!visible || committed || closing)
+            return
+        const path = shown[currentIndex] ?? ""
+        if (path === "")
+            return
+        if (path !== currentPath || _previewPath !== "" || lightMode !== modeSnap)
+            previewColorsFor(path)
+        if (coalesce) {
+            previewTimer.restart()
+        } else {
+            previewTimer.stop()
+            updatePreview()
+        }
+    }
+
     function updatePreview() {
-        if (!visible || committed)
+        if (!visible || committed || closing)
             return
         const path = shown[currentIndex] ?? ""
         if (path === "")
             return
         // Avoid mapping the preview window before the user actually browses away from currentPath.
-        if (path === currentPath && _previewPath === "")
+        if (path === currentPath && _previewPath === "" && lightMode === modeSnap)
             return
         _previewPath = path
         WallpaperPreview.show(path)
@@ -248,10 +370,14 @@ Scope {
         target: root
 
         function onLightModeChanged() {
+            if (root.closing)
+                return
             if (!root.visible)
                 root.focusCurrent()
-            else
-                root.currentIndex = 0
+            else {
+                const at = root.shown.indexOf(root.currentPath)
+                carousel.snapIndex(at >= 0 ? at : 0)
+            }
         }
     }
 
@@ -276,15 +402,28 @@ Scope {
     }
     property bool randomPending: false
 
-    // scale of a card `u` slots away from the centre
+    // Coverflow scale curve: 1.0 (hero) -> 0.84 (±1 flank) -> 0.70 (±2 peek) -> 0.58 (outer).
     function scaleAt(u) {
-        return Math.max(minScale, 1 - scaleStep * Math.abs(u))
+        const a = Math.abs(u)
+        if (a <= 1)
+            return 1.0 - 0.16 * a
+        if (a <= 2)
+            return 0.84 - 0.14 * (a - 1)
+        return Math.max(0.58, 0.70 - 0.12 * (a - 2))
     }
 
-    // Centre-to-centre distance along the active carousel axis (horizontal or vertical).
+    // Centre-to-centre coverflow pitch: horizontal flanks tuck subtly behind the hero card,
+    // while vertical flanks preserve caption legibility below each card.
     function pitch(k) {
-        const span = vertical ? cardHeight : cardWidth
-        return span * (scaleAt(k) + scaleAt(k + 1)) / 2 + gap
+        if (vertical) {
+            const cellSpan = cardHeight + captionH
+            if (k === 0) return cellSpan * 0.95
+            if (k === 1) return cellSpan * 0.82
+            return cellSpan * 0.72
+        }
+        if (k === 0) return cardWidth * 0.83
+        if (k === 1) return cardWidth * 0.70
+        return cardWidth * 0.62
     }
 
     // Offset along the active axis for a card `u` slots from centre; fractional u interpolates.
@@ -314,12 +453,44 @@ Scope {
         return parts.length >= 3 ? parts[0] : ""
     }
     function browse(current) {
-        if (isSystemScheme || !current)
+        if (showingAllMode || !current)
             return wallpapers.filter(p => isInMode(p) || !hasModeFolder(p))
         const scheme = schemeOf(current)
         return wallpapers.filter(p =>
             schemeOf(p) === scheme && isInMode(p)
         )
+    }
+
+    function togglePreviewMode() {
+        if (FocusMode.active)
+            return
+        root.lightMode = !root.lightMode
+        const at = root.shown.indexOf(root.currentPath)
+        const targetIdx = at >= 0 ? at : 0
+        carousel.snapIndex(targetIdx)
+        if (gridMode && root.shown.length > 0)
+            Qt.callLater(() => gridView.positionViewAtIndex(targetIdx, GridView.Contain))
+        Sounds.play("toggle")
+        schedulePreview(false)
+    }
+
+    function togglePool() {
+        if (!canTogglePool)
+            return
+        const keep = shown[currentIndex]
+        browseAllMode = !browseAllMode
+        const at = shown.indexOf(keep)
+        carousel.snapIndex(at >= 0 ? at : 0)
+        Sounds.play("toggle")
+    }
+
+    function toggleViewMode() {
+        viewMode = gridMode ? "carousel" : "grid"
+        Sounds.play("toggle")
+        if (gridMode && currentIndex >= 0 && currentIndex < shown.length)
+            Qt.callLater(() => gridView.positionViewAtIndex(currentIndex, GridView.Contain))
+        else if (!gridMode)
+            carousel.snapIndex(currentIndex)
     }
 
     // the whole list, on the wallpaper in use
@@ -372,7 +543,10 @@ Scope {
         WallpaperPreview.clearAll()
         _previewPath = ""
         themeSnap = Theme.snapshot()
+        modeSnap = root.lightMode
         committed = false
+        closing = false
+        browseAllMode = false
         focusCurrent()
         if (!PillState.claim("wallpapers")) {
             themeSnap = null
@@ -389,9 +563,11 @@ Scope {
     function close() {
         if (!visible)
             return
+        closing = true
         previewTimer.stop()
         _previewPath = ""
         if (!committed) {
+            root.lightMode = modeSnap
             if (themeSnap !== null)
                 Theme.restore(themeSnap)
             WallpaperPreview.clearPreview()
@@ -431,9 +607,11 @@ Scope {
             return
 
         const isLight = Schemes.isLightVariant(scheme, root.lightMode)
+        const modeName = isLight ? "light" : "dark"
         previewTimer.stop()
         root.committed = true
         root.themeSnap = null
+        root.lightMode = isLight
         Theme.applyPreview(result.palette, isLight)
         WallpaperPreview.commit(
             path,
@@ -443,6 +621,8 @@ Scope {
 
         Sounds.play("apply")
         root.currentPath = path
+        Quickshell.execDetached(["sh", "-c", "printf '%s\\n' \"$1\" >| \"$2\"",
+                                   "sh", modeName, root.modeFile])
         Quickshell.execDetached(["sh", "-c", "printf '%s\\n' \"$1\" >| \"$2\"",
                                    "sh", path, root.stateFile])
         Quickshell.execDetached(["sh", "-c", "printf '%s\\n' \"$1\" >| \"$2\"",
@@ -477,6 +657,7 @@ Scope {
         onFinished: {
             if (root.t < 0.5) {
                 root.visible = false
+                root.closing = false
                 if (PillState.owner === "wallpapers")
                     PillState.owner = ""
             } else {
@@ -533,13 +714,45 @@ Scope {
         const next = currentIndex + delta
         if (next < 0 || next > shown.length - 1)
             return
+        const rapid = !!repeat || (now - lastMove < 180)
         lastMove = now
+        _lastMoveRepeat = rapid
         currentIndex = next
+        _lastMoveRepeat = false
         Sounds.play("slide")
     }
 
-    // Keyboard: letters go into the search; the arrows move, Enter applies. Esc clears
-    // the search, and closes when there is none.
+    // 2D vertical stepping in Grid mode (clamps onto a partial final row instead of stalling).
+    function moveRow(deltaRows, repeat) {
+        const now = Date.now()
+        if (repeat && now - lastMove < repeatGap)
+            return
+        if (shown.length === 0)
+            return
+        const cols = gridActiveCols
+        const lastRow = Math.floor((shown.length - 1) / cols)
+        const curRow = Math.floor(currentIndex / cols)
+        let next
+        if (deltaRows > 0) {
+            if (curRow >= lastRow)
+                return
+            next = Math.min(shown.length - 1, currentIndex + cols)
+        } else {
+            if (curRow <= 0)
+                return
+            next = Math.max(0, currentIndex - cols)
+        }
+        if (next === currentIndex)
+            return
+        lastMove = now
+        _lastMoveRepeat = !!repeat
+        currentIndex = next
+        _lastMoveRepeat = false
+        Sounds.play("slide")
+    }
+
+    // Keyboard: letters go into the search; arrows/Ctrl+hjkl move, Tab/Ctrl+g toggles Carousel/Grid,
+    // Ctrl+a toggles folder/all-mode pool, Enter applies, Esc clears search then closes.
     Item {
         id: keyHost
         anchors.fill: parent
@@ -551,13 +764,19 @@ Scope {
             const shift = (event.modifiers & Qt.ShiftModifier) !== 0
             if (event.key === Qt.Key_Escape) {
                 if (root.query !== "") {
-                    // back to the folder in view, still on the wallpaper that was picked
+                    // back to the pool in view, still on the wallpaper that was picked
                     const keep = root.shown[root.currentIndex]
                     root.query = ""
-                    root.currentIndex = Math.max(0, root.browsed.indexOf(keep))
+                    carousel.snapIndex(Math.max(0, root.browsed.indexOf(keep)))
                 } else {
                     root.close()
                 }
+            } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab || (ctrl && event.key === Qt.Key_G)) {
+                root.toggleViewMode()
+            } else if (ctrl && (event.key === Qt.Key_M || event.key === Qt.Key_T)) {
+                root.togglePreviewMode()
+            } else if (ctrl && event.key === Qt.Key_A) {
+                root.togglePool()
             } else if (ctrl && event.key === Qt.Key_Y && root.shown.length > 0) {
                 const path = root.shown[root.currentIndex]
                 if (path) {
@@ -567,23 +786,35 @@ Scope {
                 }
             } else if (ctrl && event.key === Qt.Key_R) {
                 root.applyRandom()
-            } else if (ctrl && (event.key === Qt.Key_P || event.key === Qt.Key_H || event.key === Qt.Key_K)) {
+            } else if (root.gridMode && (event.key === Qt.Key_Up || (ctrl && event.key === Qt.Key_K))) {
+                root.moveRow(-1, event.isAutoRepeat)
+            } else if (root.gridMode && (event.key === Qt.Key_Down || (ctrl && event.key === Qt.Key_J))) {
+                root.moveRow(1, event.isAutoRepeat)
+            } else if (root.gridMode && (event.key === Qt.Key_Left || (ctrl && (event.key === Qt.Key_H || event.key === Qt.Key_P)))) {
                 root.moveBy(-1, event.isAutoRepeat)
-            } else if (ctrl && (event.key === Qt.Key_N || event.key === Qt.Key_L || event.key === Qt.Key_J)) {
+            } else if (root.gridMode && (event.key === Qt.Key_Right || (ctrl && (event.key === Qt.Key_L || event.key === Qt.Key_N)))) {
+                root.moveBy(1, event.isAutoRepeat)
+            } else if (!root.gridMode && ctrl && (event.key === Qt.Key_P || event.key === Qt.Key_H || event.key === Qt.Key_K)) {
+                root.moveBy(-1, event.isAutoRepeat)
+            } else if (!root.gridMode && ctrl && (event.key === Qt.Key_N || event.key === Qt.Key_L || event.key === Qt.Key_J)) {
                 root.moveBy(1, event.isAutoRepeat)
             } else if (event.key === Qt.Key_Home && root.shown.length > 0) {
-                root.currentIndex = 0
-                Sounds.play("slide")
+                if (root.currentIndex !== 0) {
+                    root.currentIndex = 0
+                    Sounds.play("slide")
+                }
             } else if (event.key === Qt.Key_End && root.shown.length > 0) {
-                root.currentIndex = root.shown.length - 1
-                Sounds.play("slide")
+                if (root.currentIndex !== root.shown.length - 1) {
+                    root.currentIndex = root.shown.length - 1
+                    Sounds.play("slide")
+                }
             } else if (event.key === Qt.Key_Backspace) {
                 root.query = ctrl
                     ? root.query.replace(/[\s\-_\/]+$/, "").replace(/[^\s\-_\/]+$/, "")
                     : root.query.slice(0, -1)
-            } else if ((!root.vertical && event.key === Qt.Key_Left) || (root.vertical && event.key === Qt.Key_Up)) {
+            } else if (!root.gridMode && ((!root.vertical && event.key === Qt.Key_Left) || (root.vertical && event.key === Qt.Key_Up))) {
                 root.moveBy(-1, event.isAutoRepeat)
-            } else if ((!root.vertical && event.key === Qt.Key_Right) || (root.vertical && event.key === Qt.Key_Down)) {
+            } else if (!root.gridMode && ((!root.vertical && event.key === Qt.Key_Right) || (root.vertical && event.key === Qt.Key_Down))) {
                 root.moveBy(1, event.isAutoRepeat)
             } else if (enter) {
                 if (root.shown.length > 0)
@@ -603,14 +834,31 @@ Scope {
         onClicked: root.close()
     }
 
+    // Invisible 1x1 neighbor preloaders sharing `WallpaperPreview.decodeW` so QQuickPixmapCache
+    // already holds adjacent wallpapers decoded before the next arrow press.
+    Repeater {
+        model: root.preloadPaths
+        Image {
+            required property string modelData
+            width: 1
+            height: 1
+            opacity: 0
+            asynchronous: true
+            cache: true
+            sourceSize.width: WallpaperPreview.decodeW
+            source: modelData !== "" ? ("file://" + modelData) : ""
+        }
+    }
+
     PanelFrame {
         id: frame
         position: UserSettings.wallpaperPos
         contentW: root.bandWidth
         contentH: root.bandHeight
+        anchorH: root.vertical ? 0 : (root.gridMode ? root.gridMaxBandH : root.carouselFullH)
         progress: root.t
 
-        // header: the magnifier, what is typed (or what to type), then the folder in view and shuffle
+        // Header: search prompt + caret on the left; counter, scope toggle, shuffle & view switcher on the right.
         Item {
             id: header
             x: root.pad
@@ -629,9 +877,9 @@ Scope {
             Text {
                 id: typed
                 anchors.left: glass.right
-                anchors.leftMargin: 12
+                anchors.leftMargin: 10
                 anchors.right: actions.left
-                anchors.rightMargin: 12
+                anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.query !== "" ? root.query : "Search wallpapers…"
                 elide: Text.ElideRight
@@ -639,7 +887,7 @@ Scope {
                 font.family: Theme.fontFamilySans
                 font.pixelSize: Theme.fs(13)
             }
-            // the caret: after the text, or at the start of the placeholder
+            // The caret: after the query text, or at the start of the placeholder.
             Rectangle {
                 x: typed.x + (root.query !== "" ? Math.min(typed.contentWidth, typed.width) + 1 : -1)
                 anchors.verticalCenter: parent.verticalCenter
@@ -652,27 +900,110 @@ Scope {
                 id: actions
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 12
+                spacing: root.vertical && !root.gridMode ? 5 : 6
 
-                // the folder in view (keep truthful scope during search rather than claiming "all")
+                // Tabular match counter (moved into header now that every card carries its own caption).
                 Text {
+                    id: count
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.inFolder ? root.group : ""
+                    text: (root.shown.length > 0 ? root.currentIndex + 1 : 0) + "/" + root.shown.length
                     color: Theme.fgFaint
-                    font.family: Theme.fontFamilySans
-                    font.pixelSize: Theme.fs(12)
+                    font.family: Theme.fontFamilyNum
+                    font.pixelSize: Theme.fs(11)
+                    font.features: ({ "tnum": 1 })
                 }
-                Text {
-                    text: "󰒝"
-                    color: shuffleMa.containsMouse ? Theme.accent : Theme.fgMuted
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.iconLg
-                    Behavior on color { ColorAnimation { duration: 120 } }
+
+                // Light/Dark live-preview mode pill (Ctrl+m / Ctrl+t).
+                Rectangle {
+                    id: modePill
+                    readonly property bool compactIcon: root.vertical && !root.gridMode
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: compactIcon ? 24 : (modePillLabel.implicitWidth + 14)
+                    height: 22
+                    radius: Theme.r(7)
+                    color: modePillMa.containsMouse ? Qt.alpha(Theme.fg, 0.14) : Qt.alpha(Theme.fg, 0.07)
+                    Behavior on color { ColorAnimation { duration: 110 } }
+
+                    Text {
+                        id: modePillLabel
+                        anchors.centerIn: parent
+                        text: modePill.compactIcon
+                            ? (root.lightMode ? "󰖨" : "󰖔")
+                            : (root.lightMode ? "Light" : "Dark")
+                        color: modePillMa.containsMouse ? Theme.fg : Theme.fgMuted
+                        font.family: modePill.compactIcon ? Theme.fontFamily : Theme.fontFamilySans
+                        font.pixelSize: modePill.compactIcon ? Theme.fs(12) : Theme.fs(10)
+                        Behavior on color { ColorAnimation { duration: 110 } }
+                    }
+
+                    MouseArea {
+                        id: modePillMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.togglePreviewMode()
+                        Accessible.role: Accessible.Button
+                        Accessible.name: root.lightMode ? "Switch to dark mode" : "Switch to light mode"
+                    }
+                }
+
+                // Scope / pool pill: toggles between active scheme folder and all wallpapers in current mode.
+                Rectangle {
+                    id: poolPill
+                    visible: root.canTogglePool
+                    readonly property bool compactIcon: root.vertical && !root.gridMode
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: compactIcon ? 24 : (poolLabel.implicitWidth + 14)
+                    height: 22
+                    radius: Theme.r(7)
+                    color: root.browseAllMode
+                        ? Qt.alpha(Theme.accent, poolMa.containsMouse ? 0.28 : 0.20)
+                        : (poolMa.containsMouse ? Qt.alpha(Theme.fg, 0.14) : Qt.alpha(Theme.fg, 0.07))
+                    Behavior on color { ColorAnimation { duration: 110 } }
+
+                    Text {
+                        id: poolLabel
+                        anchors.centerIn: parent
+                        text: poolPill.compactIcon ? "󰉋" : root.group
+                        color: root.browseAllMode ? Theme.accent
+                            : (poolMa.containsMouse ? Theme.fg : Theme.fgMuted)
+                        font.family: poolPill.compactIcon ? Theme.fontFamily : Theme.fontFamilySans
+                        font.pixelSize: poolPill.compactIcon ? Theme.fs(12) : Theme.fs(10)
+                        Behavior on color { ColorAnimation { duration: 110 } }
+                    }
+
+                    MouseArea {
+                        id: poolMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.togglePool()
+                        Accessible.role: Accessible.Button
+                        Accessible.name: root.browseAllMode ? "Browse scheme wallpaper folder" : "Browse all wallpapers in current mode"
+                    }
+                }
+
+                // Shuffle button inside a matching tonal pill.
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 24
+                    height: 22
+                    radius: Theme.r(7)
+                    color: shuffleMa.containsMouse ? Qt.alpha(Theme.fg, 0.14) : Qt.alpha(Theme.fg, 0.07)
+                    Behavior on color { ColorAnimation { duration: 110 } }
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "󰒝"
+                        color: shuffleMa.containsMouse ? Theme.accent : Theme.fgMuted
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(13)
+                        Behavior on color { ColorAnimation { duration: 110 } }
+                    }
 
                     MouseArea {
                         id: shuffleMa
                         anchors.fill: parent
-                        anchors.margins: -6
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: root.applyRandom()
@@ -680,10 +1011,105 @@ Scope {
                         Accessible.name: "Random wallpaper"
                     }
                 }
+
+                // Segmented Carousel / Grid switcher (matching MusicPanel's view toggle grammar).
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 48
+                    height: 22
+                    radius: Theme.r(7)
+                    color: Theme.softSkin ? Theme.surfaceRecessed : Qt.alpha(Theme.fg, 0.08)
+
+                    Row {
+                        anchors.fill: parent
+                        anchors.margins: 2
+                        spacing: 2
+
+                        // Carousel view button (geometric 3-card coverflow glyph)
+                        Rectangle {
+                            width: 21
+                            height: parent.height
+                            radius: Theme.r(5)
+                            color: !root.gridMode ? Theme.accent
+                                : (carBtnMa.containsMouse ? Qt.alpha(Theme.fg, 0.10) : "transparent")
+                            Behavior on color { ColorAnimation { duration: 110 } }
+
+                            Row {
+                                anchors.centerIn: parent
+                                spacing: 1.5
+                                readonly property color glyphCol: !root.gridMode ? Theme.onAccent
+                                    : (carBtnMa.containsMouse ? Theme.fg : Theme.fgMuted)
+
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 2
+                                    height: 6
+                                    radius: 1
+                                    color: parent.glyphCol
+                                    opacity: 0.7
+                                }
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 5
+                                    height: 9
+                                    radius: 1.5
+                                    color: parent.glyphCol
+                                }
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 2
+                                    height: 6
+                                    radius: 1
+                                    color: parent.glyphCol
+                                    opacity: 0.7
+                                }
+                            }
+
+                            MouseArea {
+                                id: carBtnMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: if (root.gridMode) root.toggleViewMode()
+                                Accessible.role: Accessible.Button
+                                Accessible.name: "Carousel view"
+                            }
+                        }
+
+                        // Grid view button
+                        Rectangle {
+                            width: 21
+                            height: parent.height
+                            radius: Theme.r(5)
+                            color: root.gridMode ? Theme.accent
+                                : (gridBtnMa.containsMouse ? Qt.alpha(Theme.fg, 0.10) : "transparent")
+                            Behavior on color { ColorAnimation { duration: 110 } }
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: "󰕰"
+                                color: root.gridMode ? Theme.onAccent
+                                    : (gridBtnMa.containsMouse ? Theme.fg : Theme.fgMuted)
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fs(11)
+                            }
+
+                            MouseArea {
+                                id: gridBtnMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: if (!root.gridMode) root.toggleViewMode()
+                                Accessible.role: Accessible.Button
+                                Accessible.name: "Grid view"
+                            }
+                        }
+                    }
+                }
             }
         }
 
-        // a thin rule between the search and the carousel
+        // Thin rule separating header from the carousel / grid stage.
         Rectangle {
             x: header.x
             y: header.y + root.headerH + 6
@@ -692,25 +1118,61 @@ Scope {
             color: Qt.alpha(Theme.fg, 0.08)
         }
 
-        // Carousel: horizontal on top/bottom/center, vertical sidebar strip on left/right.
+        // Empty search state (shared across Carousel and Grid modes).
+        Item {
+            visible: root.shown.length === 0
+            x: root.pad
+            y: root.chromeTop
+            width: Math.max(0, parent.width - 2 * root.pad)
+            height: root.stageH
+
+            Text {
+                anchors.centerIn: parent
+                text: root.query !== "" ? "Nothing matches" : "No wallpapers found"
+                color: Theme.fgFaint
+                font.family: Theme.fontFamilySans
+                font.pixelSize: Theme.fs(12)
+            }
+        }
+
+        // ── Coverflow Carousel (horizontal on top/bottom/center, vertical sidebar on left/right) ──
         Item {
             id: carousel
+            visible: !root.gridMode && root.shown.length > 0
             x: root.pad
-            y: root.pad + root.headerH + 12
+            y: root.chromeTop
             width: Math.max(0, parent.width - 2 * root.pad)
-            height: root.carouselH
+            height: root.stageH
             clip: true
 
+            property bool animatePos: true
             property real pos: root.currentIndex
             Behavior on pos {
+                enabled: root.visible && carousel.animatePos
                 NumberAnimation {
+                    id: posAnim
                     duration: PillState.morphMs
                     easing.type: PillState.openEase
                     easing.period: PillState.easePeriod
                 }
             }
 
-            // Wheel scrolling moves along whichever axis is active.
+            // Jumps `pos` directly (preserving its declarative binding) when switching
+            // search results, pools, or view modes so the match never flies in from offscreen.
+            function snapIndex(idx) {
+                posAnim.stop()
+                animatePos = false
+                root.currentIndex = idx
+                pos = Qt.binding(() => root.currentIndex)
+                animatePos = true
+            }
+
+            // Smooth focal center shift when filtered to exactly 2 matches so both cards stay
+            // symmetrically framed inside the narrowed 2-card stage without clipping.
+            readonly property real twoCardShift: root.shown.length === 2
+                ? (pos - 0.5) * 2 * (root.vertical ? 69 : 105)
+                : 0
+
             WheelHandler {
                 property real sum: 0
                 onWheel: event => {
@@ -724,7 +1186,7 @@ Scope {
             }
 
             Repeater {
-                model: root.shown
+                model: !root.gridMode ? root.shown : []
 
                 Item {
                     id: cell
@@ -732,33 +1194,79 @@ Scope {
                     required property string modelData
 
                     readonly property real d: cell.index - carousel.pos
+                    readonly property real absD: Math.abs(d)
                     readonly property bool current: root.currentIndex === cell.index
-                    readonly property bool near: Math.abs(cell.index - root.currentIndex) <= 5
+                    readonly property bool near: Math.abs(cell.index - root.currentIndex) <= 4
+                    // Subtle podium lift in horizontal mode: hero rises gently above tucked flanks.
+                    readonly property real liftY: root.vertical ? 0 : (-5 + Math.min(1, absD) * 10)
+                    readonly property real baseOpacity: absD > 2.5 ? 0
+                        : absD <= 1 ? (1.0 - 0.48 * absD)
+                        : absD <= 2 ? (0.52 - 0.34 * (absD - 1))
+                        : Math.max(0, 0.18 * (1 - (absD - 2) / 0.5))
+                    property real hoverBoost: !current && mouse.containsMouse ? 0.18 : 0
+                    Behavior on hoverBoost { NumberAnimation { duration: 110 } }
 
                     width: root.cardWidth
-                    height: root.cardHeight
-                    x: root.vertical ? (carousel.width - width) / 2
-                        : carousel.width / 2 - width / 2 + root.offsetFor(d)
-                    y: root.vertical ? carousel.height / 2 - height / 2 + root.offsetFor(d)
-                        : (carousel.height - height) / 2
+                    height: root.cardHeight + root.captionH
+                    z: Math.round(100 - absD * 30)
+                    x: root.vertical
+                        ? (carousel.width - width) / 2
+                        : (carousel.width / 2 - width / 2 + root.offsetFor(d) + carousel.twoCardShift)
+                    y: root.vertical
+                        ? (carousel.height / 2 - height / 2 + root.offsetFor(d) + carousel.twoCardShift)
+                        : ((carousel.height - height) / 2 + liftY)
                     scale: root.scaleAt(d)
-                    opacity: Math.abs(d) > 4.5 ? 0 : Math.max(0.5, 1 - 0.15 * Math.abs(d))
-                    visible: opacity > 0
+                    opacity: baseOpacity > 0 ? Math.min(1, baseOpacity + hoverBoost) : 0
+                    visible: opacity > 0.01
+
+                    // Pure rounded silhouette behind the hero thumbnail for clean GPU drop shadow.
+                    Rectangle {
+                        id: heroShadowSource
+                        x: 0
+                        y: 0
+                        width: root.cardWidth
+                        height: root.cardHeight
+                        radius: Theme.r(14)
+                        color: Theme.bg
+                        visible: false
+                    }
+
+                    MultiEffect {
+                        readonly property bool active: Theme.shadow && cell.current && cell.near
+                            && cell.visible && cell.width > 0 && cell.height > 0
+                        visible: active
+                        source: active ? heroShadowSource : null
+                        x: 0
+                        y: 0
+                        width: root.cardWidth
+                        height: root.cardHeight
+                        autoPaddingEnabled: true
+                        shadowEnabled: true
+                        shadowColor: "#000000"
+                        shadowOpacity: Theme.light ? 0.24 : 0.52
+                        shadowBlur: 0.72
+                        blurMax: 24
+                        shadowVerticalOffset: 6
+                    }
 
                     Rectangle {
-                        anchors.fill: parent
-                        radius: Theme.r(10)
+                        id: thumbBox
+                        x: 0
+                        y: 0
+                        width: root.cardWidth
+                        height: root.cardHeight
+                        radius: Theme.r(14)
                         color: Qt.alpha(Theme.fg, 0.06)
 
                         Item {
                             id: thumbMask
                             anchors.fill: parent
                             visible: false
-                            layer.enabled: cell.near
+                            layer.enabled: cell.near && width > 0 && height > 0
 
                             Rectangle {
                                 anchors.fill: parent
-                                radius: Theme.r(10)
+                                radius: thumbBox.radius
                                 color: "white"
                             }
                         }
@@ -769,21 +1277,24 @@ Scope {
                             sourceSize.width: root.cardWidth * 2
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
+                            cache: true
                             opacity: status === Image.Ready ? 1 : 0
-                            Behavior on opacity { NumberAnimation { duration: 160 } }
-                            layer.enabled: cell.near && status === Image.Ready
+                            Behavior on opacity { NumberAnimation { duration: 140 } }
+                            layer.enabled: cell.near && status === Image.Ready && width > 0 && height > 0
                             layer.effect: MultiEffect {
                                 maskEnabled: true
                                 maskSource: thumbMask
                             }
                         }
 
+                        // Subtle contrast rim (replaces heavy colored box cutting into artwork).
                         Rectangle {
                             anchors.fill: parent
-                            radius: Theme.r(10)
+                            radius: thumbBox.radius
                             color: "transparent"
-                            border.width: Theme.bw(cell.current ? 2 : 0)
-                            border.color: Theme.accent
+                            border.width: Theme.outlined ? Theme.outlineWidth : Theme.bw(1)
+                            border.color: Theme.outlined ? Theme.outlineColor
+                                : Qt.alpha(Theme.fg, cell.current ? 0.20 : 0.08)
                         }
 
                         MouseArea {
@@ -803,94 +1314,205 @@ Scope {
                             Accessible.name: root.nameOf(cell.modelData)
                         }
                     }
+
+                    // Per-card centered filename directly below each thumbnail.
+                    Text {
+                        x: 6
+                        y: root.cardHeight + 6
+                        width: root.cardWidth - 12
+                        height: root.captionH - 6
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                        text: root.nameOf(cell.modelData)
+                        color: cell.absD < 0.45 ? Theme.fg : Theme.fgFaint
+                        opacity: cell.absD > 1.5 ? 0 : Math.max(0, 1 - Math.max(0, cell.absD - 0.5) * 0.8)
+                        font.family: Theme.fontFamilySans
+                        font.pixelSize: Theme.fs(13)
+                        font.weight: cell.absD < 0.45 ? Font.Medium : Font.Normal
+                        Behavior on color { ColorAnimation { duration: 120 } }
+                    }
                 }
             }
 
-            // Horizontal edge fades (dissolving into the panel surface colour).
+            // Light edge vignettes (subtle enough that flanking cards remain crisp and legible).
             Rectangle {
+                z: 200
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
-                width: parent.width * 0.25
-                visible: !root.vertical && !Theme.transparent
+                width: parent.width * 0.11
+                visible: !root.vertical && !Theme.transparent && root.shown.length >= 3
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
-                    GradientStop { position: 0.0; color: Qt.alpha(frame.fillColor, 0.95) }
-                    GradientStop { position: 0.4; color: Qt.alpha(frame.fillColor, 0.55) }
+                    GradientStop { position: 0.0; color: Qt.alpha(frame.fillColor, 0.92) }
+                    GradientStop { position: 0.5; color: Qt.alpha(frame.fillColor, 0.40) }
                     GradientStop { position: 1.0; color: Qt.alpha(frame.fillColor, 0) }
                 }
             }
             Rectangle {
+                z: 200
                 anchors.right: parent.right
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
-                width: parent.width * 0.25
-                visible: !root.vertical && !Theme.transparent
+                width: parent.width * 0.11
+                visible: !root.vertical && !Theme.transparent && root.shown.length >= 3
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
                     GradientStop { position: 0.0; color: Qt.alpha(frame.fillColor, 0) }
-                    GradientStop { position: 0.6; color: Qt.alpha(frame.fillColor, 0.55) }
-                    GradientStop { position: 1.0; color: Qt.alpha(frame.fillColor, 0.95) }
+                    GradientStop { position: 0.5; color: Qt.alpha(frame.fillColor, 0.40) }
+                    GradientStop { position: 1.0; color: Qt.alpha(frame.fillColor, 0.92) }
                 }
             }
 
-            // Vertical edge fades for left/right sidebar mode.
             Rectangle {
+                z: 200
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                height: parent.height * 0.18
-                visible: root.vertical && !Theme.transparent
+                height: parent.height * 0.12
+                visible: root.vertical && !Theme.transparent && root.shown.length >= 3
                 gradient: Gradient {
                     orientation: Gradient.Vertical
-                    GradientStop { position: 0.0; color: Qt.alpha(frame.fillColor, 0.95) }
-                    GradientStop { position: 0.45; color: Qt.alpha(frame.fillColor, 0.55) }
+                    GradientStop { position: 0.0; color: Qt.alpha(frame.fillColor, 0.92) }
+                    GradientStop { position: 0.5; color: Qt.alpha(frame.fillColor, 0.40) }
                     GradientStop { position: 1.0; color: Qt.alpha(frame.fillColor, 0) }
                 }
             }
             Rectangle {
+                z: 200
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
-                height: parent.height * 0.18
-                visible: root.vertical && !Theme.transparent
+                height: parent.height * 0.12
+                visible: root.vertical && !Theme.transparent && root.shown.length >= 3
                 gradient: Gradient {
                     orientation: Gradient.Vertical
                     GradientStop { position: 0.0; color: Qt.alpha(frame.fillColor, 0) }
-                    GradientStop { position: 0.55; color: Qt.alpha(frame.fillColor, 0.55) }
-                    GradientStop { position: 1.0; color: Qt.alpha(frame.fillColor, 0.95) }
+                    GradientStop { position: 0.5; color: Qt.alpha(frame.fillColor, 0.40) }
+                    GradientStop { position: 1.0; color: Qt.alpha(frame.fillColor, 0.92) }
                 }
             }
         }
 
-        // under the carousel: the file name on the left, which of how many on the right
+        // ── Multi-Column Grid View (toggled via Tab / Ctrl+g or header switch) ──
         Item {
-            x: root.pad
-            y: carousel.y + root.carouselH + 10
-            width: Math.max(0, parent.width - 2 * root.pad)
-            height: root.nameH
+            visible: root.gridMode && root.shown.length > 0
+            x: 0
+            y: root.chromeTop
+            width: parent.width
+            height: root.stageH
+            clip: true
 
-            Text {
-                anchors.left: parent.left
-                anchors.right: count.left
-                anchors.rightMargin: 12
-                anchors.verticalCenter: parent.verticalCenter
-                elide: Text.ElideRight
-                text: root.shown.length > 0 ? root.nameOf(root.shown[root.currentIndex])
-                    : root.query !== "" ? "Nothing matches" : ""
-                color: Qt.alpha(Theme.fg, 0.7)
-                font.family: Theme.fontFamilySans
-                font.pixelSize: Theme.fs(12)
-            }
-            Text {
-                id: count
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                text: (root.shown.length > 0 ? root.currentIndex + 1 : 0) + "/" + root.shown.length
-                color: Theme.fgFaint
-                font.family: Theme.fontFamilySans
-                font.pixelSize: Theme.fs(11)
-                font.features: ({ "tnum": 1 })
+            GridView {
+                id: gridView
+                readonly property int cw: root.gridTileW + root.gridGap
+                readonly property int ch: root.gridCellH + root.gridGap
+                width: root.gridActiveCols * cw
+                height: parent.height
+                x: Math.round((parent.width - width) / 2)
+                cellWidth: cw
+                cellHeight: ch
+                boundsBehavior: Flickable.StopAtBounds
+                clip: true
+                model: root.gridMode ? root.shown : []
+
+                delegate: Item {
+                    id: gCell
+                    required property int index
+                    required property string modelData
+                    readonly property bool current: root.currentIndex === gCell.index
+
+                    width: gridView.cellWidth
+                    height: gridView.cellHeight
+
+                    Rectangle {
+                        id: gThumb
+                        x: Math.round(root.gridGap / 2)
+                        y: 0
+                        width: root.gridTileW
+                        height: root.gridThumbH
+                        radius: Theme.r(10)
+                        color: Qt.alpha(Theme.fg, 0.06)
+
+                        Item {
+                            id: gMask
+                            anchors.fill: parent
+                            visible: false
+                            layer.enabled: root.gridMode && width > 0 && height > 0
+
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: gThumb.radius
+                                color: "white"
+                            }
+                        }
+
+                        Image {
+                            anchors.fill: parent
+                            source: root.gridMode ? ("file://" + gCell.modelData) : ""
+                            sourceSize.width: root.gridTileW * 2
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                            cache: true
+                            opacity: status === Image.Ready ? 1 : 0
+                            Behavior on opacity { NumberAnimation { duration: 140 } }
+                            layer.enabled: root.gridMode && status === Image.Ready && width > 0 && height > 0
+                            layer.effect: MultiEffect {
+                                maskEnabled: true
+                                maskSource: gMask
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: gThumb.radius
+                            color: "transparent"
+                            border.width: gCell.current ? Theme.bw(2)
+                                : (Theme.outlined ? Theme.outlineWidth : Theme.bw(1))
+                            border.color: gCell.current ? Theme.accent
+                                : (gMouse.containsMouse ? Qt.alpha(Theme.fg, 0.24)
+                                    : (Theme.outlined ? Theme.outlineColor : Theme.surfaceBorder))
+                            Behavior on border.color { ColorAnimation { duration: 110 } }
+                        }
+                    }
+
+                    Text {
+                        x: Math.round(root.gridGap / 2) + 4
+                        y: root.gridThumbH + 4
+                        width: root.gridTileW - 8
+                        height: root.gridCellH - root.gridThumbH - 4
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                        text: root.nameOf(gCell.modelData)
+                        color: gCell.current ? Theme.fg : Theme.fgFaint
+                        font.family: Theme.fontFamilySans
+                        font.pixelSize: Theme.fs(11)
+                        font.weight: gCell.current ? Font.Medium : Font.Normal
+                        Behavior on color { ColorAnimation { duration: 110 } }
+                    }
+
+                    MouseArea {
+                        id: gMouse
+                        x: Math.round(root.gridGap / 2)
+                        y: 0
+                        width: root.gridTileW
+                        height: root.gridCellH
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (root.currentIndex !== gCell.index) {
+                                root.currentIndex = gCell.index
+                                Sounds.play("slide")
+                            } else {
+                                root.apply(gCell.modelData)
+                            }
+                        }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: root.nameOf(gCell.modelData)
+                    }
+                }
             }
         }
     }

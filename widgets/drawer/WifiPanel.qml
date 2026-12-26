@@ -96,10 +96,13 @@ Item {
 
     function connectTo(net) {
         if (net.inUse) {
+            if (pwFor !== "") { pwFor = ""; focusBack() }
             Net.run(["nmcli", "d", "disconnect", wifiDev], "disconnecting…")
         } else if (savedWifi.indexOf(net.ssid) !== -1) {
+            if (pwFor !== "") { pwFor = ""; focusBack() }
             Net.run(["nmcli", "c", "up", "id", net.ssid], "connecting to " + net.ssid + "…")
         } else if (net.security === "" || net.security === "--") {
+            if (pwFor !== "") { pwFor = ""; focusBack() }
             Net.run(["nmcli", "dev", "wifi", "connect", net.ssid], "connecting to " + net.ssid + "…")
         } else {
             pwFor = net.ssid

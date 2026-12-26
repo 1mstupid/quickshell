@@ -15,6 +15,17 @@ Singleton {
     property string holdingPath: ""
     readonly property string activePath: holdingPath !== "" ? holdingPath : previewPath
 
+    // Shared screen-scaled decode width so preview windows and picker neighbor preloaders
+    // share the exact same QQuickPixmapCache key (avoids decoding full 4K/8K images on CPU).
+    readonly property int decodeW: {
+        let maxDim = 1920
+        for (let i = 0; i < Quickshell.screens.length; i++) {
+            const s = Quickshell.screens[i]
+            if (s) maxDim = Math.max(maxDim, s.width, s.height)
+        }
+        return Math.round(maxDim * 1.2)
+    }
+
     function show(path) {
         previewPath = path ?? ""
     }
