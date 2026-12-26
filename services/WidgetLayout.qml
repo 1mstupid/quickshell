@@ -32,10 +32,6 @@ Singleton {
     readonly property int gap: cell
     readonly property var corners: ["top-left", "top-right", "bottom-left", "bottom-right", "bottom-center"]
     readonly property var defaults: ({
-        todo: "top-left",
-        journal: "bottom-right",
-        habits: "top-right",
-        focus: "bottom-left",
         usage: "bottom-right",
         study: "bottom-right",
         clock: "top-left",
@@ -47,10 +43,6 @@ Singleton {
     })
     // the glyph each widget is listed under in the layout bar
     readonly property var glyphs: ({
-        todo: "󰄬",
-        journal: "󰏫",
-        habits: "󰄳",
-        focus: "󰔟",
         usage: "󰄪",
         study: "󰑴",
         clock: "󰅐",
@@ -94,10 +86,6 @@ Singleton {
 
     // what config.toml says, for a widget with no `visible` of its own
     readonly property var legacy: ({
-        todo: UserSettings.todoWidget,
-        journal: UserSettings.journalWidget,
-        habits: UserSettings.habitsWidget,
-        focus: UserSettings.focusWidget,
         usage: UserSettings.usageRing,
         study: UserSettings.studyWidget,
         clock: UserSettings.clockWidget,
@@ -160,13 +148,10 @@ Singleton {
         if (e && typeof e[key] === "number" && isFinite(e[key]) && e[key] >= 0)
             return e[key]
         // Until explicitly placed, co-located corner widgets get non-overlapping default slots:
-        // horizontal neighbours sit one cell past a 240px widget; vertical stack neighbours
-        // (journal above usage, metrics above focus) sit cleanly clear of the card below them.
+        // study sits one cell past usage on bottom-right.
         if (!(e && e.anchor)) {
-            if (key === "x" && ["study", "clock", "progress", "quota"].includes(id))
+            if (key === "x" && id === "study")
                 return Math.ceil(240 / cell) + 1
-            if (key === "y" && (id === "journal" || id === "metrics"))
-                return Math.ceil(190 / cell)
         }
         return 0
     }
@@ -193,7 +178,8 @@ Singleton {
     function shapeNames(id) {
         return isFrame(id) ? Object.keys(shapes).concat("sticker")
             : id === "media" ? Object.keys(shapes)
-            : id === "clock" ? ["full", "square", "minimal"] : []
+            : id === "clock" ? ["full", "square", "minimal"]
+            : id === "progress" ? ["wide", "compact"] : []
     }
 
     function shapeOf(id) {

@@ -52,10 +52,9 @@ Singleton {
     property bool dirty: false
     // study runs that ended before the file was read, added once it is
     property var pendingStudy: []
-    // the desktop widget and the focus widget show or hide through layout.json
-    // (`qs ipc call usage toggle` / `toggleFocus`, or the layout edit mode)
+    // the desktop widget shows or hides through layout.json
+    // (`qs ipc call usage toggle`, or the layout edit mode)
     function toggleWidget() { WidgetLayout.toggle("usage") }
-    function toggleFocusWidget() { WidgetLayout.toggle("focus") }
 
     // the window list, refreshed when focus moves and on each tick
     property var lastWindows: []
@@ -591,7 +590,6 @@ Singleton {
     IpcHandler {
         target: "usage"
         function toggle(): void { root.toggleWidget() }
-        function toggleFocus(): void { root.toggleFocusWidget() }
     }
 
     Connections {

@@ -6,7 +6,6 @@ singleton Notifications Notifications.qml
 singleton Pomodoro Pomodoro.qml
 singleton Volume Volume.qml
 singleton AppUsage AppUsage.qml
-singleton Buds Buds.qml
 singleton Config Config.qml
 singleton ShareService ShareService.qml
 singleton SleepReminder SleepReminder.qml
@@ -15,7 +14,6 @@ singleton DrawerState DrawerState.qml
 singleton FocusNotchState FocusNotchState.qml
 singleton FocusMode FocusMode.qml
 singleton FocusDns FocusDns.qml
-singleton Ports Ports.qml
 singleton Sounds Sounds.qml
 singleton Locks Locks.qml
 singleton Recorder Recorder.qml

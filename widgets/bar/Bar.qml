@@ -12,17 +12,48 @@ import "../common"
 import "../border"
 import "../../services/BarLayout.js" as BarLayout
 
-PanelWindow {
-    id: root
+Scope {
+    id: barScope
 
     property var modelData
-    screen: modelData
+
+    // Dedicated click-through spacer that reserves the bar's exclusive zone for tiled windows
+    // while allowing the visual Bar + ScreenBorder (`root`) to run with ExclusionMode.Ignore
+    // so the desktop border and centered notch never shift inward when an edge widget is set
+    // to `reserved` (even across shell restarts or Focus Mode toggles).
+    PanelWindow {
+        id: barSpacer
+
+        screen: barScope.modelData
+        anchors {
+            top: !UserSettings.atBottom
+            bottom: UserSettings.atBottom
+            left: true
+            right: true
+        }
+        implicitHeight: 1
+        color: "transparent"
+        exclusionMode: ExclusionMode.Normal
+        exclusiveZone: root.showBar ? root.topGap + Theme.barClearHeight : 0
+        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.namespace: "qs-bar-spacer"
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        mask: Region {}
+        visible: Theme.barStateReady && root.showBar
+    }
+
+    PanelWindow {
+    id: root
+
+    readonly property var modelData: barScope.modelData
+    screen: barScope.modelData
 
     // Shared bar visibility across all monitors, toggled by `qs ipc call bar toggle` in PillState.
     readonly property bool shown: PillState.barShown
 
     anchors { top: !UserSettings.atBottom; bottom: UserSettings.atBottom; left: true; right: true }
 
+    exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Top
     // its own name, so a compositor blur rule can target the bar and the strip in it alone
     WlrLayershell.namespace: "qs-bar"
@@ -46,9 +77,8 @@ PanelWindow {
         ? (modelData ? modelData.height : 0)
         : topGap + Math.max(pill.height, leftEnd.height, rightEnd.height) + hoverPad
 
-    // hidden bar (overview or Focus Mode) gives its space back to windows
+    // hidden bar (overview or Focus Mode) gives its space back to windows (reserved by `barSpacer`)
     readonly property bool showBar: shown && !Overview.open && !FocusMode.active
-    exclusiveZone: showBar ? topGap + Theme.barClearHeight : 0
 
     color: "transparent"
     visible: Theme.barStateReady && shown && !FocusMode.active
@@ -464,15 +494,6 @@ PanelWindow {
             NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
         }
 
-        // the focus notch opens when the pointer is on the pill (origin screen only),
-        // unless Luma currently owns the center island so clicking it isn't intercepted.
-        Binding {
-            target: FocusNotchState
-            property: "pillHovered"
-            value: pillHover.hovered && !hoverZone.overTray && !pill.lumaTakeover
-            when: root.isOrigin
-        }
-
         // notch outline; the shoulders reach past the pill onto the screen edge (not in pill mode)
         // it fades while a panel holds the center; the islands do not, as they are in this pill
         Notch {
@@ -874,5 +895,6 @@ PanelWindow {
         sourceComponent: FocusNotch {
             holes: UserSettings.pill && !UserSettings.islands ? [] : [leftEnd, rightEnd]
         }
+    }
     }
 }

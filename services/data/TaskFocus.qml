@@ -4,23 +4,16 @@ import Quickshell
 import Quickshell.Io
 import ".."
 
-// The task timer: one task from todo.md in focus at a time, with the time spent
-// on it counted up. Pausing keeps the task in focus; stopping or finishing banks
-// the time into the task's ~ token in todo.md (see TodoMd.js) and clears the
-// focus. Finishing also ticks the task. Focusing another task banks the current
-// one first.
-//
-// The task is found by its date and title, not its line, so edits to the file by
-// hand do not lose it. The state file holds "due<TAB>title<TAB>startMs<TAB>accMs",
-// so a focus survives a shell restart. If the task is ticked by hand, or removed
-// from the file, the focus ends; a ticked one still gets its time banked.
-// Each run, from a start to the next pause or end, also goes to AppUsage with
-// its clock times, for the study widget.
+// The task timer: one task from Planner in focus at a time, counting elapsed time.
+// Tracks by stable task ID (with due+title fallback so renaming/rescheduling never
+// drops a running session). Stopping or finishing banks tracked minutes onto both the
+// task and Planner's history log (feeding "hours" Projects & StudyWidget via AppUsage).
 Singleton {
     id: root
 
     readonly property string stateFile: Quickshell.env("HOME") + "/.local/state/lumin/task-focus"
 
+    property string taskId: ""
     property string due: ""
     property string title: ""
     property double startMs: 0    // set while running
@@ -32,23 +25,27 @@ Singleton {
     readonly property bool paused: active && !running
     readonly property double elapsedMs: accMs + (running ? Math.max(0, now - startMs) : 0)
 
-    // the task in focus, while it is still open in the file
+    // The task in focus, while it is still open in Planner.
     readonly property var item: {
         if (!active)
             return null
-        const t = Todo.find(due, title)
+        const t = Planner.findTask(due, title, taskId)
         return t !== null && !t.done ? t : null
     }
 
     function sameTask(task) {
-        return active && task.due === due && task.title === title
+        if (!active || !task)
+            return false
+        const tid = task.id || (task.task ? task.task.id : "")
+        if (taskId !== "" && tid !== "" && taskId === tid)
+            return true
+        return task.due === due && task.title === title
     }
 
     function persist() {
-        store.setText(due + "\t" + title + "\t" + Math.round(startMs) + "\t" + Math.round(accMs) + "\n")
+        store.setText(due + "\t" + title + "\t" + Math.round(startMs) + "\t" + Math.round(accMs) + "\t" + taskId + "\n")
     }
 
-    // the run now ending, if the clock is on
     function logRun() {
         if (running)
             AppUsage.addStudyRun(title, startMs, Date.now())
@@ -56,6 +53,7 @@ Singleton {
 
     function clear() {
         logRun()
+        taskId = ""
         due = ""
         title = ""
         startMs = 0
@@ -63,16 +61,20 @@ Singleton {
         persist()
     }
 
-    // puts a task in focus and starts counting; the one in focus is banked first
+    // Puts a task in focus and starts counting; any currently active task is banked first.
     function focus(task) {
+        if (!task)
+            return
         if (sameTask(task)) {
             resume()
             return
         }
         if (active)
             commit(false)
-        due = task.due
-        title = task.title.replace(/\t/g, " ")
+        const resolved = task.task ? task.task : task
+        taskId = resolved.id || ""
+        due = resolved.due || Planner.today
+        title = String(resolved.title || "").replace(/\t/g, " ")
         accMs = 0
         now = Date.now()
         startMs = now
@@ -103,15 +105,12 @@ Singleton {
             resume()
     }
 
-    // banks the elapsed time, rounded to the minute, and ends the focus. The
-    // state is cleared before the file is written, because the write makes the
-    // list change, which the check below listens to.
     function commit(finish) {
-        const t = Todo.find(due, title)
+        const t = Planner.findTask(due, title, taskId)
         const minutes = Math.round(elapsedMs / 60000)
         clear()
         if (t !== null)
-            Todo.addSpent(t, minutes, finish)
+            Planner.addSpent(t.id, minutes, finish)
     }
 
     function stop() {
@@ -119,7 +118,6 @@ Singleton {
             commit(false)
     }
 
-    // ends the focus and ticks the task
     function complete() {
         if (active) {
             Sounds.play("done")
@@ -134,17 +132,26 @@ Singleton {
         onTriggered: root.now = Date.now()
     }
 
-    // the task was ticked or removed in the file
+    // Keep focus synced when tasks are ticked, renamed, or deleted in Planner.
     Connections {
-        target: Todo
-        function onItemsChanged() {
-            if (!root.active || !Todo.loaded)
+        target: Planner
+        function onRevisionChanged() {
+            if (!root.active || !Planner.loaded)
                 return
-            const t = Todo.find(root.due, root.title)
-            if (t === null)
+            const t = Planner.findTask(root.due, root.title, root.taskId)
+            if (t === null) {
                 root.clear()
-            else if (t.done)
+            } else if (t.done) {
                 root.commit(false)
+            } else {
+                if (root.taskId === "" && t.id)
+                    root.taskId = t.id
+                if (t.title !== root.title || t.due !== root.due) {
+                    root.title = t.title.replace(/\t/g, " ")
+                    root.due = t.due
+                    root.persist()
+                }
+            }
         }
     }
 
@@ -158,16 +165,11 @@ Singleton {
                 return
             root.due = p[0]
             root.title = p[1]
-            root.startMs = parseFloat(p[2]) || 0
-            root.accMs = parseFloat(p[3]) || 0
+            root.startMs = Number(p[2]) || 0
+            root.accMs = Number(p[3]) || 0
+            root.taskId = p.length >= 5 ? p[4] : ""
             root.now = Date.now()
         }
-    }
-
-    IpcHandler {
-        target: "taskfocus"
-        function toggle(): void { root.toggle() }
-        function stop(): void { root.stop() }
-        function done(): void { root.complete() }
+        onLoadFailed: {}
     }
 }

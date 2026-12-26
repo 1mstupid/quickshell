@@ -5,6 +5,7 @@ import Quickshell.Hyprland
 import QtQuick
 import QtQuick.Effects
 import "../../services"
+import "../../services/data"
 import "../common"
 import "Query.js" as Query
 import "FileSearch.js" as FileSearch
@@ -31,7 +32,7 @@ PanelWindow {
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: root.visible && PillState.owner === "applauncher"
+    WlrLayershell.keyboardFocus: root.visible && AppLauncherState.launcherVisible && PillState.owner === "applauncher"
         ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     WlrLayershell.namespace: "quickshell-launcher"
 
@@ -53,7 +54,7 @@ PanelWindow {
     readonly property int chromeH: 68
 
     readonly property int baseW: Math.min(screenW - 32, Math.max(360, Math.round(UserSettings.launcherWidth)))
-    readonly property int previewW: 248
+    readonly property int previewW: 276
     readonly property int splitGap: 10
     readonly property bool canSplit: UserSettings.launcherPreview
         && active && current !== null
@@ -76,7 +77,7 @@ PanelWindow {
             h += itemH + (results[i].sectionLabel ? headerH : 0)
         return h
     }
-    readonly property real listH: canSplit ? Math.max(272, visibleRowsH) : visibleRowsH
+    readonly property real listH: canSplit ? Math.max(236, visibleRowsH) : visibleRowsH
     readonly property real maxPanelH: chromeH + maxVisible * itemH + (UserSettings.launcherHeaders ? 3 * headerH : 0)
 
     property real t: 0
@@ -99,6 +100,7 @@ PanelWindow {
     readonly property bool isEmoji: !browsing && UserSettings.launcherEmoji && query.startsWith(":")
     readonly property bool isRun: !browsing && UserSettings.launcherShell && query.startsWith(">")
     readonly property bool isLuma: !browsing && UserSettings.launcherLuma && query.startsWith("?")
+    readonly property bool isTaskCapture: !browsing && UserSettings.launcherPlanner && query.startsWith("+") && !/^\+\d/.test(query)
     readonly property bool isActionMode: !browsing && UserSettings.launcherActions && query.startsWith("!")
     readonly property bool isWindowMode: !browsing && UserSettings.launcherWindows && query.startsWith("@")
     readonly property bool isMusicMode: !browsing && UserSettings.launcherMusic && query.startsWith("#")
@@ -106,7 +108,7 @@ PanelWindow {
     readonly property bool isFileMode: !browsing && UserSettings.launcherFiles && /^f\s+/i.test(query)
     readonly property bool isPathQuery: !browsing && UserSettings.launcherFiles
         && (query === "~" || query.startsWith("~/") || query.startsWith("/"))
-    readonly property bool isExclusiveMode: isEmoji || isRun || isLuma || isActionMode
+    readonly property bool isExclusiveMode: isEmoji || isRun || isLuma || isTaskCapture || isActionMode
         || isWindowMode || isMusicMode || isClipMode || isFileMode || isPathQuery
 
     readonly property string fileQueryText: isFileMode ? query.replace(/^f\s+/i, "").trim() : query
@@ -121,6 +123,7 @@ PanelWindow {
     readonly property string modeBadge: {
         if (browsing) return "Browse"
         if (isLuma) return "Luma"
+        if (isTaskCapture) return "Task"
         if (isRun) return "Shell"
         if (isEmoji) return "Emoji"
         if (isActionMode) return "Actions"
@@ -136,6 +139,7 @@ PanelWindow {
     // Active search glyph inside the left of the search well
     readonly property string modeGlyph: {
         if (browsing || isFileMode || isPathQuery) return "󰉋"
+        if (isTaskCapture) return "󰐕"
         if (isRun) return "󰆍"
         if (isEmoji) return "󰇵"
         if (isActionMode) return "󰘮"
@@ -163,6 +167,7 @@ PanelWindow {
         }
 
         if (isLuma) return lumaResults(query)
+        if (isTaskCapture) return plannerAddResults(query)
         if (isRun) return runResults(query)
         if (isEmoji) return emojiResults(query)
         if (isActionMode)
@@ -377,6 +382,49 @@ PanelWindow {
             icon: "",
             glyph: "󱜙",
             value: prompt
+        }]
+    }
+
+    function plannerAddResults(q) {
+        const raw = q.slice(1).trim()
+        if (raw === "") {
+            return [{
+                kind: "plannerAdd",
+                section: "Planner",
+                key: "planner:open",
+                title: "Open Planner",
+                subtitle: "Type a task after + (@14:00 p1 =45m #project +tag ^tom every:daily)",
+                icon: "",
+                glyph: "󰸗",
+                rawText: ""
+            }]
+        }
+        const parsed = Planner.parseInput(raw, Planner.today)
+        const bits = []
+        if (parsed.due === "") bits.push("Inbox")
+        else if (parsed.due === Planner.today) bits.push("Today")
+        else bits.push(parsed.due)
+        if (parsed.time !== "")
+            bits.push(parsed.endTime !== "" ? (parsed.time + "–" + parsed.endTime) : parsed.time)
+        if (parsed.priority > 0) bits.push("p" + parsed.priority)
+        if (parsed.estimate > 0) bits.push(parsed.estimate + "m")
+        if (parsed.projectId !== "") {
+            const p = Planner.projectById(parsed.projectId)
+            if (p) bits.push("#" + p.name)
+        }
+        if (parsed.tags && parsed.tags.length > 0)
+            bits.push(parsed.tags.map(t => "+" + t).join(" "))
+        if (parsed.recurrence)
+            bits.push("↻ " + Planner.formatRecurrence(parsed.recurrence))
+        return [{
+            kind: "plannerAdd",
+            section: "Quick Capture",
+            key: "planner:add:" + raw,
+            title: parsed.title || raw,
+            subtitle: bits.join("  ·  "),
+            icon: "",
+            glyph: "󰐕",
+            rawText: raw
         }]
     }
 
@@ -655,6 +703,8 @@ PanelWindow {
             Quickshell.execDetached(qs.concat(["colorschemes", "toggle"]))
         } else if (id === "tray") {
             TrayService.show()
+        } else if (id === "planner") {
+            Planner.show("today", "")
         } else if (id === "music") {
             MusicService.show("crate")
         } else if (id === "musicqueue") {
@@ -772,6 +822,20 @@ PanelWindow {
                     Luma.openPanel()
             } else {
                 Luma.openPanel()
+            }
+            return
+        } else if (r.kind === "plannerAdd") {
+            AppLauncherState.hide()
+            if (r.rawText && r.rawText !== "") {
+                const created = Planner.addTaskFromText(r.rawText, Planner.today)
+                if (created) {
+                    Sounds.play("done")
+                    PillState.flash("Added: " + created.title)
+                    if (shiftPressed)
+                        Planner.show(created.due === "" ? "inbox" : "today", "")
+                }
+            } else {
+                Planner.show("today", "")
             }
             return
         } else if (r.kind === "run") {

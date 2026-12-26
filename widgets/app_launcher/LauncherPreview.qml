@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Layouts
 import "../../services"
 import "../common"
 import "FileSearch.js" as FileSearch
@@ -86,14 +87,20 @@ Rectangle {
         property bool accent: false
         signal clicked()
 
-        implicitWidth: apRow.implicitWidth + 14
-        height: 24
+        readonly property real naturalW: apRow.implicitWidth + 10
+        implicitWidth: naturalW
+        Layout.fillWidth: true
+        Layout.preferredWidth: naturalW
+        Layout.minimumWidth: 0
+        Layout.preferredHeight: 26
+        height: 26
         radius: Theme.full(height)
         color: ap.accent
             ? (apMa.containsMouse ? Qt.lighter(Theme.accent, 1.08) : Theme.accent)
             : (apMa.containsMouse ? Qt.alpha(Theme.fg, 0.14) : Qt.alpha(Theme.fg, 0.07))
         border.width: ap.accent ? 0 : Theme.bw(1)
         border.color: Theme.surfaceBorder
+        clip: true
         Behavior on color { ColorAnimation { duration: 100 } }
 
         Accessible.role: Accessible.Button
@@ -102,14 +109,14 @@ Rectangle {
         Row {
             id: apRow
             anchors.centerIn: parent
-            spacing: 4
+            spacing: 3
             Text {
                 visible: ap.glyph !== ""
                 anchors.verticalCenter: parent.verticalCenter
                 text: ap.glyph
                 color: ap.accent ? Theme.onAccent : Theme.fgMuted
                 font.family: Theme.fontFamily
-                font.pixelSize: Theme.fs(11)
+                font.pixelSize: Theme.fs(10)
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
@@ -132,27 +139,25 @@ Rectangle {
 
     Item {
         anchors.fill: parent
-        anchors.margins: 12
+        anchors.margins: 10
 
-        // ── 1. Hero Visual Slot ────────────────────────────────────────────
+        // ── 1. Hero Visual Slot (fills all available space above metadata & actions) ──
         Item {
             id: heroSlot
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            height: pane.isCalc ? 92
-                : (pane.isMediaFile || pane.isMusic || pane.clipImgSrc !== "") ? 132
-                : (pane.showTextSnippet || pane.showDirPreview || (pane.isClip && pane.item?.entry?.kind !== "color")) ? 128
-                : (pane.isTray && pane.item?.previews && pane.item.previews.length > 0) ? 94
-                : 82
+            anchors.bottom: metaCol.top
+            anchors.bottomMargin: 8
 
             // A. Image / Media Thumbnail / Album Art / Clipboard Image hero
             Rectangle {
                 id: heroImgFrame
                 visible: pane.isMediaFile || pane.isMusic || pane.clipImgSrc !== ""
                 anchors.centerIn: parent
-                width: pane.isMusic ? 124 : parent.width
-                height: pane.isMusic ? 124 : parent.height
+                readonly property real artSq: Math.max(84, Math.min(parent.width, parent.height, 188))
+                width: pane.isMusic ? artSq : parent.width
+                height: pane.isMusic ? artSq : parent.height
                 radius: Theme.r(12)
                 color: pane.isMusic ? pane.musicTint : Theme.surfaceRecessed
                 border.width: Theme.bw(1)
@@ -239,7 +244,7 @@ Rectangle {
                     visible: Files.previewChildren.length > 0
 
                     Repeater {
-                        model: Files.previewChildren.slice(0, 7)
+                        model: Files.previewChildren.slice(0, Math.max(5, Math.floor((heroSlot.height - 16) / 17)))
 
                         Row {
                             required property var modelData
@@ -432,16 +437,14 @@ Rectangle {
             }
         }
 
-        // ── 2. Metadata & Path Details ─────────────────────────────────────
+        // ── 2. Metadata & Path Details (pinned directly above action row) ──
         Column {
             id: metaCol
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.top: heroSlot.bottom
-            anchors.topMargin: 10
-            anchors.bottom: actionsFlow.top
+            anchors.bottom: actionsRow.top
             anchors.bottomMargin: 8
-            spacing: 4
+            spacing: 3
             clip: true
 
             Text {
@@ -512,13 +515,14 @@ Rectangle {
             }
         }
 
-        // ── 3. Clean Click-Friendly Action Chips (zero keybind clutter) ────
-        Flow {
-            id: actionsFlow
+        // ── 3. Clean Single-Row Action Bar (all file/dir buttons on one row, zero wrap) ──
+        RowLayout {
+            id: actionsRow
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            spacing: 5
+            height: 26
+            spacing: 4
 
             ActionPill {
                 visible: pane.item !== null
@@ -533,6 +537,7 @@ Rectangle {
                     : pane.kind === "web" ? "Open"
                     : pane.kind === "run" || pane.kind === "action" || pane.kind === "alias" ? "Run"
                     : pane.kind === "luma" ? "Ask"
+                    : pane.kind === "plannerAdd" ? (pane.item?.rawText ? "Add task" : "Open")
                     : "Open"
                 onClicked: pane.actionTriggered("primary")
             }

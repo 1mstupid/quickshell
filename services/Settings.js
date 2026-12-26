@@ -123,6 +123,7 @@ const SETTINGS = [
     panelPosSetting("lumaPos", "Luma panel", "left"),
     panelPosSetting("trayPos", "Tray panel", "right"),
     panelPosSetting("musicPos", "Music crate", "right"),
+    panelPosSetting("plannerPos", "Planner", "center"),
 
     // Launcher: providers, ranking, file search tuning, layout, and web bangs (every source toggleable)
     { key: "launcherApps", type: "bool", def: true, group: "launcher", label: "Applications" },
@@ -137,6 +138,7 @@ const SETTINGS = [
     { key: "launcherEmoji", type: "bool", def: true, group: "launcher", label: "Emoji picker (:)" },
     { key: "launcherShell", type: "bool", def: true, group: "launcher", label: "Shell runner (>)" },
     { key: "launcherLuma", type: "bool", def: true, group: "launcher", label: "Luma AI handoff (?)" },
+    { key: "launcherPlanner", type: "bool", def: true, group: "launcher", label: "Planner quick-capture (+)" },
 
     { key: "launcherFuzzy", type: "bool", def: true, group: "launcher", label: "Fuzzy matching" },
     { key: "launcherFrecency", type: "bool", def: true, group: "launcher", label: "Frecency ranking" },
@@ -247,21 +249,14 @@ const SETTINGS = [
 
     // the corner widgets and the media player
     { key: "usageRing", type: "bool", def: true, layout: "usage", group: "widgets", label: "Screen time" },
-    { key: "focusWidget", type: "bool", def: true, layout: "focus", group: "widgets", label: "Focus" },
     { key: "studyWidget", type: "bool", def: true, layout: "study", group: "widgets", label: "Study tracker" },
     { key: "clockWidget", type: "bool", def: true, layout: "clock", group: "widgets", label: "Clock" },
     // the strip and its modules, one page per module like the bar's modules above
     { key: "focusNotch", type: "bool", def: true, group: "strip", label: "Strip" },
     { key: "focusHome", type: "bool", def: true, requires: "focusNotch", group: "strip", label: "Home Module" },
-    { key: "focusWork", type: "bool", def: true, requires: "focusNotch", group: "strip", label: "Work Module" },
-    { key: "focusPorts", type: "bool", def: true, requires: "focusNotch", group: "strip", label: "Ports Module" },
     { key: "focusUsage", type: "bool", def: true, requires: "focusNotch", group: "strip", label: "Usage Module" },
     { key: "focusShare", type: "bool", def: true, requires: "focusNotch", group: "strip", label: "Share Module" },
-    { key: "focusBuds", type: "bool", def: true, requires: "focusNotch", group: "strip", label: "Buds Module" },
     { key: "focusRecord", type: "bool", def: true, requires: "focusNotch", group: "strip", label: "Record Module" },
-    { key: "todoWidget", type: "bool", def: true, layout: "todo", group: "widgets", label: "Todo" },
-    { key: "habitsWidget", type: "bool", def: true, layout: "habits", group: "widgets", label: "Habits" },
-    { key: "journalWidget", type: "bool", def: true, layout: "journal", group: "widgets", label: "Journal" },
     { key: "progressWidget", type: "bool", def: false, layout: "progress", group: "widgets", label: "Progress" },
     { key: "metricsWidget", type: "bool", def: false, layout: "metrics", group: "widgets", label: "Metrics" },
     { key: "mediaWidget", type: "bool", def: true, layout: "media", group: "widgets", label: "Media player" },
@@ -295,13 +290,13 @@ const SETTINGS = [
     { key: "lumaContextBudget", type: "number", def: 12, min: 4, max: 64, step: 2, unit: "k", group: "luma", label: "Context budget" },
     { key: "lumaNotify", type: "bool", def: true, group: "luma", label: "Background notifications" },
     { key: "lumaAutoWorkspaces", type: "bool", def: true, group: "luma", label: "Auto-apply workspace moves" },
-    { key: "lumaAutoTodo", type: "bool", def: true, group: "luma", label: "Auto-add tasks" },
+    { key: "lumaAutoTodo", type: "bool", def: true, group: "luma", label: "Auto-apply planner changes" },
     { key: "lumaAutoActions", type: "bool", def: true, group: "luma", label: "Auto-run shell toggles" },
     { key: "lumaAutoCommands", type: "bool", def: true, group: "luma", label: "Auto-run allowed commands" },
     { key: "lumaFileTree", type: "bool", def: true, group: "luma", label: "File tree awareness" },
     { key: "lumaFileDepth", type: "number", def: 3, min: 1, max: 5, step: 1, requires: "lumaFileTree", group: "luma", label: "File tree depth" },
     { key: "lumaFileRoots", type: "text", def: "Documents,Downloads,Videos,Pictures,Desktop,Projects", requires: "lumaFileTree", group: "luma", label: "File tree folders" },
-    { key: "lumaStudyContext", type: "bool", def: true, group: "luma", label: "Todo & schedule context" },
+    { key: "lumaStudyContext", type: "bool", def: true, group: "luma", label: "Planner & schedule context" },
     { key: "lumaScreenVision", type: "bool", def: true, group: "luma", label: "Screen vision (@screen)" },
     { key: "lumaTimeout", type: "number", def: 45, min: 10, max: 120, step: 5, unit: "s", group: "luma", label: "Request timeout" }
 ]

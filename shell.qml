@@ -14,8 +14,6 @@ import "./widgets/drawer"
 import "./widgets/focus_notch"
 import "./widgets/frame"
 import "./widgets/notify"
-import "./widgets/habits"
-import "./widgets/journal"
 import "./widgets/layout"
 import "./widgets/luma"
 import "./widgets/lyrics"
@@ -26,13 +24,13 @@ import "./widgets/power_menu"
 import "./widgets/progress"
 import "./widgets/settings"
 import "./widgets/study"
-import "./widgets/todo"
 import "./widgets/usage"
 import "./widgets/wallpaper"
 import "./widgets/colorscheme"
 import "./widgets/share"
 import "./widgets/tray"
 import "./widgets/music"
+import "./widgets/planner"
 import "./widgets/osd"
 import "./widgets/screenshot"
 
@@ -58,6 +56,8 @@ ShellRoot {
 
     MusicPanel {}
 
+    PlannerPanel {}
+
     NotifyStack {}
 
     EdgeOsd {}
@@ -70,8 +70,6 @@ ShellRoot {
     LyricsWidget {}
 
     Usage {}
-
-    FocusWidget {}
 
     StudyWidget {}
 
@@ -89,12 +87,6 @@ ShellRoot {
 
         ImageFrame {}
     }
-
-    TodoWidget {}
-
-    HabitsWidget {}
-
-    JournalWidget {}
 
     LayoutEditor {}
 

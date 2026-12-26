@@ -64,12 +64,13 @@ Singleton {
 
     // Unified undo record for the last applied reversible mutation:
     //   { kind: "workspaces", moves: [...] }
-    //   { kind: "todo", items: [{ due, raw }] }
+    //   { kind: "planner", snapshot: "<planner.json>" }
     //   { kind: "action", restore: [{ target, value }] }
     property var lastUndo: null
     readonly property bool canUndo: lastUndo !== null
     readonly property string undoLabel: !lastUndo ? ""
         : lastUndo.kind === "workspaces" ? "Undo layout"
+        : lastUndo.kind === "planner" ? "Undo planner"
         : lastUndo.kind === "todo" ? "Undo tasks"
         : "Undo toggle"
 
@@ -118,28 +119,31 @@ Singleton {
     property bool _hadOutput: false
     readonly property string _home: Quickshell.env("HOME")
 
-    // Builds the compact in-memory snapshot of todo.md + schedule.md + active focus timer.
+    // Builds the compact in-memory snapshot of live Planner state + active focus timer.
     function captureStudyContext() {
         const activeFocus = TaskFocus.active
             ? (TaskFocus.title + " (" + Math.floor(TaskFocus.elapsedMs / 60000) + "m" + (TaskFocus.paused ? ", paused" : "") + ")")
             : ""
         return LumaParse.formatStudyContext({
-            currentBlock: Schedule.currentTitle,
+            currentBlock: Planner.currentBlockTitle,
             activeFocus: activeFocus,
-            todoText: Todo.fileText,
-            scheduleText: Schedule.source
+            plannerState: Planner.state,
+            today: Planner.today
         })
     }
 
-    // Estimated tokens for the current todo.md + schedule.md snapshot (zero disk I/O).
-    readonly property int studyContextTokens: LumaParse.estimateTokens(
-        LumaParse.formatStudyContext({
-            currentBlock: Schedule.currentTitle,
-            activeFocus: TaskFocus.active ? TaskFocus.title : "",
-            todoText: Todo.fileText,
-            scheduleText: Schedule.source
-        })
-    )
+    // Estimated tokens for the current Planner state snapshot (zero disk I/O).
+    readonly property int studyContextTokens: {
+        Planner.revision
+        return LumaParse.estimateTokens(
+            LumaParse.formatStudyContext({
+                currentBlock: Planner.currentBlockTitle,
+                activeFocus: TaskFocus.active ? TaskFocus.title : "",
+                plannerState: Planner.state,
+                today: Planner.today
+            })
+        )
+    }
 
     // Computes live token breakdown for LumaPanel's Context Strip and Drawer.
     function contextStats(draft, willClip, willFiles, willWindows, willScreen, willStudy) {
@@ -964,31 +968,35 @@ Singleton {
         history = history.map(h => h.id === entryId ? Object.assign({}, h, { applied: val }) : h)
     }
 
-    // Commits todo items to todo.md grouped by due date and records an undo entry.
-    function applyTodos(res, entryId) {
+    // Atomically commits projects, milestones, tasks/subtasks, and events to Planner with snapshot Undo.
+    function applyPlanner(res, entryId) {
         const target = res || result
-        if (!target || target.kind !== "todo" || target.todos.length === 0)
+        if (!target || target.kind !== "planner" || !target.planner)
             return false
         if (!res && applied)
             return false
-        const byDue = {}
-        const added = []
-        for (const item of target.todos) {
-            const due = item.due || Todo.today
-            const raw = "- [ ] " + item.text
-            if (!byDue[due])
-                byDue[due] = []
-            byDue[due].push(raw)
-            added.push({ due: due, raw: raw })
-        }
-        for (const due in byDue)
-            Todo.addLines(due, byDue[due])
-        lastUndo = { kind: "todo", items: added, entryId: entryId || 0 }
+        const outcome = Planner.applyBatch(target.planner)
+        if (!outcome || !outcome.ok)
+            return false
+        lastUndo = { kind: "planner", snapshot: outcome.prevJson, entryId: entryId || 0 }
         if (!res || res === result)
             applied = true
-        _markHistoryApplied(entryId, true)
+        if (entryId) {
+            history = history.map(h => h.id === entryId
+                ? Object.assign({}, h, {
+                    applied: true,
+                    plannerTab: outcome.primaryTab || "today",
+                    plannerProjectId: outcome.primaryProjectId || "",
+                    plannerGoalId: outcome.primaryGoalId || ""
+                }) : h)
+        }
         Sounds.play("done")
         return true
+    }
+
+    // Backward-compatible alias
+    function applyTodos(res, entryId) {
+        return applyPlanner(res, entryId)
     }
 
     // Applies Hyprland workspace moves in one atomic `hyprctl eval` call with Undo snapshot.
@@ -1063,13 +1071,9 @@ Singleton {
             if (lua === "")
                 return false
             Quickshell.execDetached(["hyprctl", "eval", lua])
-        } else if (u.kind === "todo") {
-            for (let i = u.items.length - 1; i >= 0; i--) {
-                const entry = u.items[i]
-                const match = Todo.items.slice().reverse().find(t => t.due === entry.due && t.raw === entry.raw)
-                if (match)
-                    Todo.remove(match)
-            }
+        } else if (u.kind === "planner") {
+            if (!Planner.restoreSnapshot(u.snapshot))
+                return false
         } else if (u.kind === "action") {
             for (let i = u.restore.length - 1; i >= 0; i--) {
                 const r = u.restore[i]
@@ -1106,7 +1110,14 @@ Singleton {
         return true
     }
 
-    // Saves a reply as a timestamped markdown note in Journal.dir.
+    // Vault folder where saved Luma notes land (`[journal] dir` in config.toml, "~" expanded).
+    readonly property string vaultDir: {
+        const d = Config.data.journal?.dir
+        const s = typeof d === "string" && d !== "" ? d : "~/Documents/Vaults/personal"
+        return s.startsWith("~/") ? _home + s.slice(1) : s
+    }
+
+    // Saves a reply as a timestamped markdown note in vaultDir.
     function saveEntryToVault(entryPrompt, entryResult) {
         const res = entryResult || result
         if (!res)
@@ -1115,10 +1126,10 @@ Singleton {
         const pad = n => String(n).padStart(2, "0")
         const fileName = "luma_" + pad(t.getDate()) + "_" + pad(t.getMonth() + 1) + "_" + t.getFullYear()
             + "_" + pad(t.getHours()) + pad(t.getMinutes()) + ".md"
-        const fullPath = Journal.dir + "/" + fileName
+        const fullPath = vaultDir + "/" + fileName
         const content = LumaParse.formatVaultNote(entryPrompt || prompt, res, Qt.formatDateTime(t, "yyyy-MM-dd HH:mm"))
         Quickshell.execDetached(["sh", "-c", "mkdir -p \"$1\" && printf '%s' \"$2\" > \"$3\"",
-                                 "sh", Journal.dir, content, fullPath])
+                                 "sh", vaultDir, content, fullPath])
         Sounds.play("done")
         return fullPath
     }
@@ -1200,7 +1211,8 @@ Singleton {
             attLabels: attLabels, result: parsedResult, error: "", applied: false,
             autoCopied: autoCopied, pinned: false, muted: false, time: stamp,
             cmdPolicy: cmdDecision.decision, cmdReason: cmdDecision.reason,
-            cmdOutput: "", cmdRanManually: false
+            cmdOutput: "", cmdRanManually: false,
+            plannerTab: "", plannerProjectId: "", plannerGoalId: ""
         }
         _pushHistory(entry)
 
@@ -1210,8 +1222,8 @@ Singleton {
         let autoRanCmd = false
         if (parsedResult.kind === "workspaces" && UserSettings.lumaAutoWorkspaces)
             autoRan = applyWorkspaces(parsedResult, entryId)
-        else if (parsedResult.kind === "todo" && UserSettings.lumaAutoTodo)
-            autoRan = applyTodos(parsedResult, entryId)
+        else if (parsedResult.kind === "planner" && UserSettings.lumaAutoTodo)
+            autoRan = applyPlanner(parsedResult, entryId)
         else if (parsedResult.kind === "action" && UserSettings.lumaAutoActions)
             autoRan = applyActions(parsedResult, entryId)
         else if (parsedResult.kind === "command" && parsedResult.run && cmdDecision.decision === "allow") {

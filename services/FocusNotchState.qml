@@ -3,45 +3,37 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// State of the focus notch, the panel that grows out of the bar's center pill.
-// The bar reports whether the pointer is on the pill; the panel decides what to
-// do with it. `qs ipc call focusnotch toggle` opens it without the pointer.
+// State of the focus notch, the utility panel that grows out of the bar's center pill
+// (`Home`, `Usage`, `Share`, `Record`). Toggled via `qs ipc call focusnotch toggle` or
+// clicking media/recording modules in the bar.
 Singleton {
     id: root
 
-    // the pointer is on the bar pill of the origin screen
-    property bool pillHovered: false
-
-    // asked open from outside (IPC); the panel follows and resets it when it closes
+    // asked open from outside (IPC / bar module click); the panel follows and resets it on close
     property bool openRequested: false
 
     // the page the open panel shows; kept across openings, reset on shell restart
     property string page: "home"
-    // every page change goes through here (tabs, the strip, the wheel and the arrow keys)
+    // every page change goes through here (tabs and keyboard shortcuts)
     function setPage(key) {
         if (key !== page)
             Sounds.play("page")
         page = key
     }
 
-    // the pages the settings leave on: a page that is off is left out of the strip and the
-    // wheel, and with the notch off or no page left, the notch does not open
+    // the pages the settings leave on: a disabled page is omitted, and if none remain, the notch stays closed
     function pageOn(key) {
         switch (key) {
         case "home": return UserSettings.focusHome
-        case "work": case "day": case "week": case "focus": return UserSettings.focusWork
-        case "ports": return UserSettings.focusPorts
         case "usage": return UserSettings.focusUsage
         case "share": return UserSettings.focusShare
-        case "buds": return UserSettings.focusBuds
         case "record": return UserSettings.focusRecord
-        default: return true
+        default: return false
         }
     }
     readonly property bool available: !FocusMode.active && UserSettings.focusNotch
-        && (UserSettings.focusHome || UserSettings.focusWork || UserSettings.focusPorts
-            || UserSettings.focusUsage || UserSettings.focusShare || UserSettings.focusBuds
-            || UserSettings.focusRecord)
+        && (UserSettings.focusHome || UserSettings.focusUsage
+            || UserSettings.focusShare || UserSettings.focusRecord)
 
     // the usage page, from `qs ipc call focusnotch usage`; opens it on its own
     function showUsage() {
@@ -66,7 +58,8 @@ Singleton {
         }
         openRequested = !openRequested
     }
-    // open on Home, where the notifications are; closes if already there
+
+    // open on Home, where the notifications and player live; closes if already there
     function toggleHome() {
         if (FocusMode.active) {
             hide()

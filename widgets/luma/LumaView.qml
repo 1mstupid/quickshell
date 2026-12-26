@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import "../../services"
+import "../../services/data"
 import "../../services/LumaParse.js" as LumaParse
 import "../common"
 
@@ -92,7 +93,7 @@ Item {
         if (entry.applied) return "Applied ✓"
         if (entry.autoCopied) return "Copied ✓"
         const k = entry.result?.kind
-        if (k === "todo") return "Todo"
+        if (k === "planner" || k === "todo") return "Planner"
         if (k === "workspaces") return "Workspaces"
         if (k === "action") return "Toggle"
         if (k === "lens") {
@@ -424,7 +425,7 @@ Item {
                         }
                         Text {
                             visible: root.willStudy
-                            text: "· Todo/Sched " + LumaParse.fmtTokens(Luma.studyContextTokens)
+                            text: "· Planner " + LumaParse.fmtTokens(Luma.studyContextTokens)
                             font.family: Theme.fontFamilyNum
                             font.pixelSize: Theme.fs(10)
                             color: Qt.alpha(Theme.fg, 0.55)
@@ -655,7 +656,7 @@ Item {
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
-                    text: "Quick answers, ffmpeg/shell helpers, todo capture, Hyprland layouts, or capture a region to study."
+                    text: "Quick answers, ffmpeg/shell helpers, planner projects, goals, habits & tasks, Hyprland layouts, or capture a region to study."
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fs(11)
                     color: Qt.alpha(Theme.fg, 0.52)
@@ -670,7 +671,7 @@ Item {
                             { tag: "Ask", sample: "explain @clip simply" },
                             { tag: "Watch", sample: "@watch 8s check why this animation glitches" },
                             { tag: "Shell", sample: "ffmpeg trim video from 0:15 to 0:45 without re-encoding" },
-                            { tag: "Todo", sample: "add review physics list 4 tomorrow 19:00 p1" }
+                            { tag: "Plan", sample: "create a project Physics Final with phases Mechanics and Optics plus 3 study tasks" }
                         ]
 
                         Rectangle {
@@ -1077,7 +1078,8 @@ Item {
                                 visible: !modelData.error && entryItem.res !== null && entryItem.res.answer !== ""
                                     && (entryItem.res.kind === "answer"
                                         || (entryItem.res.kind === "lens" && modelData.mode !== "latex")
-                                        || (entryItem.res.kind === "command" && entryItem.res.answer !== entryItem.res.command))
+                                        || (entryItem.res.kind === "command" && entryItem.res.answer !== entryItem.res.command)
+                                        || (entryItem.res.kind === "planner" && entryItem.res.answer.indexOf("\n") < 0 && !entryItem.res.answer.startsWith("Project: ") && !entryItem.res.answer.startsWith("Goal: ") && !entryItem.res.answer.startsWith("Habit: ")))
                                 Layout.fillWidth: true
                                 text: entryItem.res ? LumaParse.renderStyledText(entryItem.res.answer, String(Theme.primary)) : ""
                                 textFormat: Text.StyledText
@@ -1176,14 +1178,180 @@ Item {
                                 }
                             }
 
-                            // Todo items list
+                            // Structured Planner batch preview (projects, milestones, tasks/subtasks, events)
                             ColumnLayout {
-                                visible: entryItem.res?.kind === "todo"
+                                visible: entryItem.res?.kind === "planner"
                                 Layout.fillWidth: true
-                                spacing: 4
+                                spacing: 5
 
+                                // Projects (+ optional milestones & target)
                                 Repeater {
-                                    model: entryItem.res?.kind === "todo" ? entryItem.res.todos : []
+                                    model: entryItem.res?.kind === "planner" ? (entryItem.res.planner?.projects || []) : []
+
+                                    Rectangle {
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        radius: Theme.r(8)
+                                        color: root.wellSurface
+                                        border.width: root.edgeWidth
+                                        border.color: root.edgeColor
+                                        implicitHeight: prjCol.implicitHeight + 12 + 2 * border.width
+
+                                        ColumnLayout {
+                                            id: prjCol
+                                            anchors {
+                                                left: parent.left
+                                                right: parent.right
+                                                top: parent.top
+                                                margins: 6 + parent.border.width
+                                            }
+                                            spacing: 4
+
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 6
+
+                                                Text {
+                                                    text: entryItem.modelData.applied ? "󰄬" : "󰉋"
+                                                    font.family: Theme.fontFamily
+                                                    font.pixelSize: Theme.iconSm
+                                                    color: entryItem.modelData.applied ? Theme.primary : Theme.accent
+                                                }
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    text: modelData.name || ""
+                                                    textFormat: Text.PlainText
+                                                    elide: Text.ElideRight
+                                                    font.family: Theme.fontFamilySans
+                                                    font.pixelSize: Theme.fs(12)
+                                                    font.weight: Font.DemiBold
+                                                    color: Theme.fg
+                                                }
+                                                Text {
+                                                    visible: modelData.mode !== "tasks" && modelData.metricTarget > 0
+                                                    text: modelData.mode === "hours"
+                                                        ? (modelData.metricTarget + "h")
+                                                        : (modelData.metricTarget + (modelData.metricUnit ? (" " + modelData.metricUnit) : ""))
+                                                    font.family: Theme.fontFamilyNum
+                                                    font.pixelSize: Theme.fs(10)
+                                                    color: Theme.accent
+                                                }
+                                                Text {
+                                                    visible: !!modelData.targetDate
+                                                    text: modelData.targetDate || ""
+                                                    font.family: Theme.fontFamilyNum
+                                                    font.pixelSize: Theme.fs(10)
+                                                    color: Qt.alpha(Theme.fg, 0.5)
+                                                }
+                                            }
+
+                                            Flow {
+                                                visible: Array.isArray(modelData.milestones) && modelData.milestones.length > 0
+                                                Layout.fillWidth: true
+                                                spacing: 4
+
+                                                Repeater {
+                                                    model: modelData.milestones || []
+
+                                                    Rectangle {
+                                                        required property string modelData
+                                                        implicitWidth: msLbl.implicitWidth + 10
+                                                        implicitHeight: 17
+                                                        radius: Theme.r(5)
+                                                        color: Qt.alpha(Theme.fg, 0.08)
+
+                                                        Text {
+                                                            id: msLbl
+                                                            anchors.centerIn: parent
+                                                            text: "◆ " + modelData
+                                                            textFormat: Text.PlainText
+                                                            font.family: Theme.fontFamilySans
+                                                            font.pixelSize: Theme.fs(9.5)
+                                                            color: Theme.fgMuted
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Goals (numeric targets, countdowns, linked goals)
+                                Repeater {
+                                    model: entryItem.res?.kind === "planner" ? (entryItem.res.planner?.goals || []) : []
+
+                                    RowLayout {
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        spacing: 6
+
+                                        Text {
+                                            text: entryItem.modelData.applied ? "󰄬" : "󰓾"
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: Theme.iconSm
+                                            color: entryItem.modelData.applied ? Theme.primary : Theme.accent
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: modelData.name || ""
+                                            textFormat: Text.PlainText
+                                            elide: Text.ElideRight
+                                            font.family: Theme.fontFamilySans
+                                            font.pixelSize: Theme.fs(12)
+                                            font.weight: Font.Medium
+                                            color: Theme.fg
+                                        }
+                                        Text {
+                                            text: modelData.kind === "numeric" && modelData.target > 0
+                                                ? ((modelData.current !== undefined ? (modelData.current + "/") : "")
+                                                    + modelData.target + (modelData.unit ? (" " + modelData.unit) : ""))
+                                                : modelData.kind === "countdown"
+                                                    ? (modelData.yearly ? ("Yearly " + (modelData.targetDate || "")) : (modelData.targetDate || "Countdown"))
+                                                    : "Linked"
+                                            font.family: Theme.fontFamilyNum
+                                            font.pixelSize: Theme.fs(10)
+                                            color: Qt.alpha(Theme.fg, 0.55)
+                                        }
+                                    }
+                                }
+
+                                // Habits (daily / weekly + optional doneToday)
+                                Repeater {
+                                    model: entryItem.res?.kind === "planner" ? (entryItem.res.planner?.habits || []) : []
+
+                                    RowLayout {
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        spacing: 6
+
+                                        Text {
+                                            text: entryItem.modelData.applied || modelData.doneToday ? "󰄬" : "󰄳"
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: Theme.iconSm
+                                            color: entryItem.modelData.applied || modelData.doneToday ? Theme.primary : Theme.accent
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: modelData.name || ""
+                                            textFormat: Text.PlainText
+                                            elide: Text.ElideRight
+                                            font.family: Theme.fontFamilySans
+                                            font.pixelSize: Theme.fs(12)
+                                            color: Theme.fg
+                                        }
+                                        Text {
+                                            text: (modelData.targetPerWeek >= 7 ? "Daily" : (modelData.targetPerWeek + "×/wk"))
+                                                + (modelData.doneToday ? " · today ✓" : "")
+                                            font.family: Theme.fontFamilyNum
+                                            font.pixelSize: Theme.fs(10)
+                                            color: Qt.alpha(Theme.fg, 0.52)
+                                        }
+                                    }
+                                }
+
+                                // Tasks (+ optional project, due date, subtask count)
+                                Repeater {
+                                    model: entryItem.res?.kind === "planner" ? (entryItem.res.planner?.tasks || []) : []
 
                                     RowLayout {
                                         required property var modelData
@@ -1199,6 +1367,9 @@ Item {
                                         Text {
                                             Layout.fillWidth: true
                                             text: modelData.text
+                                                + (modelData.project ? ("  #" + modelData.project) : "")
+                                                + (Array.isArray(modelData.subtasks) && modelData.subtasks.length > 0
+                                                    ? ("  (+" + modelData.subtasks.length + " steps)") : "")
                                             textFormat: Text.PlainText
                                             wrapMode: Text.WordWrap
                                             font.family: Theme.fontFamily
@@ -1206,10 +1377,43 @@ Item {
                                             color: Theme.fg
                                         }
                                         Text {
-                                            text: modelData.due || ""
+                                            text: modelData.due || "Inbox"
                                             font.family: Theme.fontFamilyNum
                                             font.pixelSize: Theme.fs(10)
                                             color: Qt.alpha(Theme.fg, 0.45)
+                                        }
+                                    }
+                                }
+
+                                // Dated schedule events
+                                Repeater {
+                                    model: entryItem.res?.kind === "planner" ? (entryItem.res.planner?.events || []) : []
+
+                                    RowLayout {
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        spacing: 6
+
+                                        Text {
+                                            text: entryItem.modelData.applied ? "󰄬" : "󰸗"
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: Theme.iconSm
+                                            color: entryItem.modelData.applied ? Theme.primary : Theme.accent
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: modelData.title || ""
+                                            textFormat: Text.PlainText
+                                            wrapMode: Text.WordWrap
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: Theme.fs(12)
+                                            color: Theme.fg
+                                        }
+                                        Text {
+                                            text: (modelData.date || "") + " " + (modelData.start || "") + (modelData.end ? ("–" + modelData.end) : "")
+                                            font.family: Theme.fontFamilyNum
+                                            font.pixelSize: Theme.fs(10)
+                                            color: Qt.alpha(Theme.fg, 0.5)
                                         }
                                     }
                                 }
@@ -1311,10 +1515,22 @@ Item {
                                     onClicked: if (Luma.saveEntryToVault(modelData.prompt, entryItem.res) !== "") root.flash("Saved note")
                                 }
                                 Chip {
-                                    visible: entryItem.res?.kind === "todo" && !modelData.applied
-                                    label: "Add to todo.md"
+                                    visible: entryItem.res?.kind === "planner" && !modelData.applied
+                                    label: "Add to Planner"
                                     primary: true
-                                    onClicked: if (Luma.applyTodos(entryItem.res, modelData.id)) root.flash("Added")
+                                    onClicked: if (Luma.applyPlanner(entryItem.res, modelData.id)) root.flash("Added to Planner")
+                                }
+                                Chip {
+                                    visible: entryItem.res?.kind === "planner" && modelData.applied
+                                    label: "Open in Planner"
+                                    onClicked: {
+                                        if (root.detached) Luma.closeWindow()
+                                        else Luma.closePanel()
+                                        Planner.show(
+                                            modelData.plannerTab || "today",
+                                            modelData.plannerTab === "goals" ? (modelData.plannerGoalId || "") : (modelData.plannerProjectId || "")
+                                        )
+                                    }
                                 }
                                 Chip {
                                     visible: entryItem.res?.kind === "workspaces" && !modelData.applied

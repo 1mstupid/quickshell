@@ -274,8 +274,8 @@ Item {
         if (k === Qt.Key_Q || k === Qt.Key_S) { mediaView = "queue"; return true }
         if (k === Qt.Key_O) { mediaView = "output"; return true }
         if (k === Qt.Key_A) {
-            FocusNotchState.setPage("day")
-            Qt.callLater(() => notch.focusDayInput())
+            FocusNotchState.hide()
+            Planner.show("today", "")
             return true
         }
         if (k === Qt.Key_F && !notch.focusOn && notch.nextRow !== null) {
@@ -985,9 +985,8 @@ Item {
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
-                        FocusNotchState.setPage("day")
-                        // the Day page is not visible yet, so focus waits a tick
-                        Qt.callLater(() => notch.focusDayInput())
+                        FocusNotchState.hide()
+                        Planner.show("today", "")
                     }
                 }
             }

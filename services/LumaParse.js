@@ -65,7 +65,37 @@ function formatFileTree(stdout, home, maxLines) {
     return out.join("\n")
 }
 
-// Formats live Todo and Schedule markdown into a compact bounded context block.
+function _pad2(n) {
+    return (n < 10 ? "0" : "") + n
+}
+
+function _toMin(hhmm) {
+    if (typeof hhmm !== "string")
+        return -1
+    const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(hhmm.trim())
+    if (!m)
+        return -1
+    return parseInt(m[1], 10) * 60 + parseInt(m[2], 10)
+}
+
+function _fmtMin(min) {
+    if (typeof min !== "number" || !isFinite(min) || min < 0)
+        return ""
+    const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(min)))
+    return _pad2(Math.floor(clamped / 60)) + ":" + _pad2(clamped % 60)
+}
+
+function _addDaysStr(dateStr, delta) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || ""))
+    if (!m)
+        return ""
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+    d.setDate(d.getDate() + delta)
+    return d.getFullYear() + "-" + _pad2(d.getMonth() + 1) + "-" + _pad2(d.getDate())
+}
+
+// Formats live Planner state (active projects, tasks, inbox, events, weekly routine)
+// into a compact, token-bounded context block. Falls back to legacy todo/schedule text if passed.
 function formatStudyContext(opts) {
     const o = opts || {}
     const parts = []
@@ -74,9 +104,164 @@ function formatStudyContext(opts) {
     if (typeof o.activeFocus === "string" && o.activeFocus.trim() !== "")
         parts.push("Active focus timer: " + o.activeFocus.trim())
 
+    const st = o.plannerState
+    if (st && typeof st === "object") {
+        const today = typeof o.today === "string" && /^\d{4}-\d{2}-\d{2}$/.test(o.today) ? o.today : ""
+        const horizon = today ? _addDaysStr(today, 7) : ""
+        const tasks = Array.isArray(st.tasks) ? st.tasks : []
+        const projects = Array.isArray(st.projects) ? st.projects : []
+        const goals = Array.isArray(st.goals) ? st.goals : []
+        const habits = Array.isArray(st.habits) ? st.habits : []
+        const events = Array.isArray(st.events) ? st.events : []
+        const projNameById = {}
+        for (const p of projects)
+            if (p && p.id) projNameById[p.id] = p.name
+
+        // Active projects with progress, deadline, and milestone names
+        const activePrjs = projects.filter(p => p && !p.archived).slice(0, 12)
+        if (activePrjs.length > 0) {
+            const pLines = ["Active Projects:"]
+            for (const p of activePrjs) {
+                const pTasks = tasks.filter(t => t.projectId === p.id)
+                const doneCount = pTasks.filter(t => t.done).length
+                let prog = ""
+                if (p.mode === "metric" && p.metricTarget > 0)
+                    prog = (p.metricCurrent || 0) + "/" + p.metricTarget + (p.metricUnit ? (" " + p.metricUnit) : "")
+                else if (p.mode === "hours" && p.metricTarget > 0) {
+                    const spentH = pTasks.reduce((a, t) => a + (Number(t.spent) || 0), 0) / 60
+                    const curH = Math.round((spentH + (Number(p.metricCurrent) || 0)) * 10) / 10
+                    prog = curH + "/" + p.metricTarget + "h"
+                } else {
+                    prog = doneCount + "/" + pTasks.length + " tasks"
+                }
+                const meta = [prog]
+                if (p.targetDate) meta.push("target " + p.targetDate)
+                if (Array.isArray(p.milestones) && p.milestones.length > 0)
+                    meta.push("phases: " + p.milestones.map(m => m.title).slice(0, 6).join(", "))
+                pLines.push("- " + p.name + " (" + meta.join("; ") + ")")
+            }
+            parts.push(pLines.join("\n"))
+        }
+
+        // Active Goals (numeric, countdown, linked)
+        const activeGoals = goals.filter(g => g && !g.archived).slice(0, 10)
+        if (activeGoals.length > 0) {
+            const gLines = ["Active Goals:"]
+            for (const g of activeGoals) {
+                const bits = [g.kind || "numeric"]
+                if (g.kind === "numeric")
+                    bits.push((g.current || 0) + "/" + (g.target || 0) + (g.unit ? (" " + g.unit) : ""))
+                else if (g.kind === "countdown")
+                    bits.push(g.yearly ? ("yearly " + (g.targetDate || "")) : ((g.startDate || "") + ".." + (g.targetDate || "")))
+                else if (g.kind === "linked") {
+                    const np = Array.isArray(g.projectIds) ? g.projectIds.length : 0
+                    const nh = Array.isArray(g.habitIds) ? g.habitIds.length : 0
+                    bits.push(np + " projects, " + nh + " habits")
+                }
+                if (g.targetDate && g.kind !== "countdown") bits.push("target " + g.targetDate)
+                gLines.push("- " + g.name + " (" + bits.join("; ") + ")")
+            }
+            parts.push(gLines.join("\n"))
+        }
+
+        // Active Habits (today status, streak, weekly target)
+        const activeHabits = habits.filter(h => h && !h.archived).slice(0, 12)
+        if (activeHabits.length > 0) {
+            const hLines = ["Active Habits:"]
+            for (const h of activeHabits) {
+                const dates = Array.isArray(h.dates) ? h.dates : []
+                const set = {}
+                for (const d of dates) set[d] = true
+                const doneToday = !!(today && set[today])
+                let streak = 0
+                if (today) {
+                    let cur = doneToday ? today : _addDaysStr(today, -1)
+                    while (cur && set[cur]) {
+                        streak++
+                        cur = _addDaysStr(cur, -1)
+                    }
+                }
+                const freq = (Number(h.targetPerWeek) || 7) >= 7 ? "daily" : (h.targetPerWeek + "/w")
+                const meta = [doneToday ? "done today" : "pending today", freq]
+                if (streak > 0) meta.push("streak " + streak + "d")
+                hLines.push("- " + h.name + " (" + meta.join("; ") + ")")
+            }
+            parts.push(hLines.join("\n"))
+        }
+
+        // Open dated tasks (overdue + today + next 7 days) + Inbox summary
+        const datedOpen = tasks
+            .filter(t => t && !t.done && t.due && (!horizon || t.due <= horizon))
+            .slice()
+            .sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0)
+                || ((a.time || "99:99") < (b.time || "99:99") ? -1 : 1)
+                || ((a.priority || 4) - (b.priority || 4)))
+        if (datedOpen.length > 0) {
+            const tLines = ["Open Tasks (overdue / upcoming 7d):"]
+            const cap = Math.min(25, datedOpen.length)
+            for (let i = 0; i < cap; i++) {
+                const t = datedOpen[i]
+                const bits = ["[" + t.due + "]"]
+                if (t.time) bits.push("@" + t.time + (t.endTime ? ("-" + t.endTime) : ""))
+                bits.push(t.title)
+                if (t.projectId && projNameById[t.projectId]) bits.push("#" + projNameById[t.projectId])
+                if (t.priority > 0) bits.push("p" + t.priority)
+                if (t.subTotal > 0) bits.push("(" + t.subDone + "/" + t.subTotal + " steps)")
+                tLines.push("- " + bits.join(" "))
+            }
+            if (datedOpen.length > cap)
+                tLines.push("... +" + (datedOpen.length - cap) + " more")
+            parts.push(tLines.join("\n"))
+        }
+
+        const inboxOpen = tasks.filter(t => t && !t.done && !t.due)
+        if (inboxOpen.length > 0) {
+            const preview = inboxOpen.slice(0, 6).map(t =>
+                t.title + (t.projectId && projNameById[t.projectId] ? (" #" + projNameById[t.projectId]) : "")
+            ).join("; ")
+            parts.push("Inbox / undated (" + inboxOpen.length + "): " + preview
+                + (inboxOpen.length > 6 ? " ..." : ""))
+        }
+
+        // Upcoming one-off events (today..+7d)
+        const upEvents = events
+            .filter(e => e && e.date && (!today || e.date >= today) && (!horizon || e.date <= horizon))
+            .slice()
+            .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) || (a.start - b.start))
+            .slice(0, 10)
+        if (upEvents.length > 0) {
+            const eLines = ["Upcoming Events:"]
+            for (const ev of upEvents)
+                eLines.push("- " + ev.date + " " + _fmtMin(ev.start) + "-" + _fmtMin(ev.end) + " " + ev.title)
+            parts.push(eLines.join("\n"))
+        }
+
+        // Compact weekly routine summary
+        const routine = st.routine
+        if (routine && Array.isArray(routine.clock) && routine.clock.length > 0) {
+            const clk = routine.clock.slice(0, 12).map(c =>
+                _fmtMin(c.start) + (c.end !== null && c.end !== undefined ? ("-" + _fmtMin(c.end)) : "") + " " + c.name
+            ).join(", ")
+            const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+            const wLines = ["Routine blocks: " + clk]
+            if (routine.week && typeof routine.week === "object") {
+                for (const d of [1, 2, 3, 4, 5, 6, 0]) {
+                    const row = routine.week[String(d)]
+                    if (!row || typeof row !== "object") continue
+                    const vals = Object.keys(row).map(k => row[k]).filter(Boolean)
+                    if (vals.length > 0)
+                        wLines.push("  " + dayNames[d] + ": " + vals.join(" | "))
+                }
+            }
+            parts.push(wLines.join("\n"))
+        }
+
+        const joined = parts.join("\n\n")
+        return joined.length > 5600 ? (joined.slice(0, 5596) + "\n...") : joined
+    }
+
     const todoText = typeof o.todoText === "string" ? o.todoText.trim() : ""
     if (todoText !== "") {
-        // Keep the tail of todo.md when very long so recent/upcoming dates are never truncated away
         const clipped = todoText.length > 3200 ? ("...\n" + todoText.slice(todoText.length - 3200)) : todoText
         parts.push("todo.md (~/.local/xdg/config/todo.md):\n" + clipped)
     }
@@ -246,7 +431,21 @@ function formatTurnForContext(entry) {
     let reply = ""
     if (r.kind === "command")
         reply = (r.answer ? r.answer + " " : "") + "`" + (r.command || "") + "`"
-    else if (r.kind === "todo")
+    else if (r.kind === "planner") {
+        const pl = r.planner || {}
+        const segs = []
+        if (Array.isArray(pl.projects) && pl.projects.length > 0)
+            segs.push("Projects: " + pl.projects.map(p => p.name).join(", "))
+        if (Array.isArray(pl.goals) && pl.goals.length > 0)
+            segs.push("Goals: " + pl.goals.map(g => g.name).join(", "))
+        if (Array.isArray(pl.habits) && pl.habits.length > 0)
+            segs.push("Habits: " + pl.habits.map(h => h.name).join(", "))
+        if (Array.isArray(pl.tasks) && pl.tasks.length > 0)
+            segs.push("Tasks: " + pl.tasks.map(t => t.text).join("; "))
+        if (Array.isArray(pl.events) && pl.events.length > 0)
+            segs.push("Events: " + pl.events.map(e => e.title + " (" + e.date + " " + e.start + ")").join("; "))
+        reply = segs.join(" | ") || r.answer || r.summary || ""
+    } else if (r.kind === "todo")
         reply = "Todos: " + (r.todos || []).map(t => t.text).join("; ")
     else if (r.kind === "workspaces")
         reply = "Workspaces: " + (r.moves || []).map(m => m.label).join("; ")
@@ -641,11 +840,16 @@ function buildPrompt(userPrompt, ctx) {
         '1. "answer": quick explanation, concept check, translation, or study question. ' + styleRule,
         '2. "command": user wants a shell/CLI command snippet to copy, edit, or run THEMSELVES (recipes, syntax, "how do I...", "ffmpeg trim...", nix/git one-liners, or anything with placeholder arguments). Put the command in `command` and a 1-line explanation in `answer`. Luma will NOT run it.',
         '3. "run": user is explicitly asking Luma to EXECUTE a shell command on their machine RIGHT NOW to inspect, search, or open something real (e.g. "check disk space", "open ~/notes.pdf", "run git status in ~/Projects/quickshell", "find pdfs in ~/Downloads", or prompts with `@run`). Put the exact single command with real paths in `command` and a 1-line description in `answer`. NEVER use "run" for how-to questions, recipes, or placeholder filenames.',
-        '4. "todo": user wants to add task(s) to todo.md. Put items in `todos` as [{"due":"YYYY-MM-DD","text":"Task title @HH:MM p1"}]. Omit @HH:MM or pN unless implied.',
+        '4. "planner": user wants to create or organize projects, goals, habits, milestones/phases, tasks/subtasks, or scheduled events in Lumin Planner. Populate `planner` (include only needed arrays):',
+        '   - `projects`: [{"name":"Project Name","targetDate":"YYYY-MM-DD"|"","mode":"tasks|metric|hours","metricTarget":0,"metricUnit":"","notes":"","pin":false,"milestones":["Phase 1"]}] (use mode "hours" for hour goals like 40h, "metric" for numeric targets like 20 chapters, "tasks" by default; reuse an existing active project name to add phases/tasks to it).',
+        '   - `goals`: [{"name":"Goal Name","kind":"numeric|countdown|linked","target":0,"current":0,"unit":"","startDate":"YYYY-MM-DD"|"","targetDate":"YYYY-MM-DD|MM-DD"|"","yearly":false,"projects":[],"habits":[],"notes":"","pin":false}] (use "numeric" for targets like 24 books, "countdown" for date spans or yearly MM-DD countdowns, "linked" to roll up projects/habits).',
+        '   - `habits`: [{"name":"Habit Name","targetPerWeek":7,"doneToday":false}] (targetPerWeek 1..7, default 7 for daily; set doneToday:true if the user says they completed it today).',
+        '   - `tasks`: [{"text":"Task title @HH:MM-HH:MM p1 =45m +tag every:daily","due":"YYYY-MM-DD"|"","project":"<project name or empty>","milestone":"<phase name or empty>","notes":"","subtasks":["Step 1","Sets 4x8"]}] (use `due:""` for Inbox or unscheduled project tasks; omit tokens unless implied).',
+        '   - `events`: [{"title":"Event title","date":"YYYY-MM-DD","start":"HH:MM","end":"HH:MM","kind":"Event","notes":""}].',
         '5. "workspaces": user wants to organize/tidy/move open Hyprland windows. Put moves in `moves` as [{"address":"<exact hex from Open windows>","workspace":"<id or name>","label":"App -> WS N"}]. Only move windows that actually change workspace.',
         '6. "action": user wants to toggle a built-in Lumin shell control. Put items in `actions` using ONLY these targets: {"target":"nightLight","value":true|false}, {"target":"caffeine","value":true|false}, {"target":"dnd","value":true|false}, {"target":"pomodoro","value":"start"|"pause"|"resume"|"stop"|"toggle"}, {"target":"powerProfile","value":"performance"|"balanced"|"power-saver"}.',
         "Schema:",
-        '{"kind":"answer|command|run|todo|workspaces|action","summary":"<=60 char title","answer":"short text","command":"","todos":[],"moves":[],"actions":[]}',
+        '{"kind":"answer|command|run|planner|workspaces|action","summary":"<=60 char title","answer":"short text","command":"","planner":{"projects":[],"goals":[],"habits":[],"tasks":[],"events":[]},"moves":[],"actions":[]}',
         "Rules: match the user's language; never invent window addresses; keep `summary` punchy for a desktop notification."
     ]
     if (cmdDirective === "run")
@@ -669,7 +873,7 @@ function buildPrompt(userPrompt, ctx) {
     }
 
     if (typeof c.studyContext === "string" && c.studyContext.trim() !== "") {
-        lines.push("User's current tasks & study schedule (avoid duplicating existing todos when adding new ones):")
+        lines.push("User's current Planner state (projects, goals, habits, tasks, events & routine — reuse existing names and avoid duplicating existing entries):")
         lines.push(c.studyContext.slice(0, 6200))
     }
 
@@ -849,6 +1053,7 @@ function parseResponse(rawText, validWindows, today) {
             answer: text,
             command: "",
             run: false,
+            planner: { projects: [], goals: [], habits: [], tasks: [], events: [] },
             todos: [],
             moves: [],
             actions: []
@@ -859,18 +1064,167 @@ function parseResponse(rawText, validWindows, today) {
     const answer = typeof obj.answer === "string" ? obj.answer.trim() : ""
     const command = typeof obj.command === "string" ? obj.command.trim() : ""
 
-    // Validate todos
-    const todos = []
-    if (Array.isArray(obj.todos)) {
-        for (const item of obj.todos) {
-            if (!item || typeof item !== "object") continue
-            const t = typeof item.text === "string" ? item.text.trim().replace(/^-\s*\[[ xX]\]\s*/, "") : ""
-            if (t === "") continue
-            const due = typeof item.due === "string" && /^\d{4}-\d{2}-\d{2}$/.test(item.due.trim())
-                ? item.due.trim() : fallbackDue
-            todos.push({ due: due, text: t })
+    // Validate unified Planner batch (projects, goals, habits, tasks, events) + legacy `todos` fallback
+    const planner = { projects: [], goals: [], habits: [], tasks: [], events: [] }
+    const rawPlanner = obj.planner && typeof obj.planner === "object" && !Array.isArray(obj.planner)
+        ? obj.planner : {}
+
+    const rawProjects = Array.isArray(rawPlanner.projects) ? rawPlanner.projects
+        : (Array.isArray(obj.projects) ? obj.projects : [])
+    for (const p of rawProjects) {
+        if (!p || typeof p !== "object") continue
+        const name = typeof p.name === "string" ? p.name.trim() : ""
+        if (!name) continue
+        const mode = p.mode === "metric" || p.mode === "hours" ? p.mode : "tasks"
+        const targetDate = typeof p.targetDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.targetDate.trim())
+            ? p.targetDate.trim() : ""
+        const metricTarget = Number(p.metricTarget) > 0 ? Number(p.metricTarget) : 0
+        const metricUnit = typeof p.metricUnit === "string" ? p.metricUnit.trim() : (mode === "hours" ? "h" : "")
+        const notes = typeof p.notes === "string" ? p.notes.trim() : ""
+        const milestones = []
+        if (Array.isArray(p.milestones)) {
+            for (const m of p.milestones) {
+                const msTitle = typeof m === "string" ? m.trim()
+                    : (m && typeof m === "object" && typeof m.title === "string" ? m.title.trim() : "")
+                if (msTitle && milestones.indexOf(msTitle) < 0)
+                    milestones.push(msTitle)
+            }
         }
+        planner.projects.push({
+            name: name,
+            targetDate: targetDate,
+            mode: mode,
+            metricTarget: metricTarget,
+            metricUnit: metricUnit,
+            notes: notes,
+            pin: !!p.pin,
+            milestones: milestones
+        })
     }
+
+    const rawGoals = Array.isArray(rawPlanner.goals) ? rawPlanner.goals
+        : (Array.isArray(obj.goals) ? obj.goals : [])
+    for (const g of rawGoals) {
+        if (!g || typeof g !== "object") continue
+        const name = typeof g.name === "string" ? g.name.trim() : ""
+        if (!name) continue
+        const linkedProjects = Array.isArray(g.projects)
+            ? g.projects.map(x => String(x || "").trim()).filter(Boolean) : []
+        const linkedHabits = Array.isArray(g.habits)
+            ? g.habits.map(x => String(x || "").trim()).filter(Boolean) : []
+        const rawKindG = typeof g.kind === "string" ? g.kind.trim().toLowerCase() : ""
+        const kindG = rawKindG === "numeric" || rawKindG === "countdown" || rawKindG === "linked"
+            ? rawKindG
+            : (linkedProjects.length > 0 || linkedHabits.length > 0) ? "linked"
+            : Number(g.target) > 0 ? "numeric" : "countdown"
+        const rawTd = typeof g.targetDate === "string" ? g.targetDate.trim() : ""
+        const yearly = !!g.yearly || /^\d{2}-\d{2}$/.test(rawTd)
+        const targetDate = yearly
+            ? (/^\d{2}-\d{2}$/.test(rawTd) ? rawTd : (/^\d{4}-(\d{2}-\d{2})$/.test(rawTd) ? rawTd.slice(5) : ""))
+            : (/^\d{4}-\d{2}-\d{2}$/.test(rawTd) ? rawTd : "")
+        const startDate = typeof g.startDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(g.startDate.trim())
+            ? g.startDate.trim() : ""
+        const goalObj = {
+            name: name,
+            kind: kindG,
+            target: Number(g.target) > 0 ? Number(g.target) : 0,
+            unit: typeof g.unit === "string" ? g.unit.trim() : "",
+            startDate: startDate,
+            targetDate: targetDate,
+            yearly: yearly,
+            projects: linkedProjects,
+            habits: linkedHabits,
+            notes: typeof g.notes === "string" ? g.notes.trim() : "",
+            pin: !!g.pin
+        }
+        if (g.current !== undefined && g.current !== null && isFinite(Number(g.current)))
+            goalObj.current = Math.max(0, Number(g.current))
+        planner.goals.push(goalObj)
+    }
+
+    const rawHabits = Array.isArray(rawPlanner.habits) ? rawPlanner.habits
+        : (Array.isArray(obj.habits) ? obj.habits : [])
+    for (const h of rawHabits) {
+        if (!h || typeof h !== "object") continue
+        const name = typeof h.name === "string" ? h.name.trim() : ""
+        if (!name) continue
+        const tpw = Math.max(1, Math.min(7, Math.round(Number(h.targetPerWeek) || 7)))
+        planner.habits.push({
+            name: name,
+            targetPerWeek: tpw,
+            doneToday: !!h.doneToday
+        })
+    }
+
+    const rawTasks = Array.isArray(rawPlanner.tasks) && rawPlanner.tasks.length > 0
+        ? rawPlanner.tasks
+        : (Array.isArray(obj.todos) ? obj.todos : [])
+    for (const item of rawTasks) {
+        if (!item || typeof item !== "object") continue
+        const rawT = typeof item.text === "string" ? item.text
+            : (typeof item.title === "string" ? item.title : "")
+        const t = rawT.trim().replace(/^-\s*\[[ xX]\]\s*/, "")
+        if (t === "") continue
+        const project = typeof item.project === "string" ? item.project.trim() : ""
+        const milestone = typeof item.milestone === "string" ? item.milestone.trim() : ""
+        const notes = typeof item.notes === "string" ? item.notes.trim() : ""
+        let due = fallbackDue
+        if (item.due !== undefined && item.due !== null) {
+            const dStr = String(item.due).trim()
+            if (dStr === "" || dStr.toLowerCase() === "inbox")
+                due = ""
+            else if (/^\d{4}-\d{2}-\d{2}$/.test(dStr))
+                due = dStr
+        } else if (project !== "") {
+            // Unscheduled tasks belonging to a project default to backlog unless a date was specified.
+            due = ""
+        }
+        const subtasks = []
+        if (Array.isArray(item.subtasks)) {
+            for (const s of item.subtasks) {
+                const st = String(s || "").trim().replace(/^-\s*\[[ xX]\]\s*/, "")
+                if (st) subtasks.push(st)
+            }
+        }
+        planner.tasks.push({
+            text: t,
+            due: due,
+            project: project,
+            milestone: milestone,
+            notes: notes,
+            subtasks: subtasks
+        })
+    }
+
+    const rawEvents = Array.isArray(rawPlanner.events) ? rawPlanner.events
+        : (Array.isArray(obj.events) ? obj.events : [])
+    for (const ev of rawEvents) {
+        if (!ev || typeof ev !== "object") continue
+        const title = typeof ev.title === "string" ? ev.title.trim() : ""
+        if (!title) continue
+        const date = typeof ev.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(ev.date.trim())
+            ? ev.date.trim() : fallbackDue
+        if (!date) continue
+        const sMin = typeof ev.start === "number" ? ev.start : _toMin(String(ev.start || ""))
+        if (sMin < 0) continue
+        const rawEnd = typeof ev.end === "number" ? ev.end : _toMin(String(ev.end || ""))
+        const eMin = rawEnd > sMin ? rawEnd : Math.min(23 * 60 + 59, sMin + 60)
+        planner.events.push({
+            title: title,
+            date: date,
+            start: _fmtMin(sMin),
+            end: _fmtMin(eMin),
+            kind: typeof ev.kind === "string" && ev.kind.trim() !== "" ? ev.kind.trim() : "Event",
+            notes: typeof ev.notes === "string" ? ev.notes.trim() : ""
+        })
+    }
+
+    const hasPlanner = planner.projects.length > 0
+        || planner.goals.length > 0
+        || planner.habits.length > 0
+        || planner.tasks.length > 0
+        || planner.events.length > 0
+    const todos = planner.tasks
 
     // Validate workspace moves strictly against real open windows
     const winMap = {}
@@ -939,15 +1293,27 @@ function parseResponse(rawText, validWindows, today) {
     } else if (rawKind === "command" && command !== "") {
         kind = "command"
         run = false
-    } else if (rawKind === "todo" && todos.length > 0)
-        kind = "todo"
+    } else if ((rawKind === "planner" || rawKind === "project" || rawKind === "goal" || rawKind === "goals" || rawKind === "habit" || rawKind === "habits" || rawKind === "todo") && hasPlanner)
+        kind = "planner"
     else if (rawKind === "workspaces" && moves.length > 0)
         kind = "workspaces"
     else if (rawKind === "action" && actions.length > 0)
         kind = "action"
 
+    const plannerCounts = []
+    if (planner.projects.length > 0)
+        plannerCounts.push(planner.projects.length + (planner.projects.length === 1 ? " project" : " projects"))
+    if (planner.goals.length > 0)
+        plannerCounts.push(planner.goals.length + (planner.goals.length === 1 ? " goal" : " goals"))
+    if (planner.habits.length > 0)
+        plannerCounts.push(planner.habits.length + (planner.habits.length === 1 ? " habit" : " habits"))
+    if (planner.tasks.length > 0)
+        plannerCounts.push(planner.tasks.length + (planner.tasks.length === 1 ? " task" : " tasks"))
+    if (planner.events.length > 0)
+        plannerCounts.push(planner.events.length + (planner.events.length === 1 ? " event" : " events"))
+
     const defaultTitle = kind === "command" ? (run ? "Run command" : "Shell command")
-        : kind === "todo" ? ("Add " + todos.length + (todos.length === 1 ? " task" : " tasks"))
+        : kind === "planner" ? ("Add " + plannerCounts.join(" · "))
         : kind === "workspaces" ? ("Move " + moves.length + (moves.length === 1 ? " window" : " windows"))
         : kind === "action" ? actions[0].label
         : fallbackSummary(answer || text, "Answer")
@@ -955,9 +1321,16 @@ function parseResponse(rawText, validWindows, today) {
     const summary = typeof obj.summary === "string" && obj.summary.trim() !== ""
         ? obj.summary.trim().slice(0, 80) : defaultTitle
 
+    const plannerPreviewLines = []
+    for (const p of planner.projects) plannerPreviewLines.push("Project: " + p.name)
+    for (const g of planner.goals) plannerPreviewLines.push("Goal: " + g.name)
+    for (const h of planner.habits) plannerPreviewLines.push("Habit: " + h.name)
+    for (const t of planner.tasks) plannerPreviewLines.push(t.text)
+    for (const ev of planner.events) plannerPreviewLines.push(ev.date + " " + ev.start + " " + ev.title)
+
     const body = answer !== "" ? answer
         : (kind === "command" ? command
-            : kind === "todo" ? todos.map(t => t.text).join("\n")
+            : kind === "planner" ? plannerPreviewLines.join("\n")
             : kind === "workspaces" ? moves.map(m => m.label).join("\n")
             : kind === "action" ? actions.map(a => a.label).join("\n")
             : text)
@@ -968,6 +1341,7 @@ function parseResponse(rawText, validWindows, today) {
         answer: body,
         command: command,
         run: run,
+        planner: planner,
         todos: todos,
         moves: moves,
         actions: actions
@@ -1001,7 +1375,16 @@ function notifyBody(res) {
     let body = ""
     if (res.kind === "command")
         body = res.command || res.answer
-    else if (res.kind === "todo")
+    else if (res.kind === "planner") {
+        const pl = res.planner || {}
+        const bullets = []
+        for (const p of (pl.projects || [])) bullets.push("• Project: " + p.name)
+        for (const g of (pl.goals || [])) bullets.push("• Goal: " + g.name)
+        for (const h of (pl.habits || [])) bullets.push("• Habit: " + h.name)
+        for (const t of (pl.tasks || [])) bullets.push("• " + t.text)
+        for (const ev of (pl.events || [])) bullets.push("• " + ev.start + " " + ev.title)
+        body = bullets.join("\n")
+    } else if (res.kind === "todo")
         body = res.todos.map(t => "• " + t.text).join("\n")
     else if (res.kind === "workspaces")
         body = res.moves.map(m => "• " + m.label).join("\n")
