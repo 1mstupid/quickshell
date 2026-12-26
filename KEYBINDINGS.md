@@ -11,7 +11,8 @@ Complete keyboard shortcut and `qs ipc call` reference for every panel and widge
 | `qs ipc call applauncher toggle` | Toggle App Launcher |
 | `qs ipc call clipboard toggle` | Toggle Clipboard History |
 | `qs ipc call tray toggle` | Toggle Tray Panel |
-| `qs ipc call music toggle` \| `crate` \| `queue` | Toggle Music Panel (or jump straight to Crate / Queue) |
+| `qs ipc call music toggle` \| `crate` \| `queue` \| `rescan` | Toggle Music Panel (or jump to Crate / Queue, or update & rescan MPD DB) |
+| `qs ipc call planner toggle` \| `openTab <tab>` \| `openProject <id>` \| `openTask <id>` \| `quickAdd <text>` | Toggle Planner Panel, jump to tab/project/task, or quick-add a task |
 | `qs ipc call luma toggle` \| `toggleWindow` | Toggle Luma overlay panel / floating window |
 | `qs ipc call screenshot capture` | Start frozen Screenshot & Study Lens overlay |
 | `qs ipc call wallpapers toggle` \| `random` | Toggle Wallpaper Picker / apply random wallpaper |
@@ -35,7 +36,7 @@ Complete keyboard shortcut and `qs ipc call` reference for every panel and widge
 ## App Launcher
 
 Prefixes (every provider is toggleable in **Settings → Launcher**):
-- `:` emoji · `>` shell command (+ history) · `?` Luma AI · `!` shell actions & custom aliases
+- `:` emoji · `>` shell command (+ history) · `?` Luma AI · `+` Planner quick-capture · `!` shell actions & custom aliases
 - `@` open windows · `#` MPD music · `%` clipboard history · `f ` files only · `~/` or `/` browse folder
 - `<bang> <query>` web search (`g`, `ddg`, `k`, `br`, `yt`, `gh`, `nix`, `no`, `hm`, `aw`, `w`, `r`, `mdn`, `cr`, `npm`, `maps`, `tr`, plus `~/.local/xdg/config/launcher-bangs.json`) · direct URLs · math (`qalc`)
 
@@ -44,8 +45,8 @@ Prefixes (every provider is toggleable in **Settings → Launcher**):
 | `↑` / `↓`, `Tab` / `Shift+Tab`, `Ctrl+j/k`, `Ctrl+n/p` | Move selection |
 | `PgUp` / `PgDn`, `Ctrl+d`, `Ctrl+u` (empty input) | Jump a page (`Ctrl+u` with text clears before cursor) |
 | `Home` / `End` (empty or with `Ctrl`) | Jump to top / bottom |
-| `Enter` | Primary action (launch app / focus window / open file or browse dir / play music / copy clip, calc or emoji / run action or command / open URL / ask Luma) |
-| `Shift+Enter` | Secondary action (new app instance on window / queue next on music / copy plain on clipboard / open in terminal on file / ask Luma in background) |
+| `Enter` | Primary action (launch app / focus window / open file or browse dir / play music / copy clip, calc or emoji / run action or command / open URL / ask Luma / quick-add task) |
+| `Shift+Enter` | Secondary action (new app instance on window / queue next on music / copy plain on clipboard / open in terminal on file / ask Luma in background / add task & open Planner) |
 | `Ctrl+Enter` | Browse file's parent folder or Tray folder / append track to music queue / open clipboard item externally |
 | `Ctrl+y` / `Ctrl+c` (no text selected) | Copy file URI (`text/uri-list`), clipboard item, Tray shelf files, URL, calc, or emoji |
 | `Ctrl+Shift+Y` | Copy plain file path or plain text |
@@ -91,11 +92,15 @@ Prefixes (every provider is toggleable in **Settings → Launcher**):
 | `1`–`9` | Jump straight into Folder / Shelf #1–#9 |
 | `Tab` / `Shift+Tab` | Swap Folders ↔ Recent (overview), or cycle shelves (drill-in) |
 | `/` or `Ctrl+f` | Focus search bar |
-| `Space` | Toggle multi-select on file & advance cursor (opens card on Folders) |
+| `Space` | Toggle multi-select on file or folder & advance cursor (opens card on Folders) |
 | `Enter` / `o` | Open folder/shelf, enter subdir (preserving multi-select), or open files |
 | `Shift+O` | Open current folder/card in external file manager |
 | `Backspace` / `-` | Step up one directory or return to overview |
-| `y` / `Ctrl+y` / `Ctrl+c` | Copy selected (or focused) files as `text/uri-list` (`Ctrl+y` also works in search) |
+| `y` | **Yank** selected (or focused) files/folders into copy register + sync `text/uri-list` clipboard (stays open for `p`) |
+| `x` | **Cut** selected (or focused) files/folders into move register |
+| `p` | **Paste** yanked (copy) or cut (move) items into open folder/subdir/shelf or focused overview card |
+| `c` | Clear active yank/cut register |
+| `Ctrl+y` / `Ctrl+c` | Quick-copy selected (or focused) files as `text/uri-list` and close (`Ctrl+y` also works in search) |
 | `Shift+Y` / `Ctrl+Shift+Y` | Copy plain file paths |
 | `d` / `Ctrl+d` | Stage selected files into `Drops` |
 | `m` | Open Send-to-folder/shelf popover (`Tab` toggles Copy/Move, `1`–`9` picks target) |
@@ -104,12 +109,12 @@ Prefixes (every provider is toggleable in **Settings → Launcher**):
 | `u` | Clear multi-selection |
 | `f` | Toggle Media-only filter |
 | `s` | Cycle sort mode |
-| `p` | Pin / unpin Tray panel open |
+| `Shift+P` / `Ctrl+p` | Pin / unpin Tray panel open |
 | `r` | Refresh folders |
 | `+` / `n` | Open Pin Folder popover (`Tab` completes directory path / switches to New Shelf) |
 | `Shift+N` | Open New Drop Shelf popover |
-| `x` / `Del` | Remove from shelf, or two-tap arm & confirm Trash for real files |
-| `Ctrl+z` | Undo recent removal (5s window) |
+| `Shift+D` / `Del` | Remove from shelf, or two-tap arm & confirm Trash / unpin folder / delete shelf |
+| `Ctrl+z` | Undo recent disk move, shelf paste, removal, or unpin (5s window) |
 | `Esc` | Close popover, disarm trash, step up directory, clear selection, or hide panel |
 
 ---
@@ -122,7 +127,7 @@ Prefixes (every provider is toggleable in **Settings → Launcher**):
 | `/` or `Ctrl+f` | Focus search / queue filter |
 | `h/j/k/l` or Arrows | Navigate cover grid or track list |
 | `r` | Re-roll fresh Crate selection (weighted away from recent tracks) |
-| `Ctrl+r` | Re-index MPD library |
+| `Ctrl+r` | Update MPD database (`mpc update --wait`) & re-index library |
 | `Shift+S` | Shuffle-mix current context into queue |
 | `v` | Toggle Grid ↔ List view |
 | `Space` | Toggle multi-select on track & advance cursor |
@@ -142,6 +147,46 @@ Prefixes (every provider is toggleable in **Settings → Launcher**):
 | `Shift+X` (Queue tab, twice) | Arm & confirm Clear Queue |
 | `Shift+J` / `Shift+K` (Queue tab) | Reorder track down / up in queue |
 | `Esc` | Clear search, step up, clear selection, or close panel |
+
+---
+
+## Planner Panel (`Today`, `Schedule`, `Projects & Goals`, `Habits`, `Inbox`)
+
+Inline task tokens (in Quick-Add, Inbox, and Launcher `+`):
+- `@HH:MM` or `@HH:MM-HH:MM` time / time-block · `p1`–`p3` priority · `=45m` / `=1h30m` estimate
+- `#project` match active project · `+tag` label · `^today` / `^tom` / `^mon` / `^+3d` / `^YYYY-MM-DD` / `^inbox` due date
+- `every:daily` | `weekdays` | `weekly` | `monthly` | `mon,wed,fri` recurrence
+
+| Key | Action |
+|---|---|
+| `Tab` / `Shift+Tab`, `1`–`5` (`Ctrl+1`–`5` on Inbox) | Switch tabs (`Today`, `Schedule`, `Projects`, `Habits`, `Inbox`) |
+| `j` / `k` or `↑` / `↓` | Move selection |
+| `a` / `/` | Focus quick-add / add-task / new-habit input |
+| `Space` (`Shift+Space`) | Tick / untick task (force-tick timed routine block) |
+| `Enter` / `o` | Open dedicated **Task Focus** page (visualize subtasks, scrub/step progress, notes & timer) |
+| `f` (`Shift+F`) | Start / pause `TaskFocus` on selected task (`Shift+F` opens active focused task's page) |
+| **In Task Focus page:** `j/k`, `Shift+J/K`, `Space`/`Enter` | Navigate subtasks, reorder subtasks, toggle subtask (or task/timer when empty) |
+| **In Task Focus page:** `+`/`-` or `l`/`h` | Step counted subtask (`4x8`, `0/10`) ±1, or step manual task progress ±10% (`Shift` = ±25%) |
+| **In Task Focus page:** `a`/`/`, `e`/`Shift+E`, `n`, `s`, `f`/`Shift+F`, `g` | Rapid-add steps, edit task/subtask, edit note, time-block, toggle/stop focus timer, jump to parent Project |
+| **In Task Focus page:** `Backspace` / `Esc` | Return to parent tab |
+| `l` / `→` (`h` / `←`) | Expand / collapse subtasks (or enter / exit Project, Goal, or Habit detail pane) |
+| **In expanded subtasks:** `j/k`, `Shift+J/K`, `Space`, `+`/`-`, `d`/`x` | Navigate, reorder, toggle, step set/count counters, remove step |
+| `e` / `s` / `n` (`Shift+N`) | Inline edit title/tokens, time-block, toggle or edit task note |
+| `t` / `m` / `[` / `]` (Today) | Reschedule to Today, Tomorrow, −1 day, +1 day |
+| `p` (Today / Projects) | Cycle priority (`p0`–`p3`) |
+| `c` (Today) | Toggle Completed Today section |
+| `d` / `x` / `Del` | Delete task / event / habit / goal (or un-block task from Schedule Day view) |
+| `u` | Undo recent deletion (5s window) |
+| **Schedule:** `[` / `]` | Cycle `Day` / `Week` / `Routine` sub-views |
+| **Schedule Day:** `h`/`l` (`0`/`t`), `n`/`a`, `b`, `o`, `r`, `+`/`-` | Step day (jump Today), add event, time-block task, skip/restore routine block, reset override, shift ±15m |
+| **Schedule Week:** `h`/`l` (`0`/`t`), `j`/`k`, `Enter` | Step week (jump Today), pick weekday, open its Day timeline |
+| **Schedule Routine:** `g`, `a`/`n`, `e`/`Enter`, `p`, `d`/`x` | Swap Clock Blocks ↔ Mon–Sun Grid, add/edit block or cell, toggle Task/Fixed, delete/clear |
+| **Projects & Goals:** `[` / `]` | Toggle `Projects` ↔ `Goals` view |
+| **Projects:** `Shift+N`, `Shift+E`, `Shift+M`, `Shift+P`, `Shift+A`, `Shift+D`, `+`/`-` | New/Edit project (`Name [50h or 20/unit] [^YYYY-MM-DD]`), add Milestone, pin to ProgressWidget, archive, delete, step metric/hours |
+| **Goals:** `Shift+N`/`a`, `e`, `n`, `Shift+P`, `Shift+A`, `Shift+D`, `+`/`-` (`Shift` = ±5), `Space`/`o` | New/Edit goal (`Name [24/books \| YYYY-MM-DD..YYYY-MM-DD \| MM-DD] [^YYYY-MM-DD]`), note, pin to ProgressWidget, archive, delete, step numeric target, toggle/jump linked projects & habits |
+| **Habits:** `j`/`k`, `Space`/`Enter`, `l`/`→`, `h/j/k/l` (calendar), `[`/`]`, `0`, `t`, `a`/`Shift+N`, `e`, `Shift+A`, `d`/`x` | Select habit, toggle today (or focused calendar day), enter/navigate monthly calendar (`Backspace` or `h` on Mon returns to list), step/reset month, toggle today, new/edit (`Name [5/w]`), archive, delete |
+| **Inbox:** `t`, `m`, `p`, `s`, `1`–`3`, `e`, `n`, `d` | Send to Today, Tomorrow, cycle Project, time-block Today, set priority `p1`–`p3`, edit, note, delete |
+| `Esc` | Cancel active input, or close Planner panel |
 
 ---
 
@@ -195,7 +240,9 @@ Inline directives in prompt: `@clip` · `@screen` · `@watch 8s` · `@run` · `@
 | `Home` / `End` | Jump to first / last match |
 | `Backspace` / `Ctrl+Backspace` | Delete char / delete word |
 | `Enter` | Apply selected wallpaper or colorscheme |
-| `Ctrl+m` / `Ctrl+t` (Colorscheme) | Toggle Light / Dark live preview |
+| `Ctrl+m` / `Ctrl+t` | Toggle Light / Dark live preview |
+| `Tab` / `Ctrl+g` (Wallpaper) | Toggle Carousel / Grid view |
+| `Ctrl+a` (Wallpaper) | Toggle active scheme folder / all wallpapers in current mode |
 | `Ctrl+r` (Wallpaper) | Apply random wallpaper from active pool |
 | `Ctrl+y` / `Ctrl+Shift+Y` (Wallpaper) | Copy highlighted wallpaper file URI / plain path and close |
 | `Esc` | Clear search query, or cancel & restore snapshot |
@@ -221,7 +268,9 @@ Inline directives in prompt: `@clip` · `@screen` · `@watch 8s` · `@run` · `@
 | `Enter` / `Space` | Toggle or activate focused control |
 | `→` / `l` / `e` / `o` | Expand sub-panel (Wi-Fi, Bluetooth, VPN, Focus, Per-app mixer) |
 | `m` | Mute / unmute audio |
-| `Backspace` / `←` / `h` / `Esc` | Leave sub-panel, or close drawer |
+| `r` (Wi-Fi sub-panel) | Rescan nearby networks |
+| `s` / `p` (Bluetooth sub-panel) | Scan for new devices / toggle Bluetooth power |
+| `Backspace` / `←` / `h` / `Esc` | Leave sub-panel (bind-only for Wi-Fi, Bluetooth, VPN; `Backspace`/`Esc` for Focus), or close drawer |
 
 ---
 
@@ -229,13 +278,13 @@ Inline directives in prompt: `@clip` · `@screen` · `@watch 8s` · `@run` · `@
 
 | Key | Action |
 |---|---|
-| `Tab` / `Shift+Tab` | Step across tabs & subpages (`Home`, `Work: Day/Week/Focus`, `Ports`, `Usage: Day/Week/Month`, `Share`, `Buds`, `Record`) |
+| `Tab` / `Shift+Tab` | Step across tabs & subpages (`Home`, `Usage: Day/Week/Month`, `Share`, `Record`) |
 | `Space` (Home) | Play / Pause media |
 | `n` / `→`, `p` / `←` (Home) | Next / Previous track |
 | `>` / `<` (`Shift+.` / `Shift+,`, Home) | Seek +10s / −10s |
 | `q` / `s` (Home) | Toggle MPD Queue subview (`j/k` move, `J/K` reorder, `Enter` play, `d/x` remove, `r/z/y` modes) |
 | `o` (Home) | Toggle Audio Output subview |
-| `a` (Home) | Jump to Day tab & focus add-task input |
+| `a` (Home) | Open Planner (`Today` tab) |
 | `f` (Home) | Start focusing on next agenda item |
 | `c` (Home, twice) | Arm & confirm Clear All notifications |
 | `y` / `Ctrl+y` (Share & Record clips) | Copy selected file / recording clip as `text/uri-list` (`Shift+Y` / `Ctrl+Shift+Y` for plain path) |
@@ -271,7 +320,7 @@ Inline directives in prompt: `@clip` · `@screen` · `@watch 8s` · `@run` · `@
 | `h/j/k/l` or Arrows | Move desktop widget (`Shift` = 5×); on **edge widgets**, `h/l` flips Left/Right edge and `j/k` slides vertically |
 | `1`–`4` | Snap to corners (`top-left`, `top-right`, `bottom-left`, `bottom-right`), or top/bottom of Left/Right edge |
 | `+` / `-` | Scale scalable widgets (`clock`, `lyrics`, `media`, image frames) |
-| `s` | Cycle widget shape (`media`, `clock`, image frames) |
+| `s` | Cycle widget shape (`media`, `clock`, `progress`, image frames) |
 | `f` / `p` | Add image frame from clipboard / replace image on focused frame |
 | `x` / `Del` | Hide widget or remove image frame |
 | `Ctrl+z` / `u` | Undo removed image frame (5s window) |
