@@ -450,6 +450,7 @@ Scope {
     // an index into `shown`
     property int currentIndex: 0
     property bool _heldRepeat: false
+    property int _travelDir: 1
     property bool _warmAllThumbs: false
     onQueryChanged: {
         carousel.snapIndex(0)
@@ -496,15 +497,35 @@ Scope {
         neighborWarmTimer.restart()
     }
 
+    function warmNextInDirection() {
+        if (!visible || committed || closing || shown.length === 0 || WallpaperPreview.previewDecoding)
+            return
+        const nextIdx = currentIndex + _travelDir
+        if (nextIdx < 0 || nextIdx >= shown.length)
+            return
+        const nextPath = shown[nextIdx] ?? ""
+        if (nextPath === "")
+            return
+        const res = PreviewLru.touch(_previewLru, nextPath)
+        if (!res.hit && res.index >= 0)
+            preloadSlots = PreviewLru.slotKeys(_previewLru)
+    }
+
     function flushNeighborPreload() {
         if (!visible || committed || closing || shown.length === 0) {
             _neighborWarmPending = false
             return
         }
-        // Never starve the single active preview decode or thrash during an active key hold.
-        if (WallpaperPreview.previewDecoding || _heldRepeat)
+        // Never starve the single active preview decode.
+        if (WallpaperPreview.previewDecoding)
             return
         _neighborWarmPending = false
+        if (_heldRepeat) {
+            // During fast scrolling, warm only the immediate next step in travel direction
+            // once the current frame settles so preview decodes stay ahead without thrashing.
+            warmNextInDirection()
+            return
+        }
         const res = PreviewLru.warmNeighbors(_previewLru, shown, currentIndex, 2)
         preloadSlots = res.slotKeys
     }
@@ -515,13 +536,22 @@ Scope {
         const path = shown[currentIndex] ?? ""
         if (path === "")
             return
-        scheduleNeighborPreload()
         // Avoid overwriting theme before the user browses away from currentPath.
-        if (path === currentPath && _previewPath === "" && lightMode === modeSnap)
+        if (path === currentPath && _previewPath === "" && lightMode === modeSnap) {
+            scheduleNeighborPreload()
             return
+        }
         _previewPath = path
         WallpaperPreview.show(path, currentIndex)
         previewColorsFor(path)
+        if (_heldRepeat) {
+            if (WallpaperPreview.previewDecoding)
+                _neighborWarmPending = true
+            else
+                warmNextInDirection()
+        } else {
+            scheduleNeighborPreload()
+        }
     }
 
     // Resolves the static scheme id for a wallpaper path (never falls back to pixel derivation).
@@ -735,7 +765,9 @@ Scope {
         _neighborWarmPending = false
         _previewPath = ""
         _heldRepeat = false
+        _travelDir = 1
         _warmAllThumbs = false
+        lastMove = 0
         themeSnap = Theme.snapshot()
         modeSnap = root.lightMode
         committed = false
@@ -751,6 +783,7 @@ Scope {
             : (root.shown[root.currentIndex] ?? ""), root.currentIndex)
         Sounds.play("open")
         visible = true
+        scheduleNeighborPreload()
         morph.stop()
         morph.from = root.t
         morph.to = 1
@@ -765,7 +798,9 @@ Scope {
         _neighborWarmPending = false
         _previewPath = ""
         _heldRepeat = false
+        _travelDir = 1
         _warmAllThumbs = false
+        lastMove = 0
         if (!committed) {
             root.lightMode = modeSnap
             if (themeSnap !== null)
@@ -863,6 +898,8 @@ Scope {
                 root.closing = false
                 if (PillState.owner === "wallpapers")
                     PillState.owner = ""
+                root.browseAllMode = false
+                root.focusCurrent()
             } else {
                 root._warmAllThumbs = true
                 root.scheduleNeighborPreload()
@@ -907,18 +944,23 @@ Scope {
         }
     }
 
-    // A held key repeats at the keyboard's rate, faster than the carousel can be
-    // followed. Repeats are held to one step per repeatGap ms; a fresh press always steps.
-    readonly property int repeatGap: 80
+    // Input cooldown (zero debounce): held repeats pace to one step per `repeatGap` ms
+    // (~7.7 steps/sec) so async preview/thumbnail decoding stays in lockstep, while manual
+    // taps apply a tiny `tapCooldown` so rapid mashing doesn't flood decodes (fresh presses
+    // after >= tapCooldown always step immediately).
+    readonly property int repeatGap: 130
+    readonly property int tapCooldown: 65
     property double lastMove: 0
 
     function moveBy(delta, repeat) {
         const now = Date.now()
-        if (repeat && now - lastMove < repeatGap)
+        if (now - lastMove < (repeat ? repeatGap : tapCooldown))
             return
         const next = currentIndex + delta
         if (next < 0 || next > shown.length - 1)
             return
+        if (delta !== 0)
+            _travelDir = delta > 0 ? 1 : -1
         if (repeat)
             _heldRepeat = true
         lastMove = now
@@ -929,7 +971,7 @@ Scope {
     // 2D vertical stepping in Grid mode (clamps onto a partial final row instead of stalling).
     function moveRow(deltaRows, repeat) {
         const now = Date.now()
-        if (repeat && now - lastMove < repeatGap)
+        if (now - lastMove < (repeat ? repeatGap : tapCooldown))
             return
         if (shown.length === 0)
             return
@@ -948,6 +990,8 @@ Scope {
         }
         if (next === currentIndex)
             return
+        if (deltaRows !== 0)
+            _travelDir = deltaRows > 0 ? 1 : -1
         if (repeat)
             _heldRepeat = true
         lastMove = now
@@ -1440,15 +1484,19 @@ Scope {
                     readonly property real absD: Math.abs(d)
                     readonly property bool current: root.currentIndex === cell.index
                     readonly property real heroFactor: Math.max(0, 1 - absD * 1.4)
-                    // Keep thumbnail decodes tightly bounded to the visible window during rapid key
-                    // holds so they don't starve the active preview; widen once input settles.
-                    readonly property bool thumbActive: root.visible && (
-                        root._heldRepeat
-                            ? (Math.abs(cell.index - root.currentIndex) <= 3 || Math.abs(cell.index - carousel.pos) <= 3)
+                    readonly property int _ahead: (cell.index - root.currentIndex) * root._travelDir
+                    // Pre-warm the initial visible coverflow window (±2) while closed so opening
+                    // shows crisp thumbnails immediately. During rapid key holds, bias lookahead
+                    // in the direction of travel (+10 ahead / -4 behind) so the centered card never
+                    // hits a cold placeholder without triggering a full-folder decode storm.
+                    readonly property bool thumbActive: root.visible
+                        ? (root._heldRepeat
+                            ? ((_ahead >= -4 && _ahead <= 10) || Math.abs(cell.index - carousel.pos) <= 3)
                             : ((root._warmAllThumbs && !WallpaperPreview.previewDecoding && root.shown.length <= 64)
                                 || Math.abs(cell.index - root.currentIndex) <= 8
-                                || Math.abs(cell.index - carousel.pos) <= 8)
-                    )
+                                || Math.abs(cell.index - carousel.pos) <= 8))
+                        : (!root.closing && !root.gridMode && root.shown.length > 0
+                            && Math.abs(cell.index - root.currentIndex) <= 2)
                     // Subtle podium lift in horizontal mode: hero rises gently above tucked flanks.
                     readonly property real liftY: root.vertical ? 0 : (-5 + Math.min(1, absD) * 10)
                     readonly property real baseOpacity: absD > 2.5 ? 0
