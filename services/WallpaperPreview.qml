@@ -22,8 +22,13 @@ Singleton {
     //                 and `previewWin` reports the target image frame ready
     // - "deblurring": animating blur 1 -> 0 (dissolving into crisp `awww`) before hiding
     property string phase: "idle"
-    readonly property bool blurred: phase === "open" || (phase === "settling" && _blurOnSettle)
-    readonly property bool deblurring: phase === "deblurring"
+    // Single atomic blur target derived from `phase` so `previewWin` never observes a torn
+    // intermediate state where `blurred` has flipped false before `deblurring` flips true.
+    readonly property string blurState:
+        (phase === "open" || (phase === "settling" && _blurOnSettle)) ? "in"
+        : (phase === "deblurring" ? "out" : "none")
+    readonly property bool blurred: blurState === "in"
+    readonly property bool deblurring: blurState === "out"
 
     // Wallpaper path that was active when the picker opened, so cancel can crossfade back
     // to the original wallpaper while blurred before deblurring into `awww`.
@@ -54,19 +59,21 @@ Singleton {
     readonly property int decodeW: previewDecodeW
 
     // Starts a blurred picker session showing `initialPath` (the current wallpaper) immediately.
+    // IMPORTANT: set `previewPath` and `phase` BEFORE clearing `holdingPath` so `activePath`
+    // never dips to "" when re-opening a picker mid-deblur or mid-settle.
     function beginSession(initialPath) {
         queryTimer.stop()
         holdSettleTimer.stop()
         holdFallbackTimer.stop()
         deblurFallbackTimer.stop()
         queryProc.running = false
-        holdingPath = ""
         _rollbackSnap = null
         _awwwSettled = false
         _blurOnSettle = true
         _originPath = initialPath ?? ""
         previewPath = _originPath
         phase = "open"
+        holdingPath = ""
     }
 
     function show(path) {
@@ -299,6 +306,7 @@ Singleton {
                 root.holdingPath = ""
                 root._blurOnSettle = false
                 root._awwwSettled = false
+                root._readyPath = ""
                 root.phase = "idle"
             }
         }

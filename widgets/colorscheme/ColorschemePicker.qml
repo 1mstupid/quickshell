@@ -77,20 +77,21 @@ PanelWindow {
         currentIndex = 0
         _lastMoveRepeat = false
     }
-    onCurrentIndexChanged: if (visible && !committed) previewSelected(_lastMoveRepeat)
-    onShownChanged: if (visible && !committed) previewSelected(true)
+    onCurrentIndexChanged: if (visible && !committed && !closing) previewSelected(_lastMoveRepeat)
+    onShownChanged: if (visible && !committed && !closing) previewSelected(true)
 
     // Live theme + wallpaper preview state: snapshot on open, restore on cancel, keep on apply.
     // Taps preview immediately; held keys (90 ms < repeatGap) preview every step, and search typing debounces.
     property var themeSnap: null
     property bool modeSnap: false
     property bool committed: false
+    property bool closing: false
     property string _wpPreviewShown: ""
 
     // Pre-warm full-res background preview wallpapers (±1, ±2 neighbors around settled index + opposite mode)
     // at `decodeW`, plus all 11 schemes' 640px card thumbnails so scrolling and Ctrl+m hit cache in 0 ms.
     readonly property var preloadPaths: {
-        if (!visible || committed || shown.length === 0)
+        if (!visible || committed || closing || shown.length === 0)
             return []
         const idx = Math.max(0, Math.min(shown.length - 1, _settledIndex))
         const out = []
@@ -116,7 +117,7 @@ PanelWindow {
     }
 
     function applyPreviewNow() {
-        if (!root.visible || root.committed)
+        if (!root.visible || root.committed || root.closing)
             return
         const scheme = root.shown[root.currentIndex]
         if (!scheme)
@@ -141,7 +142,7 @@ PanelWindow {
     }
 
     function previewSelected(coalesce) {
-        if (!visible || committed)
+        if (!visible || committed || closing)
             return
         if (shown.length === 0 || !shown[currentIndex])
             return
@@ -267,6 +268,7 @@ PanelWindow {
         themeSnap = Theme.snapshot()
         modeSnap = root.lightMode
         committed = false
+        closing = false
         focusCurrent()
         _settledIndex = currentIndex
         if (!PillState.claim("colorschemes")) {
@@ -285,8 +287,9 @@ PanelWindow {
     }
 
     function close() {
-        if (!visible)
+        if (!visible || closing)
             return
+        closing = true
         wpPreviewTimer.stop()
         _wpPreviewShown = ""
         _heldRepeat = false
@@ -310,7 +313,7 @@ PanelWindow {
             close()
             return
         }
-        if (visible && PillState.owner === "colorschemes") {
+        if (visible && !closing && PillState.owner === "colorschemes") {
             close()
         } else {
             openPicker()
@@ -375,6 +378,7 @@ PanelWindow {
         onFinished: {
             if (root.t < 0.5) {
                 root.visible = false
+                root.closing = false
                 if (PillState.owner === "colorschemes")
                     PillState.owner = ""
             }

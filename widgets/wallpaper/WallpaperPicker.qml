@@ -41,7 +41,7 @@ Scope {
             readonly property string targetPath: WallpaperPreview.activePath
             readonly property string targetUrl: targetPath !== ""
                 ? ("file://" + targetPath) : ""
-            readonly property bool targetBlurred: WallpaperPreview.blurred
+            readonly property string targetBlurState: WallpaperPreview.blurState
 
             property real blurProgress: 0
 
@@ -49,10 +49,10 @@ Scope {
                 id: blurAnim
                 target: previewWin
                 property: "blurProgress"
-                duration: to > 0.5 ? 200 : 250
+                duration: 250
                 easing.type: Easing.OutCubic
                 onFinished: {
-                    if (previewWin.blurProgress <= 0.001 && WallpaperPreview.deblurring)
+                    if (previewWin.blurProgress <= 0.001 && WallpaperPreview.blurState === "out")
                         WallpaperPreview.finishDeblur()
                 }
             }
@@ -63,7 +63,7 @@ Scope {
                     blurProgress = 0
                     return
                 }
-                if (targetBlurred) {
+                if (targetBlurState === "in") {
                     if (blurProgress >= 0.999) {
                         blurAnim.stop()
                         blurProgress = 1
@@ -72,8 +72,9 @@ Scope {
                     blurAnim.stop()
                     blurAnim.from = blurProgress
                     blurAnim.to = 1
+                    blurAnim.duration = Math.max(80, Math.round(200 * (1 - blurProgress)))
                     blurAnim.start()
-                } else if (WallpaperPreview.deblurring) {
+                } else if (targetBlurState === "out") {
                     if (blurProgress <= 0.001) {
                         blurAnim.stop()
                         blurProgress = 0
@@ -83,6 +84,7 @@ Scope {
                     blurAnim.stop()
                     blurAnim.from = blurProgress
                     blurAnim.to = 0
+                    blurAnim.duration = Math.max(100, Math.round(260 * blurProgress))
                     blurAnim.start()
                 } else {
                     blurAnim.stop()
@@ -91,14 +93,7 @@ Scope {
             }
 
             onVisibleChanged: syncBlur()
-            onTargetBlurredChanged: syncBlur()
-
-            Connections {
-                target: WallpaperPreview
-                function onDeblurringChanged() {
-                    previewWin.syncBlur()
-                }
-            }
+            onTargetBlurStateChanged: syncBlur()
 
             onTargetUrlChanged: {
                 if (targetUrl === "") {
@@ -134,7 +129,7 @@ Scope {
                 // During blurred/deblurring phases, ramp opacity over the lower blur range (0..0.35)
                 // so the lower-res preview dissolves smoothly into the crisp `awww` wallpaper
                 // underneath without a sharpness pop or sharp-under-blur ghosting.
-                opacity: (WallpaperPreview.blurred || WallpaperPreview.deblurring || previewWin.blurProgress > 0.001)
+                opacity: (previewWin.targetBlurState !== "none" || previewWin.blurProgress > 0.001)
                     ? Math.min(1, previewWin.blurProgress / 0.35)
                     : 1
                 layer.enabled: previewWin.visible && width > 0 && height > 0 && previewWin.blurProgress > 0.001
@@ -661,7 +656,7 @@ Scope {
     }
 
     function close() {
-        if (!visible)
+        if (!visible || closing)
             return
         closing = true
         previewTimer.stop()
@@ -688,7 +683,7 @@ Scope {
             close()
             return
         }
-        if (visible && PillState.owner === "wallpapers") {
+        if (visible && !closing && PillState.owner === "wallpapers") {
             close()
         } else {
             openPicker()
