@@ -624,12 +624,17 @@ Singleton {
     }
 
     function removeSubtask(subOrId, taskIdHint) {
+        const curHit = _findTaskForSub(state, subOrId, taskIdHint)
+        if (!curHit.task || curHit.subIdx < 0)
+            return false
+        const target = curHit.task.subtasks[curHit.subIdx]
+        const label = target ? (target.displayTitle || target.title || "Subtask") : "Subtask"
         const ok = !!_mutate(next => {
             const hit = _findTaskForSub(next, subOrId, taskIdHint)
             if (!hit.task || hit.subIdx < 0) return false
             hit.task.subtasks.splice(hit.subIdx, 1)
             Core.finalizeTask(hit.task)
-        })
+        }, label)
         if (ok) Sounds.play("slide")
         return ok
     }
@@ -735,6 +740,12 @@ Singleton {
     }
 
     function removeMilestone(projectId, milestoneId) {
+        const prj = projectById(projectId)
+        const target = prj && Array.isArray(prj.milestones)
+            ? prj.milestones.find(m => m.id === milestoneId)
+            : null
+        if (!target)
+            return false
         const ok = !!_mutate(next => {
             const p = next.projects.find(x => x.id === projectId)
             if (!p) return false
@@ -743,7 +754,7 @@ Singleton {
             p.milestones.splice(idx, 1)
             for (const t of next.tasks)
                 if (t.milestoneId === milestoneId) t.milestoneId = ""
-        })
+        }, target.title || "Milestone")
         if (ok) Sounds.play("slide")
         return ok
     }
@@ -1041,6 +1052,10 @@ Singleton {
     }
 
     function removeRoutineClockBlock(clockId) {
+        const clkList = (routine && Array.isArray(routine.clock)) ? routine.clock : []
+        const target = clkList.find(c => c.id === clockId)
+        if (!target)
+            return false
         const ok = !!_mutate(next => {
             const idx = next.routine.clock.findIndex(c => c.id === clockId)
             if (idx < 0) return false
@@ -1048,7 +1063,7 @@ Singleton {
             next.routine.clock.splice(idx, 1)
             for (const d in next.routine.week)
                 delete next.routine.week[d][key]
-        })
+        }, target.name || "Block")
         if (ok) Sounds.play("slide")
         return ok
     }

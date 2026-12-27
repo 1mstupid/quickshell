@@ -167,9 +167,11 @@ Item {
             return false
         const k = event.key
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+        const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
 
-        if (k === Qt.Key_U && Planner.canUndo) {
-            Planner.undo()
+        if (((!ctrl && !shift && k === Qt.Key_U) || (ctrl && !shift && k === Qt.Key_Z)) && Planner.canUndo) {
+            if (!event.isAutoRepeat)
+                Planner.undo()
             return true
         }
         if ((shift && k === Qt.Key_N) || k === Qt.Key_A || k === Qt.Key_Slash) {
@@ -227,6 +229,7 @@ Item {
                 return true
             }
             if (k === Qt.Key_D || k === Qt.Key_X || k === Qt.Key_Delete) {
+                if (event.isAutoRepeat) return true
                 Planner.deleteHabit(selectedHabit.id)
                 return true
             }
@@ -285,6 +288,7 @@ Item {
             return true
         }
         if (k === Qt.Key_D || k === Qt.Key_X || k === Qt.Key_Delete) {
+            if (event.isAutoRepeat) return true
             Planner.deleteHabit(selectedHabit.id)
             focusPane = "list"
             return true
@@ -318,34 +322,20 @@ Item {
                     font.letterSpacing: 1.2
                 }
 
-                Row {
+                Rectangle {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: 4
-
-                    Rectangle {
-                        width: archTxt.implicitWidth + 10; height: 20; radius: Theme.r(6)
-                        color: tab.showArchived ? Qt.alpha(Theme.accent, 0.2) : Qt.alpha(Theme.fg, archMa.containsMouse ? 0.14 : 0.06)
-                        Text {
-                            id: archTxt; anchors.centerIn: parent
-                            text: tab.showArchived ? "Active" : "Arch"
-                            color: tab.showArchived ? Theme.accent : Theme.fgFaint
-                            font.pixelSize: Theme.fs(9)
-                        }
-                        MouseArea {
-                            id: archMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            onClicked: { tab.showArchived = !tab.showArchived; Sounds.play("slide") }
-                        }
+                    width: archTxt.implicitWidth + 10; height: 20; radius: Theme.r(6)
+                    color: tab.showArchived ? Qt.alpha(Theme.accent, 0.2) : Qt.alpha(Theme.fg, archMa.containsMouse ? 0.14 : 0.06)
+                    Text {
+                        id: archTxt; anchors.centerIn: parent
+                        text: tab.showArchived ? "Active" : "Arch"
+                        color: tab.showArchived ? Theme.accent : Theme.fgFaint
+                        font.pixelSize: Theme.fs(9)
                     }
-
-                    Rectangle {
-                        width: 22; height: 20; radius: Theme.r(6)
-                        color: Qt.alpha(Theme.accent, newHabMa.containsMouse ? 0.28 : 0.16)
-                        Text { anchors.centerIn: parent; text: "+"; color: Theme.accent; font.pixelSize: Theme.fs(12); font.bold: true }
-                        MouseArea {
-                            id: newHabMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            onClicked: tab.openPrompt("newHabit", "")
-                        }
+                    MouseArea {
+                        id: archMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: { tab.showArchived = !tab.showArchived; Sounds.play("slide") }
                     }
                 }
             }
@@ -360,7 +350,7 @@ Item {
                     width: parent.width - 12
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
-                    text: tab.showArchived ? "No archived habits" : "No habits yet.\nClick + to start a streak."
+                    text: tab.showArchived ? "No archived habits" : "No habits yet."
                     color: Theme.fgFaint
                     font.family: Theme.fontFamilySans
                     font.pixelSize: Theme.fs(11)
@@ -638,35 +628,12 @@ Item {
                 width: parent.width
                 height: Math.max(80, parent.height - y)
 
-                Column {
+                Text {
                     anchors.centerIn: parent
-                    spacing: 10
-
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: "Build streaks and track daily or weekly consistency"
-                        color: Theme.fgFaint
-                        font.family: Theme.fontFamilySans
-                        font.pixelSize: Theme.fs(12)
-                    }
-
-                    Rectangle {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: chTxt.implicitWidth + 24; height: 28; radius: Theme.r(8)
-                        color: Theme.accent
-                        Text {
-                            id: chTxt; anchors.centerIn: parent
-                            text: "+ New Habit"
-                            color: Theme.onAccent
-                            font.family: Theme.fontFamilySans
-                            font.pixelSize: Theme.fs(11)
-                            font.weight: Font.Medium
-                        }
-                        MouseArea {
-                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                            onClicked: tab.openPrompt("newHabit", "")
-                        }
-                    }
+                    text: "Build streaks and track daily or weekly consistency"
+                    color: Theme.fgFaint
+                    font.family: Theme.fontFamilySans
+                    font.pixelSize: Theme.fs(12)
                 }
             }
 
@@ -688,15 +655,15 @@ Item {
                     anchors.margins: 11
                     spacing: 9
 
-                    // Title + Today check pill + actions
+                    // Title + Today check state pill
                     Item {
                         width: parent.width
                         height: 24
 
                         Row {
                             anchors.left: parent.left
-                            anchors.right: heroActs.left
-                            anchors.rightMargin: 8
+                            anchors.right: doneTodayBadge.visible ? doneTodayBadge.left : parent.right
+                            anchors.rightMargin: doneTodayBadge.visible ? 8 : 0
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 7
 
@@ -733,70 +700,28 @@ Item {
                             }
                         }
 
-                        Row {
-                            id: heroActs
+                        Rectangle {
+                            id: doneTodayBadge
+                            visible: tab.selectedStats !== null && tab.selectedStats.doneToday
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 5
-
-                            Rectangle {
-                                width: todayBtnRow.implicitWidth + 14; height: 22; radius: Theme.r(7)
-                                color: tab.selectedStats && tab.selectedStats.doneToday
-                                    ? (tab.selectedHabit ? tab.selectedHabit.color : Theme.accent)
-                                    : Qt.alpha(Theme.fg, tdBtnMa.containsMouse ? 0.16 : 0.09)
-                                Row {
-                                    id: todayBtnRow
-                                    anchors.centerIn: parent
-                                    spacing: 4
-                                    Text {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: tab.selectedStats && tab.selectedStats.doneToday ? "󰄬" : "󰄰"
-                                        color: tab.selectedStats && tab.selectedStats.doneToday ? Theme.onAccent : Theme.fgMuted
-                                        font.family: Theme.fontFamily; font.pixelSize: Theme.fs(11)
-                                    }
-                                    Text {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: tab.selectedStats && tab.selectedStats.doneToday ? "Done today" : "Mark today"
-                                        color: tab.selectedStats && tab.selectedStats.doneToday ? Theme.onAccent : Theme.fg
-                                        font.family: Theme.fontFamilySans; font.pixelSize: Theme.fs(10); font.weight: Font.Medium
-                                    }
+                            width: todayBtnRow.implicitWidth + 14; height: 22; radius: Theme.r(7)
+                            color: tab.selectedHabit ? tab.selectedHabit.color : Theme.accent
+                            Row {
+                                id: todayBtnRow
+                                anchors.centerIn: parent
+                                spacing: 4
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "󰄬"
+                                    color: Theme.onAccent
+                                    font.family: Theme.fontFamily; font.pixelSize: Theme.fs(11)
                                 }
-                                MouseArea {
-                                    id: tdBtnMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: if (tab.selectedHabit) Planner.toggleHabit(tab.selectedHabit.id, Planner.today)
-                                }
-                            }
-
-                            Rectangle {
-                                width: 22; height: 22; radius: Theme.r(6)
-                                color: Qt.alpha(Theme.fg, edMa.containsMouse ? 0.16 : 0.07)
-                                Text { anchors.centerIn: parent; text: "󰏫"; color: Theme.fgMuted; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(11) }
-                                MouseArea {
-                                    id: edMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: tab.openEditCurrent()
-                                }
-                            }
-
-                            Rectangle {
-                                width: 22; height: 22; radius: Theme.r(6)
-                                color: Qt.alpha(Theme.fg, arMa.containsMouse ? 0.16 : 0.07)
-                                Text { anchors.centerIn: parent; text: "󰀼"; color: Theme.fgMuted; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(11) }
-                                MouseArea {
-                                    id: arMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: if (tab.selectedHabit) {
-                                        Planner.archiveHabit(tab.selectedHabit.id, !tab.selectedHabit.archived)
-                                        Sounds.play("slide")
-                                    }
-                                }
-                            }
-
-                            Rectangle {
-                                width: 22; height: 22; radius: Theme.r(6)
-                                color: Qt.alpha(Theme.alert, delMa.containsMouse ? 0.22 : 0.08)
-                                Text { anchors.centerIn: parent; text: "󰆴"; color: delMa.containsMouse ? Theme.alert : Theme.fgFaint; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(11) }
-                                MouseArea {
-                                    id: delMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: if (tab.selectedHabit) Planner.deleteHabit(tab.selectedHabit.id)
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "Done today"
+                                    color: Theme.onAccent
+                                    font.family: Theme.fontFamilySans; font.pixelSize: Theme.fs(10); font.weight: Font.Medium
                                 }
                             }
                         }
@@ -904,68 +829,13 @@ Item {
                     anchors.margins: 11
                     spacing: 7
 
-                    // Month navigation header
-                    Item {
-                        width: parent.width
-                        height: 24
-
-                        Row {
-                            anchors.left: parent.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 6
-
-                            Rectangle {
-                                width: 22; height: 22; radius: Theme.r(6)
-                                color: Qt.alpha(Theme.fg, prevMoMa.containsMouse ? 0.16 : 0.07)
-                                Text { anchors.centerIn: parent; text: "‹"; color: Theme.fg; font.pixelSize: Theme.fs(13) }
-                                MouseArea {
-                                    id: prevMoMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: tab.stepMonth(-1)
-                                }
-                            }
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: Qt.formatDate(Planner.toDate(tab.viewMonthDate || Planner.today), "MMMM yyyy")
-                                color: Theme.fg
-                                font.family: Theme.fontFamilySans
-                                font.pixelSize: Theme.fs(12)
-                                font.weight: Font.DemiBold
-                            }
-
-                            Rectangle {
-                                width: 22; height: 22; radius: Theme.r(6)
-                                opacity: tab.onCurrentMonth ? 0.35 : 1
-                                color: Qt.alpha(Theme.fg, !tab.onCurrentMonth && nextMoMa.containsMouse ? 0.16 : 0.07)
-                                Text { anchors.centerIn: parent; text: "›"; color: Theme.fg; font.pixelSize: Theme.fs(13) }
-                                MouseArea {
-                                    id: nextMoMa; anchors.fill: parent; hoverEnabled: true
-                                    enabled: !tab.onCurrentMonth
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: tab.stepMonth(1)
-                                }
-                            }
-                        }
-
-                        Rectangle {
-                            visible: !tab.onCurrentMonth
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: jumpTxt.implicitWidth + 12; height: 20; radius: Theme.r(6)
-                            color: Qt.alpha(Theme.accent, jumpMa.containsMouse ? 0.25 : 0.15)
-                            Text {
-                                id: jumpTxt; anchors.centerIn: parent
-                                text: "Today"
-                                color: Theme.accent
-                                font.family: Theme.fontFamilySans
-                                font.pixelSize: Theme.fs(10)
-                                font.weight: Font.Medium
-                            }
-                            MouseArea {
-                                id: jumpMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: tab.jumpToCurrentMonth()
-                            }
-                        }
+                    // Month header
+                    Text {
+                        text: Qt.formatDate(Planner.toDate(tab.viewMonthDate || Planner.today), "MMMM yyyy")
+                        color: Theme.fg
+                        font.family: Theme.fontFamilySans
+                        font.pixelSize: Theme.fs(12)
+                        font.weight: Font.DemiBold
                     }
 
                     // Mon–Sun weekday headers

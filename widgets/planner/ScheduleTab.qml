@@ -161,6 +161,7 @@ Item {
             return false
         const k = event.key
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+        const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
 
         // Cycle Day / Week / Routine sub-views with [ and ]
         if (k === Qt.Key_BracketRight) {
@@ -173,8 +174,9 @@ Item {
             Sounds.play("slide")
             return true
         }
-        if (k === Qt.Key_U && Planner.canUndo) {
-            Planner.undo()
+        if (((!ctrl && !shift && k === Qt.Key_U) || (ctrl && !shift && k === Qt.Key_Z)) && Planner.canUndo) {
+            if (!event.isAutoRepeat)
+                Planner.undo()
             return true
         }
 
@@ -224,6 +226,7 @@ Item {
                 return true
             }
             if (k === Qt.Key_R && cur.entryKind === "routine" && cur.overridden) {
+                if (event.isAutoRepeat) return true
                 Planner.clearRoutineOverride(activeDate, cur.blockKey)
                 Sounds.play("toggle")
                 return true
@@ -273,6 +276,7 @@ Item {
                 return true
             }
             if (k === Qt.Key_D || k === Qt.Key_X || k === Qt.Key_Delete) {
+                if (event.isAutoRepeat) return true
                 if (cur.entryKind === "event" && cur.event) {
                     Planner.removeEvent(cur.event.id)
                     return true
@@ -353,6 +357,7 @@ Item {
                     return true
                 }
                 if (k === Qt.Key_D || k === Qt.Key_X || k === Qt.Key_Delete) {
+                    if (event.isAutoRepeat) return true
                     Planner.removeRoutineClockBlock(c.id)
                     return true
                 }
@@ -372,6 +377,7 @@ Item {
                     return true
                 }
                 if (k === Qt.Key_D || k === Qt.Key_Minus || k === Qt.Key_Backspace) {
+                    if (event.isAutoRepeat) return true
                     if (cols[gridCol])
                         Planner.setRoutineWeekCell(routineDayOrder[gridRow], cols[gridCol].blockKey, "")
                     return true
@@ -440,94 +446,27 @@ Item {
                 }
             }
 
-            // Day date navigator
-            Row {
+            // Day date readout
+            Text {
                 visible: tab.subView === "day"
                 anchors.centerIn: parent
-                spacing: 8
-
-                Rectangle {
-                    width: 22; height: 22; radius: Theme.r(6)
-                    color: Qt.alpha(Theme.fg, prevMa.containsMouse ? 0.14 : 0.06)
-                    Text { anchors.centerIn: parent; text: "‹"; color: Theme.fg; font.pixelSize: Theme.fs(13) }
-                    MouseArea {
-                        id: prevMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                        onClicked: { tab.activeDate = Planner.addDays(tab.activeDate, -1); Sounds.play("slide") }
-                    }
-                }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: Qt.formatDate(Planner.toDate(tab.activeDate), "ddd, MMM d")
-                        + (tab.activeDate === Planner.today ? " · Today" : "")
-                    color: tab.activeDate === Planner.today ? Theme.fg : Theme.fgMuted
-                    font.family: Theme.fontFamilySans
-                    font.pixelSize: Theme.fs(12)
-                    font.weight: Font.Medium
-                    MouseArea {
-                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                        onClicked: { tab.activeDate = Planner.today; Sounds.play("slide") }
-                    }
-                }
-                Rectangle {
-                    width: 22; height: 22; radius: Theme.r(6)
-                    color: Qt.alpha(Theme.fg, nextMa.containsMouse ? 0.14 : 0.06)
-                    Text { anchors.centerIn: parent; text: "›"; color: Theme.fg; font.pixelSize: Theme.fs(13) }
-                    MouseArea {
-                        id: nextMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                        onClicked: { tab.activeDate = Planner.addDays(tab.activeDate, 1); Sounds.play("slide") }
-                    }
-                }
+                text: Qt.formatDate(Planner.toDate(tab.activeDate), "ddd, MMM d")
+                    + (tab.activeDate === Planner.today ? " · Today" : "")
+                color: tab.activeDate === Planner.today ? Theme.fg : Theme.fgMuted
+                font.family: Theme.fontFamilySans
+                font.pixelSize: Theme.fs(12)
+                font.weight: Font.Medium
             }
 
-            // Right action buttons per sub-view
-            Row {
+            // Routine pane indicator
+            Text {
+                visible: tab.subView === "routine"
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 6
-
-                Rectangle {
-                    visible: tab.subView === "day"
-                    width: evBtnTxt.implicitWidth + 14; height: 22; radius: Theme.r(7)
-                    color: Qt.alpha(Theme.fg, evBtnMa.containsMouse ? 0.14 : 0.07)
-                    Text { id: evBtnTxt; anchors.centerIn: parent; text: "+ Event"; color: Theme.fgMuted; font.family: Theme.fontFamilySans; font.pixelSize: Theme.fs(10) }
-                    MouseArea {
-                        id: evBtnMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                        onClicked: tab.openPrompt("event", "")
-                    }
-                }
-
-                Rectangle {
-                    visible: tab.subView === "day" && tab.blockableTasks.length > 0
-                    width: blkBtnTxt.implicitWidth + 14; height: 22; radius: Theme.r(7)
-                    color: Qt.alpha(Theme.accent, blkBtnMa.containsMouse ? 0.24 : 0.14)
-                    Text { id: blkBtnTxt; anchors.centerIn: parent; text: "+ Block Task"; color: Theme.accent; font.family: Theme.fontFamilySans; font.pixelSize: Theme.fs(10); font.weight: Font.Medium }
-                    MouseArea {
-                        id: blkBtnMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                        onClicked: tab.openPrompt("blockTask", Planner.fmtTime(Math.max(Planner.nowMin, 9 * 60)))
-                    }
-                }
-
-                Rectangle {
-                    visible: tab.subView === "routine"
-                    width: rtPaneTxt.implicitWidth + 14; height: 22; radius: Theme.r(7)
-                    color: Qt.alpha(Theme.fg, rtPaneMa.containsMouse ? 0.14 : 0.07)
-                    Text { id: rtPaneTxt; anchors.centerIn: parent; text: tab.routinePane === "clock" ? "Weekly Grid" : "Clock Blocks"; color: Theme.fgMuted; font.family: Theme.fontFamilySans; font.pixelSize: Theme.fs(10) }
-                    MouseArea {
-                        id: rtPaneMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                        onClicked: { tab.routinePane = tab.routinePane === "clock" ? "grid" : "clock"; Sounds.play("slide") }
-                    }
-                }
-
-                Rectangle {
-                    visible: tab.subView === "routine" && tab.routinePane === "clock"
-                    width: addClkTxt.implicitWidth + 14; height: 22; radius: Theme.r(7)
-                    color: Qt.alpha(Theme.accent, addClkMa.containsMouse ? 0.24 : 0.14)
-                    Text { id: addClkTxt; anchors.centerIn: parent; text: "+ Block"; color: Theme.accent; font.family: Theme.fontFamilySans; font.pixelSize: Theme.fs(10); font.weight: Font.Medium }
-                    MouseArea {
-                        id: addClkMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                        onClicked: tab.openPrompt("addClock", "")
-                    }
-                }
+                text: tab.routinePane === "clock" ? "Clock Blocks" : "Weekly Grid"
+                color: Theme.fgFaint
+                font.family: Theme.fontFamilySans
+                font.pixelSize: Theme.fs(10)
             }
         }
 
@@ -625,6 +564,47 @@ Item {
                         color: Theme.fgFaint
                         font: promptInput.font
                     }
+                }
+            }
+        }
+
+        // ── Undo Banner ──────────────────────────────────────────────────────
+        Rectangle {
+            visible: Planner.canUndo
+            width: parent.width
+            height: 26
+            radius: Theme.r(8)
+            color: Qt.alpha(Theme.fg, 0.08)
+
+            Text {
+                anchors.left: parent.left
+                anchors.leftMargin: 10
+                anchors.right: undoBtn.left
+                anchors.rightMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                elide: Text.ElideRight
+                text: "Deleted \"" + Planner.undoTitle + "\""
+                color: Theme.fgMuted
+                font.family: Theme.fontFamilySans
+                font.pixelSize: Theme.fs(11)
+            }
+
+            Text {
+                id: undoBtn
+                anchors.right: parent.right
+                anchors.rightMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Undo"
+                color: Theme.accent
+                font.family: Theme.fontFamilySans
+                font.pixelSize: Theme.fs(11)
+                font.weight: Font.Medium
+
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -4
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: Planner.undo()
                 }
             }
         }
@@ -955,8 +935,8 @@ Item {
                     Text {
                         anchors.left: clkTime.right
                         anchors.leftMargin: 8
-                        anchors.right: clkRight.left
-                        anchors.rightMargin: 8
+                        anchors.right: clkRight.visible ? clkRight.left : parent.right
+                        anchors.rightMargin: clkRight.visible ? 8 : 10
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
                         text: modelData.name + (modelData.kind ? (" · " + modelData.kind) : "")
@@ -965,39 +945,23 @@ Item {
                         font.pixelSize: Theme.fs(12)
                     }
 
-                    Row {
+                    Rectangle {
                         id: clkRight
+                        visible: modelData.end !== null
                         anchors.right: parent.right
                         anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
-                        spacing: 8
-
-                        Rectangle {
-                            visible: modelData.end !== null
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: plTxt.implicitWidth + 10; height: 18; radius: Theme.r(5)
-                            color: modelData.plan ? Qt.alpha(Theme.accent, 0.2) : Qt.alpha(Theme.fg, 0.06)
-                            Text {
-                                id: plTxt; anchors.centerIn: parent
-                                text: modelData.plan ? "Task" : "Fixed"
-                                color: modelData.plan ? Theme.accent : Theme.fgFaint
-                                font.pixelSize: Theme.fs(9)
-                            }
-                            MouseArea {
-                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                onClicked: Planner.updateRoutineClockBlock(modelData.id, { plan: !modelData.plan })
-                            }
-                        }
-
+                        width: plTxt.implicitWidth + 10; height: 18; radius: Theme.r(5)
+                        color: modelData.plan ? Qt.alpha(Theme.accent, 0.2) : Qt.alpha(Theme.fg, 0.06)
                         Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "×"
-                            color: delClkMa.containsMouse ? Theme.alert : Theme.fgFaint
-                            font.pixelSize: Theme.fs(14)
-                            MouseArea {
-                                id: delClkMa; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: Planner.removeRoutineClockBlock(modelData.id)
-                            }
+                            id: plTxt; anchors.centerIn: parent
+                            text: modelData.plan ? "Task" : "Fixed"
+                            color: modelData.plan ? Theme.accent : Theme.fgFaint
+                            font.pixelSize: Theme.fs(9)
+                        }
+                        MouseArea {
+                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                            onClicked: Planner.updateRoutineClockBlock(modelData.id, { plan: !modelData.plan })
                         }
                     }
 

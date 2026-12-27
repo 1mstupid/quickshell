@@ -234,6 +234,7 @@ Item {
             return false
         const k = event.key
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+        const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
         const cur = selectedEntry
 
         // Subtask-level navigation when stepping inside an expanded task
@@ -283,6 +284,7 @@ Item {
                 return true
             }
             if (k === Qt.Key_D || k === Qt.Key_X || k === Qt.Key_Delete || k === Qt.Key_Backspace) {
+                if (event.isAutoRepeat) return true
                 if (subs[selectedSubIdx]) {
                     Planner.removeSubtask(subs[selectedSubIdx].id, cur.task.id)
                     selectedSubIdx = Math.min(selectedSubIdx, subs.length - 2)
@@ -313,8 +315,9 @@ Item {
             quickInput.forceActiveFocus()
             return true
         }
-        if (k === Qt.Key_U && Planner.canUndo) {
-            Planner.undo()
+        if (((!ctrl && !shift && k === Qt.Key_U) || (ctrl && !shift && k === Qt.Key_Z)) && Planner.canUndo) {
+            if (!event.isAutoRepeat)
+                Planner.undo()
             return true
         }
         if (k === Qt.Key_C) {
@@ -405,6 +408,7 @@ Item {
             return true
         }
         if (k === Qt.Key_D || k === Qt.Key_X || k === Qt.Key_Delete) {
+            if (event.isAutoRepeat) return true
             if (cur.kind === "event" && cur.event) {
                 Planner.removeEvent(cur.event.id)
                 return true
@@ -434,8 +438,8 @@ Item {
             Row {
                 anchors.left: parent.left
                 anchors.leftMargin: 12
-                anchors.right: focusBtns.left
-                anchors.rightMargin: 10
+                anchors.right: parent.right
+                anchors.rightMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 8
 
@@ -467,60 +471,9 @@ Item {
             }
 
             MouseArea {
-                anchors.left: parent.left
-                anchors.right: focusBtns.left
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
+                anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor
                 onClicked: if (TaskFocus.item) { Planner.openTask(TaskFocus.item.id); Sounds.play("page") }
-            }
-
-            Row {
-                id: focusBtns
-                anchors.right: parent.right
-                anchors.rightMargin: 8
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 6
-
-                Rectangle {
-                    width: 26; height: 22; radius: Theme.r(6)
-                    color: Qt.alpha(Theme.fg, fpMa.containsMouse ? 0.16 : 0.08)
-                    Text {
-                        anchors.centerIn: parent
-                        text: TaskFocus.running ? "󰏤" : "󰐊"
-                        color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(12)
-                    }
-                    MouseArea {
-                        id: fpMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                        onClicked: { TaskFocus.toggle(); Sounds.play("toggle") }
-                    }
-                }
-                Rectangle {
-                    width: 26; height: 22; radius: Theme.r(6)
-                    color: Qt.alpha(Theme.fg, fdMa.containsMouse ? 0.18 : 0.08)
-                    Text {
-                        anchors.centerIn: parent
-                        text: "󰄬"
-                        color: Theme.accent; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(12)
-                    }
-                    MouseArea {
-                        id: fdMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                        onClicked: TaskFocus.complete()
-                    }
-                }
-                Rectangle {
-                    width: 26; height: 22; radius: Theme.r(6)
-                    color: Qt.alpha(Theme.fg, fsMa.containsMouse ? 0.16 : 0.08)
-                    Text {
-                        anchors.centerIn: parent
-                        text: "󰓛"
-                        color: Theme.fgMuted; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(11)
-                    }
-                    MouseArea {
-                        id: fsMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                        onClicked: { TaskFocus.stop(); Sounds.play("close") }
-                    }
-                }
             }
         }
 
