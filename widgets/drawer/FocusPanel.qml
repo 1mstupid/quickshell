@@ -12,10 +12,12 @@ Item {
 
     // Focusable rows: 0 = Focus mode, 1 = DNS shield (skipped when unavailable), 2 = Mute notifications, 3 = Backdrop
     property int selectedIndex: 0
-    // Sub-action on DNS shield when active: 0 = Break, 1 = Lock (default)
-    property int dnsActionIdx: 1
+    // Sub-action on DNS shield when active: 0 = Break (default), 1 = Lock
+    property int dnsActionIdx: 0
     // Two-tap arm state before starting the non-cancelable 29-minute Focus Mode lock.
     property bool focusArmed: false
+    // Two-tap arm state before starting the non-cancelable DNS shield lock.
+    property bool dnsLockArmed: false
     signal focusBack()
 
     readonly property bool dnsCanChoose: FocusDns.available && !FocusDns.locked && !FocusDns.paused
@@ -27,9 +29,20 @@ Item {
         onTriggered: panel.focusArmed = false
     }
 
+    Timer {
+        id: dnsLockArmTimer
+        interval: 3000
+        onTriggered: panel.dnsLockArmed = false
+    }
+
     function disarmFocus() {
         focusArmed = false
         focusArmTimer.stop()
+    }
+
+    function disarmDnsLock() {
+        dnsLockArmed = false
+        dnsLockArmTimer.stop()
     }
 
     function requestFocusToggle() {
@@ -48,7 +61,30 @@ Item {
         }
     }
 
-    onSelectedIndexChanged: if (selectedIndex !== 0) disarmFocus()
+    // Two-tap confirmation for DNS shield lock, matching Focus Mode's arm-then-confirm guard.
+    function requestDnsLock() {
+        if (!FocusDns.available || FocusDns.busy || FocusDns.locked || FocusDns.paused) {
+            disarmDnsLock()
+            return
+        }
+        if (dnsLockArmed) {
+            disarmDnsLock()
+            FocusDns.lock()
+        } else {
+            dnsLockArmed = true
+            dnsLockArmTimer.restart()
+            Sounds.play("slide")
+        }
+    }
+
+    onSelectedIndexChanged: {
+        if (selectedIndex !== 0)
+            disarmFocus()
+        if (selectedIndex !== 1)
+            disarmDnsLock()
+    }
+    onDnsActionIdxChanged: if (dnsActionIdx !== 1) disarmDnsLock()
+    onDnsCanChooseChanged: if (!dnsCanChoose) disarmDnsLock()
 
     Component.onCompleted: FocusDns.refresh()
 
@@ -66,8 +102,11 @@ Item {
     function handleKey(event): bool {
         const k = event.key
         if (k === Qt.Key_Backspace || k === Qt.Key_Escape) {
-            if (focusArmed) {
+            if (event.isAutoRepeat)
+                return true
+            if (focusArmed || dnsLockArmed) {
                 disarmFocus()
+                disarmDnsLock()
                 return true
             }
             return false
@@ -100,15 +139,23 @@ Item {
         }
         if (selectedIndex === 1 && FocusDns.available) {
             if (k === Qt.Key_B && dnsCanChoose) {
+                if (event.isAutoRepeat)
+                    return true
+                disarmDnsLock()
                 FocusDns.pause()
                 return true
             }
             if (k === Qt.Key_R && FocusDns.paused) {
+                if (event.isAutoRepeat)
+                    return true
                 FocusDns.resume()
                 return true
             }
         }
         if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
+            // Ignore key auto-repeat so holding Enter/Space cannot arm and confirm in one press.
+            if (event.isAutoRepeat)
+                return true
             if (selectedIndex === 0) {
                 requestFocusToggle()
             } else if (selectedIndex === 1) {
@@ -118,10 +165,12 @@ Item {
                     FocusDns.resume()
                 else if (FocusDns.locked)
                     Sounds.play("slide")
-                else if (dnsActionIdx === 0)
+                else if (dnsActionIdx === 0) {
+                    disarmDnsLock()
                     FocusDns.pause()
-                else
-                    FocusDns.lock()
+                } else {
+                    requestDnsLock()
+                }
             } else if (selectedIndex === 2) {
                 Sounds.play("toggle")
                 Notifications.muted = !Notifications.muted
@@ -237,6 +286,7 @@ Item {
         property string label
         property bool accent: false
         property bool highlighted: false
+        property bool armed: false
         property bool disabled: false
         signal triggered()
 
@@ -245,12 +295,14 @@ Item {
         radius: Theme.r(7)
         opacity: disabled ? 0.45 : 1
         color: {
+            if (armed)
+                return Qt.alpha(Theme.alert, pillMa.containsMouse || highlighted ? 0.34 : 0.24)
             if (accent)
                 return Qt.alpha(Theme.primary, pillMa.containsMouse || highlighted ? 0.28 : 0.18)
             return Qt.alpha(Theme.fg, pillMa.containsMouse || highlighted ? 0.14 : 0.08)
         }
-        border.width: highlighted ? Theme.bw(1) : 0
-        border.color: accent ? Theme.accent : Qt.alpha(Theme.fg, 0.35)
+        border.width: (armed || highlighted) ? Theme.bw(1) : 0
+        border.color: armed ? Theme.alert : (accent ? Theme.accent : Qt.alpha(Theme.fg, 0.35))
         Behavior on color { ColorAnimation { duration: 110 } }
 
         Text {
@@ -314,11 +366,13 @@ Item {
             height: 46
             radius: Theme.r(10)
             opacity: FocusDns.available ? 1 : 0.6
-            color: panel.selectedIndex === 1
-                ? Qt.alpha(Theme.fg, 0.08)
-                : (Theme.softSkin ? Theme.surfaceElevated : Qt.alpha(Theme.fg, 0.04))
-            border.width: panel.selectedIndex === 1 ? Theme.bw(1.5) : (Theme.softSkin ? Theme.bw(1) : 0)
-            border.color: panel.selectedIndex === 1 ? Theme.accent : Theme.surfaceBorder
+            color: panel.dnsLockArmed
+                ? Qt.alpha(Theme.alert, 0.16)
+                : panel.selectedIndex === 1
+                    ? Qt.alpha(Theme.fg, 0.08)
+                    : (Theme.softSkin ? Theme.surfaceElevated : Qt.alpha(Theme.fg, 0.04))
+            border.width: (panel.dnsLockArmed || panel.selectedIndex === 1) ? Theme.bw(1.5) : (Theme.softSkin ? Theme.bw(1) : 0)
+            border.color: panel.dnsLockArmed ? Theme.alert : (panel.selectedIndex === 1 ? Theme.accent : Theme.surfaceBorder)
             Behavior on color { ColorAnimation { duration: 120 } }
 
             Text {
@@ -326,9 +380,9 @@ Item {
                 anchors.left: parent.left
                 anchors.leftMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
-                text: FocusDns.locked ? "󰌾" : (FocusDns.paused ? "󰦞" : "󰒃")
+                text: (FocusDns.locked || panel.dnsLockArmed) ? "󰌾" : (FocusDns.paused ? "󰦞" : "󰒃")
                 color: !FocusDns.available ? Theme.fgFaint
-                    : FocusDns.paused ? Theme.alert
+                    : (panel.dnsLockArmed || FocusDns.paused) ? Theme.alert
                     : FocusDns.locked ? Theme.accent
                     : Qt.alpha(Theme.fg, 0.8)
                 font.family: Theme.fontFamily
@@ -345,7 +399,9 @@ Item {
 
                 Text {
                     width: parent.width
-                    text: "DNS shield"
+                    text: panel.dnsLockArmed
+                        ? ("Lock DNS for " + FocusDns.formatMinutes(UserSettings.dnsLockMinutes) + "?")
+                        : "DNS shield"
                     elide: Text.ElideRight
                     color: Theme.fg
                     font.family: Theme.fontFamily
@@ -363,11 +419,13 @@ Item {
                             return "Locked · " + FocusDns.remainingLabel + " left"
                         if (FocusDns.paused)
                             return "Break · resumes in " + FocusDns.remainingLabel
+                        if (panel.dnsLockArmed)
+                            return "Press again to lock (blocks breaks)"
                         return "Active · " + FocusDns.formatMinutes(UserSettings.dnsBreakMinutes)
                             + " break / " + FocusDns.formatMinutes(UserSettings.dnsLockMinutes) + " lock"
                     }
                     elide: Text.ElideRight
-                    color: (FocusDns.lastError !== "" || FocusDns.paused) ? Theme.alert : Theme.fgFaint
+                    color: (FocusDns.lastError !== "" || FocusDns.paused || panel.dnsLockArmed) ? Theme.alert : Theme.fgFaint
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fs(10)
                     font.features: ({ "tnum": 1 })
@@ -387,16 +445,20 @@ Item {
                     accent: false
                     highlighted: panel.selectedIndex === 1 && panel.dnsActionIdx === 0
                     disabled: FocusDns.busy
-                    onTriggered: FocusDns.pause()
+                    onTriggered: {
+                        panel.disarmDnsLock()
+                        FocusDns.pause()
+                    }
                 }
 
                 ActionPill {
                     visible: panel.dnsCanChoose
-                    label: "Lock"
+                    label: panel.dnsLockArmed ? "Confirm" : "Lock"
                     accent: true
+                    armed: panel.dnsLockArmed
                     highlighted: panel.selectedIndex === 1 && panel.dnsActionIdx === 1
                     disabled: FocusDns.busy
-                    onTriggered: FocusDns.lock()
+                    onTriggered: panel.requestDnsLock()
                 }
 
                 ActionPill {

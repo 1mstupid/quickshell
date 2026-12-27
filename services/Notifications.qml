@@ -101,6 +101,8 @@ Singleton {
         return null
     }
 
+    // Invokes only the notification's explicit "default" action (never falling back to
+    // actions[0], which may be a secondary or destructive button) and dismisses the toast.
     function invokeNewestToast() {
         const n = newestToast()
         if (!n)
@@ -114,8 +116,6 @@ Singleton {
                     break
                 }
             }
-            if (!act)
-                act = acts[0]
         }
         if (act)
             act.invoke()

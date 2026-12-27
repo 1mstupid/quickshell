@@ -1,0 +1,21 @@
+# Local scratch / status docs
+dashboard.md
+
+# Runtime & shell logs
+*.qslog
+*.log
+
+# Nix / direnv outputs
+result
+result-*
+.direnv/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Editor & OS temp files
+*.swp
+*.swo
+*~
+.DS_Store

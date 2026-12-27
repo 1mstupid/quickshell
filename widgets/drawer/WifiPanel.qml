@@ -27,6 +27,7 @@ Item {
     }
 
     // Keyboard navigation while Wi-Fi list is open (yields while typing a password).
+    // j/k or arrows navigate, Enter/Space connects/disconnects, r rescans, p toggles radio power.
     function handleKey(event): bool {
         if (pwFor !== "")
             return false
@@ -46,11 +47,22 @@ Item {
             return true
         }
         if ((k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) && nets.length > 0) {
+            if (event.isAutoRepeat)
+                return true
             connectTo(nets[selectedIndex])
             return true
         }
         if (k === Qt.Key_R) {
+            if (event.isAutoRepeat)
+                return true
             refresh(true)
+            return true
+        }
+        if (k === Qt.Key_P && (wifiDev !== "" || Net.hasWifi)) {
+            if (event.isAutoRepeat)
+                return true
+            Net.run(["nmcli", "radio", "wifi", wifiOn ? "off" : "on"],
+                wifiOn ? "wifi off" : "wifi on")
             return true
         }
         return false
@@ -244,27 +256,15 @@ Item {
                 font.bold: true
             }
 
-            Rectangle {
+            // State indicator only; rescan is triggered via `r`.
+            Text {
+                visible: panel.scanning
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                width: 74
-                height: 22
-                radius: Theme.r(7)
-                color: Qt.alpha(Theme.fg, rescanMa.containsMouse ? 0.18 : 0.1)
-
-                Text {
-                    anchors.centerIn: parent
-                    text: panel.scanning ? "scanning…" : "rescan"
-                    color: Theme.fg
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fs(11)
-                }
-                MouseArea {
-                    id: rescanMa
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    onClicked: panel.refresh(true)
-                }
+                text: "scanning…"
+                color: Theme.disabled
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fs(11)
             }
         }
 
@@ -297,6 +297,7 @@ Item {
                     font.pixelSize: Theme.fs(11)
                 }
 
+                // Radio state indicator; toggled via `p`.
                 Rectangle {
                     id: radioPill
                     visible: devRow.modelData.type === "wifi"
@@ -316,12 +317,6 @@ Item {
                         radius: Theme.r(7)
                         color: panel.wifiOn ? Theme.bg : Qt.alpha(Theme.fg, 0.7)
                         Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: Net.run(["nmcli", "radio", "wifi", panel.wifiOn ? "off" : "on"],
-                            panel.wifiOn ? "wifi off" : "wifi on")
                     }
                 }
             }
@@ -412,9 +407,9 @@ Item {
                     TextInput {
                         id: pwInput
                         anchors.left: parent.left
-                        anchors.right: goBtn.left
+                        anchors.right: parent.right
                         anchors.leftMargin: 10
-                        anchors.rightMargin: 8
+                        anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
                         echoMode: TextInput.Password
                         color: Theme.fg
@@ -433,30 +428,6 @@ Item {
                             text: "password"
                             color: Theme.disabled
                             font: pwInput.font
-                        }
-                    }
-
-                    Rectangle {
-                        id: goBtn
-                        anchors.right: parent.right
-                        anchors.rightMargin: 4
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 52
-                        height: 22
-                        radius: Theme.r(7)
-                        color: Theme.accent
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: "join"
-                            color: Theme.bg
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fs(11)
-                            font.bold: true
-                        }
-                        MouseArea {
-                            anchors.fill: parent
-                            onClicked: panel.connectPw(netRow.modelData.ssid, pwInput.text)
                         }
                     }
                 }
