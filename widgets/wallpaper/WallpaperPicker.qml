@@ -111,8 +111,7 @@ Scope {
                 _pendingReqId = 0
                 // Only promote `nextImg` into `prevImg` once it has mostly settled so rapid
                 // stepping never snaps a half-faded intermediate frame to full opacity.
-                const promoteThreshold = root._heldRepeat ? 0.65 : 0.85
-                if (nextImg.status === Image.Ready && String(nextImg.source) !== "" && nextImg.opacity >= promoteThreshold)
+                if (nextImg.status === Image.Ready && String(nextImg.source) !== "" && nextImg.opacity >= 0.85)
                     prevImg.source = nextImg.source
                 fadeIn.stop()
                 nextImg.opacity = 0
@@ -276,7 +275,7 @@ Scope {
                         property: "opacity"
                         from: 0
                         to: 1
-                        duration: root._heldRepeat ? 35 : 90
+                        duration: 90
                         easing.type: Easing.OutCubic
                         onFinished: {
                             if (previewWin.targetUrl !== ""
@@ -768,6 +767,7 @@ Scope {
         _heldRepeat = false
         _travelDir = 1
         _warmAllThumbs = false
+        lastMove = 0
         themeSnap = Theme.snapshot()
         modeSnap = root.lightMode
         committed = false
@@ -800,6 +800,7 @@ Scope {
         _heldRepeat = false
         _travelDir = 1
         _warmAllThumbs = false
+        lastMove = 0
         if (!committed) {
             root.lightMode = modeSnap
             if (themeSnap !== null)
@@ -943,14 +944,17 @@ Scope {
         }
     }
 
-    // A held key repeats at the keyboard's rate, faster than the carousel can be
-    // followed. Repeats are held to one step per repeatGap ms; a fresh press always steps.
-    readonly property int repeatGap: 80
+    // Input cooldown (zero debounce): held repeats pace to one step per `repeatGap` ms
+    // (~7.7 steps/sec) so async preview/thumbnail decoding stays in lockstep, while manual
+    // taps apply a tiny `tapCooldown` so rapid mashing doesn't flood decodes (fresh presses
+    // after >= tapCooldown always step immediately).
+    readonly property int repeatGap: 130
+    readonly property int tapCooldown: 65
     property double lastMove: 0
 
     function moveBy(delta, repeat) {
         const now = Date.now()
-        if (repeat && now - lastMove < repeatGap)
+        if (now - lastMove < (repeat ? repeatGap : tapCooldown))
             return
         const next = currentIndex + delta
         if (next < 0 || next > shown.length - 1)
@@ -967,7 +971,7 @@ Scope {
     // 2D vertical stepping in Grid mode (clamps onto a partial final row instead of stalling).
     function moveRow(deltaRows, repeat) {
         const now = Date.now()
-        if (repeat && now - lastMove < repeatGap)
+        if (now - lastMove < (repeat ? repeatGap : tapCooldown))
             return
         if (shown.length === 0)
             return
