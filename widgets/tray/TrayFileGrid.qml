@@ -120,7 +120,7 @@ Item {
             readonly property bool focused: grid.focusedIndex === index
             readonly property bool inDrops: !grid.isShelf && TrayService.inDrops(path)
             readonly property string clipState: TrayService.clipMap[path] || ""
-            readonly property bool hovered: cellHover.hovered || selBadgeMa.containsMouse
+            readonly property bool hovered: cellHover.hovered
 
             Component.onCompleted: {
                 if (hasThumb && !missing)
@@ -274,35 +274,26 @@ Item {
                         border.color: Theme.notchBg
                     }
 
-                    // Multi-select checkbox badge (top-right, works on files and folders)
+                    // Multi-select state badge (top-right)
                     Rectangle {
                         z: 5
-                        visible: !cellWrap.missing && (cellWrap.hovered || cellWrap.selected)
+                        visible: !cellWrap.missing && cellWrap.selected
                         anchors.right: parent.right
                         anchors.top: parent.top
                         anchors.margins: 4
                         width: 18
                         height: 18
                         radius: Theme.r(6)
-                        color: cellWrap.selected ? Theme.accent : Qt.rgba(0.05, 0.05, 0.07, 0.72)
+                        color: Theme.accent
                         border.width: 1
-                        border.color: cellWrap.selected ? Theme.accent : Qt.alpha("#ffffff", 0.22)
+                        border.color: Theme.accent
 
                         Text {
                             anchors.centerIn: parent
-                            text: cellWrap.selected ? "󰄬" : "󰄰"
-                            color: cellWrap.selected ? Theme.onAccent : "#ffffff"
+                            text: "󰄬"
+                            color: Theme.onAccent
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fs(10)
-                        }
-
-                        MouseArea {
-                            id: selBadgeMa
-                            anchors.fill: parent
-                            anchors.margins: -3
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: grid.itemToggleSelect(cellWrap.index)
                         }
                     }
                 }
