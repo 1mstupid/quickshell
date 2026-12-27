@@ -283,9 +283,8 @@ Scope {
     }
     onShownChanged: if (visible && !committed && !closing) schedulePreview(true)
 
-    // Live preview state: immediate on fresh taps/clicks/wheel; debounced (150 ms, > repeatGap)
-    // while holding keys, tapping rapidly, or typing a search query, and flushed immediately
-    // on key release so rapid cycling never flashes or starves thumbnail decodes.
+    // Live preview state: immediate on taps/clicks/wheel; debounced (70 ms, < repeatGap)
+    // while holding keys so every held step previews, and flushed immediately on key release.
     property string _previewPath: ""
     property var themeSnap: null
     property bool modeSnap: false
@@ -308,7 +307,7 @@ Scope {
 
     Timer {
         id: previewTimer
-        interval: 150
+        interval: 70
         onTriggered: root.updatePreview()
     }
 
@@ -625,13 +624,15 @@ Scope {
         const modeName = isLight ? "light" : "dark"
         previewTimer.stop()
         root.committed = true
+        const prevSnap = root.themeSnap !== null ? root.themeSnap : Theme.snapshot()
         root.themeSnap = null
         root.lightMode = isLight
         Theme.applyPreview(result.palette, isLight)
         WallpaperPreview.commit(
             path,
             ["wallpaper-theme", isLight ? "--light" : "--dark", path]
-                .concat(result.palette).concat(result.ansi)
+                .concat(result.palette).concat(result.ansi),
+            prevSnap
         )
 
         Sounds.play("apply")
@@ -725,19 +726,15 @@ Scope {
 
     function moveBy(delta, repeat) {
         const now = Date.now()
-        if (repeat && now - lastMove < repeatGap) {
-            if (previewTimer.running)
-                previewTimer.restart()
+        if (repeat && now - lastMove < repeatGap)
             return
-        }
         const next = currentIndex + delta
         if (next < 0 || next > shown.length - 1)
             return
-        const rapid = !!repeat || (now - lastMove < 180)
         if (repeat)
             _heldRepeat = true
         lastMove = now
-        _lastMoveRepeat = rapid
+        _lastMoveRepeat = !!repeat
         currentIndex = next
         _lastMoveRepeat = false
         Sounds.play("slide")
@@ -746,11 +743,8 @@ Scope {
     // 2D vertical stepping in Grid mode (clamps onto a partial final row instead of stalling).
     function moveRow(deltaRows, repeat) {
         const now = Date.now()
-        if (repeat && now - lastMove < repeatGap) {
-            if (previewTimer.running)
-                previewTimer.restart()
+        if (repeat && now - lastMove < repeatGap)
             return
-        }
         if (shown.length === 0)
             return
         const cols = gridActiveCols
@@ -768,11 +762,10 @@ Scope {
         }
         if (next === currentIndex)
             return
-        const rapid = !!repeat || (now - lastMove < 180)
         if (repeat)
             _heldRepeat = true
         lastMove = now
-        _lastMoveRepeat = rapid
+        _lastMoveRepeat = !!repeat
         currentIndex = next
         _lastMoveRepeat = false
         Sounds.play("slide")

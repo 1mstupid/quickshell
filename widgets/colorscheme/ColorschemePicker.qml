@@ -81,7 +81,7 @@ PanelWindow {
     onShownChanged: if (visible && !committed) previewSelected(true)
 
     // Live theme + wallpaper preview state: snapshot on open, restore on cancel, keep on apply.
-    // Fresh taps preview immediately; held keys, rapid taps, and search typing debounce until settled.
+    // Taps preview immediately; held keys (90 ms < repeatGap) preview every step, and search typing debounces.
     property var themeSnap: null
     property bool modeSnap: false
     property bool committed: false
@@ -136,7 +136,7 @@ PanelWindow {
 
     Timer {
         id: wpPreviewTimer
-        interval: 170
+        interval: 90
         onTriggered: root.applyPreviewNow()
     }
 
@@ -451,13 +451,15 @@ PanelWindow {
 
         wpPreviewTimer.stop()
         root.committed = true
+        const prevSnap = root.themeSnap !== null ? root.themeSnap : Theme.snapshot()
         root.themeSnap = null
         root.lightMode = isLight
         Theme.applyPreview(palette, isLight)
 
         WallpaperPreview.commit(
             imgPath,
-            ["wallpaper-theme", mode, imgPath].concat(palette).concat(ansi)
+            ["wallpaper-theme", mode, imgPath].concat(palette).concat(ansi),
+            prevSnap
         )
         Sounds.play("apply")
 
@@ -480,19 +482,15 @@ PanelWindow {
 
     function moveBy(delta, repeat) {
         const now = Date.now()
-        if (repeat && now - lastMove < repeatGap) {
-            if (wpPreviewTimer.running)
-                wpPreviewTimer.restart()
+        if (repeat && now - lastMove < repeatGap)
             return
-        }
         const next = currentIndex + delta
         if (next < 0 || next > shown.length - 1)
             return
-        const rapid = !!repeat || (now - lastMove < 180)
         if (repeat)
             _heldRepeat = true
         lastMove = now
-        _lastMoveRepeat = rapid
+        _lastMoveRepeat = !!repeat
         currentIndex = next
         _lastMoveRepeat = false
         Sounds.play("slide")
