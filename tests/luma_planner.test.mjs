@@ -317,4 +317,40 @@ test("Luma context, parser, and batch apply handle Goals and Habits end-to-end",
     assert.equal(restored.habits.length, 2)
 })
 
+test("defaultCommandPolicyText whitelists herdr-task report while gating chains/pipes", () => {
+    const policyText = LumaParse.defaultCommandPolicyText()
+    assert.match(policyText, /^\+ herdr-task report$/m)
+    assert.match(policyText, /^\+ \/home\/waltz\/\.local\/bin\/herdr-task report$/m)
+
+    const policy = LumaParse.parseCommandPolicy(policyText)
+    assert.equal(
+        LumaParse.evaluateCommandPolicy('herdr-task report --repo quickshell --from luma "Blur flicker at 0:04"', policy).decision,
+        "allow"
+    )
+    assert.equal(
+        LumaParse.evaluateCommandPolicy('/home/waltz/.local/bin/herdr-task report --repo quickshell --from luma "Thumb pop-in"', policy).decision,
+        "allow"
+    )
+    assert.equal(
+        LumaParse.evaluateCommandPolicy('herdr-task report --repo quickshell "ok" && rm -rf /tmp/x', policy).decision,
+        "confirm"
+    )
+    assert.equal(
+        LumaParse.evaluateCommandPolicy('/home/waltz/.local/bin/herdr-task report --repo quickshell "ok" | cat', policy).decision,
+        "confirm"
+    )
+    assert.equal(
+        LumaParse.evaluateCommandPolicy('herdr-task finish 007 --summary "done"', policy).decision,
+        "confirm"
+    )
+})
+
+test("buildPrompt includes Lead/worker workflow and herdr-task report guidance", () => {
+    const prompt = LumaParse.buildPrompt("report this animation bug to the lead agent", {})
+    assert.match(prompt, /Herdr \(`hc`\) Lead \+ warm-worker workflow/)
+    assert.match(prompt, /~\/Projects\/tasks\/<repo>\//)
+    assert.match(prompt, /\/home\/waltz\/\.local\/bin\/herdr-task report --repo quickshell --from luma/)
+    assert.match(prompt, /hc send/)
+})
+
 console.log(`\nAll ${passed} Luma ↔ Planner test suites passed!`)
