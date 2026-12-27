@@ -26,7 +26,7 @@ Item {
 
     readonly property bool isTrack: kind === "track"
     readonly property string artSrc: artUri !== "" ? MusicService.artFor(artUri) : ""
-    readonly property bool hovered: mainMa.containsMouse || selMa.containsMouse
+    readonly property bool hovered: mainMa.containsMouse
 
     // Deterministic subtle tint for untagged tracks / folders without cover art
     readonly property color fallbackTint: {
@@ -169,35 +169,26 @@ Item {
                 }
             }
 
-            // Multi-select check badge (top-right, tracks only)
+            // Multi-select state badge (top-right, tracks only)
             Rectangle {
                 z: 5
-                visible: tile.isTrack && (tile.hovered || tile.selected)
+                visible: tile.isTrack && tile.selected
                 anchors.right: parent.right
                 anchors.top: parent.top
                 anchors.margins: 6
                 width: 20
                 height: 20
                 radius: Theme.full(width)
-                color: tile.selected ? Theme.accent : Qt.rgba(0.05, 0.05, 0.07, 0.76)
+                color: Theme.accent
                 border.width: 1
-                border.color: tile.selected ? Theme.accent : Qt.alpha("#ffffff", 0.24)
+                border.color: Theme.accent
 
                 Text {
                     anchors.centerIn: parent
-                    text: tile.selected ? "󰄬" : "󰐕"
-                    color: tile.selected ? Theme.onAccent : "#ffffff"
+                    text: "󰄬"
+                    color: Theme.onAccent
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fs(11)
-                }
-
-                MouseArea {
-                    id: selMa
-                    anchors.fill: parent
-                    anchors.margins: -3
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: tile.toggleSelect()
                 }
             }
 

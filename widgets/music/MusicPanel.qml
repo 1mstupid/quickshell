@@ -5,6 +5,7 @@ import Quickshell.Wayland
 import "../../services"
 import "../common"
 import "../bar/media"
+import "../focus_notch"
 import "../wallpaper/Fuzzy.js" as Fuzzy
 
 // Standalone MPD Music Crate & Library panel (`qs ipc call music toggle`), positioned via
@@ -67,7 +68,8 @@ PanelWindow {
         { key: "queue", label: "Queue", glyph: "󰲸" }
     ]
 
-    property bool gridMode: true
+    property bool gridMode: pos !== "left" && pos !== "right"
+    onPosChanged: gridMode = (pos !== "left" && pos !== "right")
     readonly property bool effectiveListMode: (activeTab === "queue" && selectedAlbum === "") || !gridMode
     property string searchQuery: ""
     property string folderPath: ""          // "" = root (playlists + top-level dirs)
@@ -1005,24 +1007,28 @@ PanelWindow {
                         return
                     }
                     if ((plain && (k === Qt.Key_X || k === Qt.Key_D)) || k === Qt.Key_Delete) {
-                        const cur = root.shownItems[root.focusedIndex]
-                        if (cur && cur.pos > 0) {
-                            MpcQueue.removePos(cur.pos)
-                            Sounds.play("slide")
+                        if (!event.isAutoRepeat) {
+                            const cur = root.shownItems[root.focusedIndex]
+                            if (cur && cur.pos > 0) {
+                                MpcQueue.removePos(cur.pos)
+                                Sounds.play("slide")
+                            }
                         }
                         event.accepted = true
                         return
                     }
                     if (shift && !ctrl && k === Qt.Key_X) {
-                        if (root.clearQueueArmed) {
-                            root.clearQueueArmed = false
-                            clearQueueTimer.stop()
-                            MusicService.clearQueue()
-                        } else {
-                            root.clearQueueArmed = true
-                            clearQueueTimer.restart()
-                            root.showStatus("Press X again to clear queue")
-                            Sounds.play("toggle")
+                        if (!event.isAutoRepeat) {
+                            if (root.clearQueueArmed) {
+                                root.clearQueueArmed = false
+                                clearQueueTimer.stop()
+                                MusicService.clearQueue()
+                            } else {
+                                root.clearQueueArmed = true
+                                clearQueueTimer.restart()
+                                root.showStatus("Press X again to clear queue")
+                                Sounds.play("toggle")
+                            }
                         }
                         event.accepted = true
                         return
@@ -1207,7 +1213,7 @@ PanelWindow {
                         id: searchInput
                         anchors.left: searchIcon.right
                         anchors.leftMargin: 7
-                        anchors.right: searchClear.visible ? searchClear.left : parent.right
+                        anchors.right: parent.right
                         anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
                         clip: true
@@ -1259,188 +1265,63 @@ PanelWindow {
                         font.family: Theme.fontFamilySans
                         font.pixelSize: Theme.fs(11.5)
                     }
-
-                    Text {
-                        id: searchClear
-                        visible: searchInput.text !== ""
-                        anchors.right: parent.right
-                        anchors.rightMargin: 10
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "󰅖"
-                        color: Theme.fgMuted
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fs(11)
-                        MouseArea {
-                            anchors.fill: parent
-                            anchors.margins: -4
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                searchInput.text = ""
-                                keyHost.forceActiveFocus()
-                            }
-                        }
-                    }
                 }
 
-                // ── 3. Context Action Bar (Re-roll / Breadcrumb / View Toggle / Multi-Select) ──
+                // ── 3. Context Status Bar (Breadcrumb / Confirm / Status / Selection) ──
                 Item {
                     id: subBar
+                    readonly property bool hasContent: ((root.selectedAlbum !== "" || root.activeTab === "folders" || root.activeTab === "artists") && root.searchQuery === "")
+                        || (root.activeTab === "queue" && root.selectedAlbum === "" && root.clearQueueArmed)
+                        || root.statusText !== ""
+                        || root.selectedUris.length > 0
+                    visible: hasContent
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: searchBar.bottom
-                    anchors.topMargin: 8
-                    height: 26
+                    anchors.topMargin: hasContent ? 8 : 0
+                    height: hasContent ? 24 : 0
 
-                    // Left context controls
+                    // Left context state & feedback
                     Row {
                         anchors.left: parent.left
-                        anchors.right: subRight.left
-                        anchors.rightMargin: 8
+                        anchors.right: subRight.visible ? subRight.left : parent.right
+                        anchors.rightMargin: subRight.visible ? 8 : 0
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 6
 
-                        // Crate mode: Re-roll slot machine (`r`) + Shuffle Mix (`S`)
-                        Rectangle {
-                            visible: root.activeTab === "crate" && root.selectedAlbum === "" && root.searchQuery === ""
-                            anchors.verticalCenter: parent.verticalCenter
-                            height: 24
-                            width: rollLbl.implicitWidth + 16
-                            radius: Theme.full(height)
-                            color: rollBtnMa.containsMouse ? Qt.lighter(Theme.accent, 1.08) : Theme.accent
-
-                            Accessible.role: Accessible.Button
-                            Accessible.name: "Re-roll fresh music crate"
-
-                            Text {
-                                id: rollLbl
-                                anchors.centerIn: parent
-                                text: "󰑐 Re-roll"
-                                color: Theme.onAccent
-                                font.family: Theme.fontFamilySans
-                                font.pixelSize: Theme.fs(10.5)
-                                font.weight: Font.DemiBold
-                            }
-                            MouseArea {
-                                id: rollBtnMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    root.triggerRoll()
-                                    keyHost.forceActiveFocus()
-                                }
-                            }
-                        }
-
-                        Rectangle {
-                            visible: (root.activeTab !== "queue" || root.selectedAlbum !== "") && root.searchQuery === ""
-                                && root.selectedUris.length === 0 && root.statusText === ""
-                            anchors.verticalCenter: parent.verticalCenter
-                            height: 24
-                            width: mixLbl.implicitWidth + 14
-                            radius: Theme.full(height)
-                            color: mixMa.containsMouse ? Qt.alpha(Theme.fg, 0.14) : Qt.alpha(Theme.fg, 0.08)
-                            border.width: Theme.bw(1)
-                            border.color: Theme.surfaceBorder
-
-                            Accessible.role: Accessible.Button
-                            Accessible.name: "Shuffle mix"
-
-                            Text {
-                                id: mixLbl
-                                anchors.centerIn: parent
-                                text: "󰒟 Mix"
-                                color: Theme.fg
-                                font.family: Theme.fontFamilySans
-                                font.pixelSize: Theme.fs(10)
-                            }
-                            MouseArea {
-                                id: mixMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    root.triggerShuffleContext()
-                                    keyHost.forceActiveFocus()
-                                }
-                            }
-                        }
-
-                        // Album / Folders / Artists navigation breadcrumb (`↑ ...`)
-                        Row {
+                        // Album / Folders / Artists navigation breadcrumb
+                        Text {
                             visible: (root.selectedAlbum !== "" || root.activeTab === "folders" || root.activeTab === "artists") && root.searchQuery === ""
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 5
-
-                            Text {
-                                visible: root.selectedAlbum !== ""
-                                    || (root.activeTab === "folders" && root.folderPath !== "")
-                                    || (root.activeTab === "artists" && root.selectedArtist !== "")
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "󰁝"
-                                color: upMa.containsMouse ? Theme.fg : Theme.fgMuted
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(13)
-                                MouseArea {
-                                    id: upMa
-                                    anchors.fill: parent
-                                    anchors.margins: -4
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.goUp()
-                                }
-                            }
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: Math.min(implicitWidth, 140)
-                                elide: Text.ElideRight
-                                text: root.selectedAlbum !== ""
-                                    ? ("󰀥 " + root.selectedAlbum)
-                                    : root.activeTab === "folders"
-                                        ? (root.folderPath !== "" ? root.folderPath : "Library")
-                                        : (root.selectedArtist !== "" ? root.selectedArtist : (root.shownItems.length + " artists"))
-                                color: root.selectedAlbum !== "" ? Theme.fg : Theme.fgMuted
-                                font.family: Theme.fontFamilySans
-                                font.pixelSize: Theme.fs(10.5)
-                            }
+                            width: Math.min(implicitWidth, 160)
+                            elide: Text.ElideRight
+                            text: root.selectedAlbum !== ""
+                                ? ("󰀥 " + root.selectedAlbum)
+                                : root.activeTab === "folders"
+                                    ? (root.folderPath !== "" ? root.folderPath : "Library")
+                                    : (root.selectedArtist !== "" ? root.selectedArtist : (root.shownItems.length + " artists"))
+                            color: root.selectedAlbum !== "" ? Theme.fg : Theme.fgMuted
+                            font.family: Theme.fontFamilySans
+                            font.pixelSize: Theme.fs(10.5)
                         }
 
-                        // Queue controls
+                        // Armed clear queue confirmation pill
                         Rectangle {
-                            visible: root.activeTab === "queue" && root.selectedAlbum === "" && MpcQueue.tracks.length > 0
+                            visible: root.activeTab === "queue" && root.selectedAlbum === "" && root.clearQueueArmed
                             anchors.verticalCenter: parent.verticalCenter
-                            height: 24
+                            height: 22
                             width: clrQLbl.implicitWidth + 14
                             radius: Theme.full(height)
-                            color: root.clearQueueArmed ? Theme.alert
-                                : clrQMa.containsMouse ? Qt.alpha(Theme.alert, 0.22) : Qt.alpha(Theme.fg, 0.08)
-                            border.width: Theme.bw(1)
-                            border.color: root.clearQueueArmed ? Theme.alert : Theme.surfaceBorder
+                            color: Theme.alert
 
                             Text {
                                 id: clrQLbl
                                 anchors.centerIn: parent
-                                text: root.clearQueueArmed ? "Confirm clear" : "Clear"
-                                color: root.clearQueueArmed ? Theme.onAlert : Theme.fg
+                                text: "Confirm clear"
+                                color: Theme.onAlert
                                 font.family: Theme.fontFamilySans
                                 font.pixelSize: Theme.fs(10)
-                            }
-                            MouseArea {
-                                id: clrQMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    if (root.clearQueueArmed) {
-                                        root.clearQueueArmed = false
-                                        clearQueueTimer.stop()
-                                        MusicService.clearQueue()
-                                    } else {
-                                        root.clearQueueArmed = true
-                                        clearQueueTimer.restart()
-                                    }
-                                }
+                                font.weight: Font.DemiBold
                             }
                         }
 
@@ -1448,7 +1329,7 @@ PanelWindow {
                         Text {
                             visible: root.statusText !== ""
                             anchors.verticalCenter: parent.verticalCenter
-                            width: Math.min(implicitWidth, 130)
+                            width: Math.min(implicitWidth, 180)
                             elide: Text.ElideRight
                             text: root.statusText
                             color: Theme.accent
@@ -1458,105 +1339,27 @@ PanelWindow {
                         }
                     }
 
-                    // Right controls: List/Grid toggle + Multi-select pill
-                    Row {
+                    // Right state: Multi-select badge when >= 1 track is marked (`Space`)
+                    Rectangle {
                         id: subRight
+                        visible: root.selectedUris.length > 0
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        spacing: 6
+                        height: 22
+                        width: selPillLbl.implicitWidth + 14
+                        radius: Theme.full(height)
+                        color: Qt.alpha(Theme.accent, 0.22)
+                        border.width: Theme.bw(1)
+                        border.color: Theme.accent
 
-                        // Selection badge when >= 1 track is marked (`Space`)
-                        Rectangle {
-                            visible: root.selectedUris.length > 0
-                            anchors.verticalCenter: parent.verticalCenter
-                            height: 24
-                            width: selPillRow.implicitWidth + 14
-                            radius: Theme.full(height)
-                            color: Qt.alpha(Theme.accent, 0.22)
-                            border.width: Theme.bw(1)
-                            border.color: Theme.accent
-
-                            Row {
-                                id: selPillRow
-                                anchors.centerIn: parent
-                                spacing: 6
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: root.selectedUris.length + " selected"
-                                    color: Theme.fg
-                                    font.family: Theme.fontFamilySans
-                                    font.pixelSize: Theme.fs(10)
-                                    font.weight: Font.Medium
-                                }
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: "󰅖"
-                                    color: Theme.fgMuted
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fs(10)
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        anchors.margins: -4
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.clearSelection()
-                                    }
-                                }
-                            }
-                        }
-
-                        // List / Grid pill switcher (matching reference screenshot!)
-                        Rectangle {
-                            visible: root.activeTab !== "queue" || root.selectedAlbum !== ""
-                            anchors.verticalCenter: parent.verticalCenter
-                            height: 24
-                            width: 52
-                            radius: Theme.full(height)
-                            color: Theme.softSkin ? Theme.surfaceRecessed : Qt.alpha(Theme.fg, 0.08)
-                            border.width: Theme.bw(1)
-                            border.color: Theme.surfaceBorder
-
-                            Row {
-                                anchors.fill: parent
-                                anchors.margins: 2
-                                spacing: 2
-
-                                Rectangle {
-                                    width: 23
-                                    height: parent.height
-                                    radius: Theme.full(height)
-                                    color: !root.gridMode ? Theme.accent : "transparent"
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: "󰉹"
-                                        color: !root.gridMode ? Theme.onAccent : Theme.fgMuted
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: Theme.fs(11)
-                                    }
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: { root.gridMode = false; Sounds.play("toggle") }
-                                    }
-                                }
-                                Rectangle {
-                                    width: 23
-                                    height: parent.height
-                                    radius: Theme.full(height)
-                                    color: root.gridMode ? Theme.accent : "transparent"
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: "󰕰"
-                                        color: root.gridMode ? Theme.onAccent : Theme.fgMuted
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: Theme.fs(11)
-                                    }
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: { root.gridMode = true; Sounds.play("toggle") }
-                                    }
-                                }
-                            }
+                        Text {
+                            id: selPillLbl
+                            anchors.centerIn: parent
+                            text: root.selectedUris.length + " selected"
+                            color: Theme.fg
+                            font.family: Theme.fontFamilySans
+                            font.pixelSize: Theme.fs(10)
+                            font.weight: Font.Medium
                         }
                     }
                 }
@@ -1688,13 +1491,13 @@ PanelWindow {
                     }
                 }
 
-                // ── 5. Bottom Docked Now-Playing + Wavy Scrubber + Transport ──
+                // ── 5. Bottom Docked Now-Playing + Wavy Scrubber + Playback State ──
                 Rectangle {
                     id: nowPlayingDock
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
-                    height: root.isHorizontal ? 50 : 112
+                    height: root.isHorizontal ? 50 : 76
                     radius: Theme.r(14)
                     color: Theme.softSkin ? Theme.surfaceElevated : Qt.alpha(Theme.fg, 0.06)
                     border.width: Theme.bw(1)
@@ -1711,20 +1514,22 @@ PanelWindow {
                         : MusicService.artFor(root.currentFile)
                     readonly property bool npPlaying: media.playing || MpcQueue.playing
 
-                    // ── Vertical / Center Stacked Layout (matches screenshot!) ──
+                    // ── Vertical / Center Stacked Layout ──
                     Column {
                         visible: !root.isHorizontal
                         anchors.fill: parent
                         anchors.margins: 10
                         spacing: 7
 
-                        // Track info row
-                        Row {
+                        // Track info row + playback state indicators
+                        Item {
                             width: parent.width
-                            spacing: 9
+                            height: 32
 
                             Rectangle {
                                 id: npArtBox
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
                                 width: 32
                                 height: 32
                                 radius: Theme.r(8)
@@ -1764,8 +1569,11 @@ PanelWindow {
                             }
 
                             Column {
+                                anchors.left: npArtBox.right
+                                anchors.leftMargin: 9
+                                anchors.right: npStateRow.left
+                                anchors.rightMargin: npStateRow.width > 0 ? 8 : 0
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width - 42
                                 spacing: 1
 
                                 Text {
@@ -1809,6 +1617,43 @@ PanelWindow {
                                             keyHost.forceActiveFocus()
                                         }
                                     }
+                                }
+                            }
+
+                            Row {
+                                id: npStateRow
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 7
+
+                                Text {
+                                    visible: MpcQueue.random
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "󰒟"
+                                    color: Theme.accent
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fs(12)
+                                }
+                                Text {
+                                    visible: MpcQueue.repeat
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "󰑖"
+                                    color: Theme.accent
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fs(12)
+                                }
+                                EqBars {
+                                    visible: nowPlayingDock.npPlaying
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    playing: nowPlayingDock.npPlaying
+                                }
+                                Text {
+                                    visible: !nowPlayingDock.npPlaying && (root.currentQueueTrack !== null || media.present)
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "Paused"
+                                    color: Theme.fgFaint
+                                    font.family: Theme.fontFamilySans
+                                    font.pixelSize: Theme.fs(9.5)
                                 }
                             }
                         }
@@ -1933,108 +1778,6 @@ PanelWindow {
                                 }
                             }
                         }
-
-                        // Transport buttons row (`Shuffle · Prev · [ Play/Pause ] · Next · Repeat`)
-                        Item {
-                            width: parent.width
-                            height: 28
-
-                            Row {
-                                anchors.centerIn: parent
-                                spacing: 8
-
-                                // Shuffle (`z`)
-                                Rectangle {
-                                    width: 28; height: 28; radius: Theme.full(height)
-                                    color: MpcQueue.random ? Qt.alpha(Theme.accent, 0.22)
-                                        : shufMa.containsMouse ? Qt.alpha(Theme.fg, 0.12) : "transparent"
-                                    Accessible.role: Accessible.Button; Accessible.name: "Toggle shuffle"
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: "󰒟"
-                                        color: MpcQueue.random ? Theme.accent : Theme.fgMuted
-                                        font.family: Theme.fontFamily; font.pixelSize: Theme.fs(13)
-                                    }
-                                    MouseArea {
-                                        id: shufMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onClicked: { MpcQueue.toggleRandom(); Sounds.play("toggle") }
-                                    }
-                                }
-
-                                // Prev (`[`)
-                                Rectangle {
-                                    width: 30; height: 28; radius: Theme.full(height)
-                                    color: prevMa.containsMouse ? Qt.alpha(Theme.fg, 0.14) : Qt.alpha(Theme.fg, 0.08)
-                                    Accessible.role: Accessible.Button; Accessible.name: "Previous track"
-                                    Text {
-                                        anchors.centerIn: parent; text: "󰒮"; color: Theme.fg
-                                        font.family: Theme.fontFamily; font.pixelSize: Theme.fs(14)
-                                    }
-                                    MouseArea {
-                                        id: prevMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            if (media.player?.canGoPrevious) media.player.previous()
-                                            else Quickshell.execDetached(["mpc", "-q", "prev"])
-                                            Sounds.play("slide")
-                                        }
-                                    }
-                                }
-
-                                // Wide accent Play / Pause pill (`p`)
-                                Rectangle {
-                                    width: 72; height: 28; radius: Theme.full(height)
-                                    color: playMa.containsMouse ? Qt.lighter(Theme.accent, 1.08) : Theme.accent
-                                    Accessible.role: Accessible.Button; Accessible.name: nowPlayingDock.npPlaying ? "Pause" : "Play"
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: nowPlayingDock.npPlaying ? "󰏤" : "󰐊"
-                                        color: Theme.onAccent
-                                        font.family: Theme.fontFamily; font.pixelSize: Theme.fs(15)
-                                    }
-                                    MouseArea {
-                                        id: playMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onClicked: { MpcQueue.togglePlay(); Sounds.play("toggle") }
-                                    }
-                                }
-
-                                // Next (`]`)
-                                Rectangle {
-                                    width: 30; height: 28; radius: Theme.full(height)
-                                    color: nextMa.containsMouse ? Qt.alpha(Theme.fg, 0.14) : Qt.alpha(Theme.fg, 0.08)
-                                    Accessible.role: Accessible.Button; Accessible.name: "Next track"
-                                    Text {
-                                        anchors.centerIn: parent; text: "󰒭"; color: Theme.fg
-                                        font.family: Theme.fontFamily; font.pixelSize: Theme.fs(14)
-                                    }
-                                    MouseArea {
-                                        id: nextMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            if (media.player?.canGoNext) media.player.next()
-                                            else Quickshell.execDetached(["mpc", "-q", "next"])
-                                            Sounds.play("slide")
-                                        }
-                                    }
-                                }
-
-                                // Repeat (`R`)
-                                Rectangle {
-                                    width: 28; height: 28; radius: Theme.full(height)
-                                    color: MpcQueue.repeat ? Qt.alpha(Theme.accent, 0.22)
-                                        : repMa.containsMouse ? Qt.alpha(Theme.fg, 0.12) : "transparent"
-                                    Accessible.role: Accessible.Button; Accessible.name: "Toggle repeat"
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: "󰑖"
-                                        color: MpcQueue.repeat ? Theme.accent : Theme.fgMuted
-                                        font.family: Theme.fontFamily; font.pixelSize: Theme.fs(13)
-                                    }
-                                    MouseArea {
-                                        id: repMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onClicked: { MpcQueue.toggleRepeat(); Sounds.play("toggle") }
-                                    }
-                                }
-                            }
-                        }
                     }
 
                     // ── Horizontal Strip Single-Line Footer (`top` / `bottom` position) ──
@@ -2096,7 +1839,7 @@ PanelWindow {
                         Row {
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 7
+                            spacing: 9
 
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
@@ -2105,35 +1848,34 @@ PanelWindow {
                                 color: Theme.fgFaint
                                 font.family: Theme.fontFamilyNum; font.pixelSize: Theme.fs(10); font.features: ({ "tnum": 1 })
                             }
-                            Rectangle {
-                                width: 26; height: 26; radius: Theme.full(height)
-                                color: MpcQueue.random ? Qt.alpha(Theme.accent, 0.22) : "transparent"
-                                Text { anchors.centerIn: parent; text: "󰒟"; color: MpcQueue.random ? Theme.accent : Theme.fgMuted; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(12) }
-                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { MpcQueue.toggleRandom(); Sounds.play("toggle") } }
-                            }
-                            Rectangle {
-                                width: 26; height: 26; radius: Theme.full(height)
-                                color: Qt.alpha(Theme.fg, 0.08)
-                                Text { anchors.centerIn: parent; text: "󰒮"; color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(13) }
-                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { if (media.player?.canGoPrevious) media.player.previous(); else Quickshell.execDetached(["mpc", "-q", "prev"]) } }
-                            }
-                            Rectangle {
-                                width: 48; height: 26; radius: Theme.full(height)
+                            Text {
+                                visible: MpcQueue.random
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "󰒟"
                                 color: Theme.accent
-                                Text { anchors.centerIn: parent; text: nowPlayingDock.npPlaying ? "󰏤" : "󰐊"; color: Theme.onAccent; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(14) }
-                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { MpcQueue.togglePlay(); Sounds.play("toggle") } }
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fs(12)
                             }
-                            Rectangle {
-                                width: 26; height: 26; radius: Theme.full(height)
-                                color: Qt.alpha(Theme.fg, 0.08)
-                                Text { anchors.centerIn: parent; text: "󰒭"; color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(13) }
-                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { if (media.player?.canGoNext) media.player.next(); else Quickshell.execDetached(["mpc", "-q", "next"]) } }
+                            Text {
+                                visible: MpcQueue.repeat
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "󰑖"
+                                color: Theme.accent
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fs(12)
                             }
-                            Rectangle {
-                                width: 26; height: 26; radius: Theme.full(height)
-                                color: MpcQueue.repeat ? Qt.alpha(Theme.accent, 0.22) : "transparent"
-                                Text { anchors.centerIn: parent; text: "󰑖"; color: MpcQueue.repeat ? Theme.accent : Theme.fgMuted; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(12) }
-                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { MpcQueue.toggleRepeat(); Sounds.play("toggle") } }
+                            EqBars {
+                                visible: nowPlayingDock.npPlaying
+                                anchors.verticalCenter: parent.verticalCenter
+                                playing: nowPlayingDock.npPlaying
+                            }
+                            Text {
+                                visible: !nowPlayingDock.npPlaying && (root.currentQueueTrack !== null || media.present)
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Paused"
+                                color: Theme.fgFaint
+                                font.family: Theme.fontFamilySans
+                                font.pixelSize: Theme.fs(10)
                             }
                         }
                     }
