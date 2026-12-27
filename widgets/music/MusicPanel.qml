@@ -68,8 +68,8 @@ PanelWindow {
         { key: "queue", label: "Queue", glyph: "󰲸" }
     ]
 
-    property bool gridMode: pos !== "left" && pos !== "right"
-    onPosChanged: gridMode = (pos !== "left" && pos !== "right")
+    property bool gridMode: pos !== "top" && pos !== "bottom"
+    onPosChanged: gridMode = (pos !== "top" && pos !== "bottom")
     readonly property bool effectiveListMode: (activeTab === "queue" && selectedAlbum === "") || !gridMode
     property string searchQuery: ""
     property string folderPath: ""          // "" = root (playlists + top-level dirs)
