@@ -175,14 +175,14 @@ Inline task tokens (in Quick-Add, Inbox, and Launcher `+`):
 | `t` / `m` / `[` / `]` (Today) | Reschedule to Today, Tomorrow, −1 day, +1 day |
 | `p` (Today / Projects) | Cycle priority (`p0`–`p3`) |
 | `c` (Today) | Toggle Completed Today section |
-| `d` / `x` / `Del` | Delete task / event / habit / goal (or un-block task from Schedule Day view) |
-| `u` | Undo recent deletion (5s window) |
+| `d` / `x` / `Del` | Delete task / subtask / milestone / event / habit / goal (or un-block task from Schedule Day view) |
+| `u` / `Ctrl+z` | Undo recent deletion (5s window) |
 | **Schedule:** `[` / `]` | Cycle `Day` / `Week` / `Routine` sub-views |
 | **Schedule Day:** `h`/`l` (`0`/`t`), `n`/`a`, `b`, `o`, `r`, `+`/`-` | Step day (jump Today), add event, time-block task, skip/restore routine block, reset override, shift ±15m |
 | **Schedule Week:** `h`/`l` (`0`/`t`), `j`/`k`, `Enter` | Step week (jump Today), pick weekday, open its Day timeline |
 | **Schedule Routine:** `g`, `a`/`n`, `e`/`Enter`, `p`, `d`/`x` | Swap Clock Blocks ↔ Mon–Sun Grid, add/edit block or cell, toggle Task/Fixed, delete/clear |
 | **Projects & Goals:** `[` / `]` | Toggle `Projects` ↔ `Goals` view |
-| **Projects:** `Shift+N`, `Shift+E`, `Shift+M`, `Shift+P`, `Shift+A`, `Shift+D`, `+`/`-` | New/Edit project (`Name [50h or 20/unit] [^YYYY-MM-DD]`), add Milestone, pin to ProgressWidget, archive, delete, step metric/hours |
+| **Projects:** `Shift+N`, `Shift+E`, `Shift+M`, `Shift+P`, `Shift+A`, `Shift+D`, `+`/`-` | New/Edit project (`Name [50h or 20/unit] [^YYYY-MM-DD]`), add Milestone (`d`/`x`/`Del` deletes focused milestone, `a` adds task to it), pin to ProgressWidget, archive, delete, step metric/hours |
 | **Goals:** `Shift+N`/`a`, `e`, `n`, `Shift+P`, `Shift+A`, `Shift+D`, `+`/`-` (`Shift` = ±5), `Space`/`o` | New/Edit goal (`Name [24/books \| YYYY-MM-DD..YYYY-MM-DD \| MM-DD] [^YYYY-MM-DD]`), note, pin to ProgressWidget, archive, delete, step numeric target, toggle/jump linked projects & habits |
 | **Habits:** `j`/`k`, `Space`/`Enter`, `l`/`→`, `h/j/k/l` (calendar), `[`/`]`, `0`, `t`, `a`/`Shift+N`, `e`, `Shift+A`, `d`/`x` | Select habit, toggle today (or focused calendar day), enter/navigate monthly calendar (`Backspace` or `h` on Mon returns to list), step/reset month, toggle today, new/edit (`Name [5/w]`), archive, delete |
 | **Inbox:** `t`, `m`, `p`, `s`, `1`–`3`, `e`, `n`, `d` | Send to Today, Tomorrow, cycle Project, time-block Today, set priority `p1`–`p3`, edit, note, delete |
@@ -297,9 +297,9 @@ Inline directives in prompt: `@clip` · `@screen` · `@watch 8s` · `@run` · `@
 | Key | Action |
 |---|---|
 | `Tab` / `Shift+Tab` | Switch settings pages |
-| `j` / `k` or `↑` / `↓` | Move between setting rows (on **Bar & Island**, stepping past the last row enters **Module order**) |
+| `j` / `k` or `↑` / `↓` | Move between setting & action rows (on **Bar & Island**, stepping past the last row enters **Module order**; on **Window Manager**, includes `Reset defaults` and `Open hypr-overrides.lua`) |
 | `h` / `l` or `←` / `→` | Step choices / sliders (`Shift` = 5× slider step) |
-| `Enter` / `Space` | Toggle switch, cycle choice, or focus text input |
+| `Enter` / `Space` | Toggle switch, cycle choice, focus text input, or trigger action row (`Reset defaults` arms on first press and confirms on second) |
 | `r` | Reset focused setting to default |
 | `Ctrl+z` | Undo recent setting reset (5s window) |
 | `m` (Bar & Island page) | Toggle focus between settings list and **Module order** |
@@ -307,7 +307,7 @@ Inline directives in prompt: `@clip` · `@screen` · `@watch 8s` · `@run` · `@
 | **In Module order:** `Space` / `Enter` | Grab or drop chip (`h/l` reorders, `j/k` or `1`–`3` switches lane) |
 | **In Module order:** `Shift+h/j/k/l` or `1`–`3` | Instant reorder or move chip to `Left` / `Center` / `Right` |
 | **In Module order:** `r` / `Shift+R` | Reset focused module's side to `auto` / reset full `barOrder` to `auto` |
-| `Esc` | Drop grabbed chip in Module order, exit text input, or close Settings |
+| `Esc` | Disarm reset confirmation, drop grabbed chip in Module order, exit text input, or close Settings |
 
 ---
 
