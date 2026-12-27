@@ -14,6 +14,10 @@ Singleton {
     property string previewPath: ""
     property string holdingPath: ""
     readonly property string activePath: holdingPath !== "" ? holdingPath : previewPath
+    // Theme snapshot captured before commit so a failed `wallpaper-theme` run can restore the old colors.
+    property var _rollbackSnap: null
+    // Guards against a superseded `applyProc` exit triggering rollback when a new commit starts.
+    property bool _replacingProc: false
 
     // Shared screen-scaled decode width so preview windows and picker neighbor preloaders
     // share the exact same QQuickPixmapCache key (avoids decoding full 4K/8K images on CPU).
@@ -41,18 +45,25 @@ Singleton {
         queryProc.running = false
         previewPath = ""
         holdingPath = ""
+        _rollbackSnap = null
     }
 
     // Holds `imgPath` on the Background layer while running `wallpaper-theme`.
     // IMPORTANT: set `holdingPath` BEFORE clearing `previewPath` so `activePath`
     // never dips to "" (which would unmap the preview window and flash the old wallpaper).
-    function commit(imgPath, args) {
+    // `rollbackSnap` (optional `Theme.snapshot()`) is restored if `wallpaper-theme` exits non-zero.
+    function commit(imgPath, args, rollbackSnap) {
         queryTimer.stop()
         holdSettleTimer.stop()
         queryProc.running = false
+        if (_rollbackSnap === null)
+            _rollbackSnap = (rollbackSnap !== undefined && rollbackSnap !== null)
+                ? rollbackSnap : Theme.snapshot()
         holdingPath = imgPath ?? ""
         previewPath = ""
+        _replacingProc = true
         applyProc.running = false
+        _replacingProc = false
         applyProc.command = args
         applyProc.running = true
         holdFallbackTimer.restart()
@@ -60,7 +71,22 @@ Singleton {
 
     Process {
         id: applyProc
-        onExited: {
+        onExited: (code, status) => {
+            if (root._replacingProc)
+                return
+            if (code !== 0 || (status !== undefined && status !== 0)) {
+                queryTimer.stop()
+                holdSettleTimer.stop()
+                holdFallbackTimer.stop()
+                queryProc.running = false
+                root.holdingPath = ""
+                if (root._rollbackSnap !== null) {
+                    Theme.restore(root._rollbackSnap)
+                    root._rollbackSnap = null
+                }
+                return
+            }
+            root._rollbackSnap = null
             if (root.holdingPath !== "")
                 queryTimer.restart()
         }
