@@ -262,7 +262,6 @@ PanelWindow {
         if (FocusMode.active)
             return
         wpPreviewTimer.stop()
-        WallpaperPreview.clearAll()
         _wpPreviewShown = ""
         _heldRepeat = false
         themeSnap = Theme.snapshot()
@@ -274,6 +273,9 @@ PanelWindow {
             themeSnap = null
             return
         }
+        WallpaperPreview.beginSession(root.wallpaperPath !== ""
+            ? root.wallpaperPath
+            : root.imageFor(root.activeSchemeId))
         Sounds.play("open-colors")
         visible = true
         morph.stop()
@@ -292,7 +294,7 @@ PanelWindow {
             root.lightMode = modeSnap
             if (themeSnap !== null)
                 Theme.restore(themeSnap)
-            WallpaperPreview.clearPreview()
+            WallpaperPreview.cancelSession()
         }
         themeSnap = null
         committed = false
@@ -571,7 +573,7 @@ PanelWindow {
         onClicked: root.close()
     }
 
-    // Pre-decode ±2 neighbor & opposite-mode wallpapers at `WallpaperPreview.decodeW`.
+    // Pre-decode ±2 neighbor & opposite-mode wallpapers at `WallpaperPreview.previewDecodeW`.
     Repeater {
         model: root.preloadPaths
         Image {
@@ -581,7 +583,7 @@ PanelWindow {
             opacity: 0
             asynchronous: true
             cache: true
-            sourceSize.width: WallpaperPreview.decodeW
+            sourceSize.width: WallpaperPreview.previewDecodeW
             source: modelData !== "" ? ("file://" + modelData) : ""
         }
     }

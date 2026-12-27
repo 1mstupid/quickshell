@@ -38,8 +38,67 @@ Scope {
             WlrLayershell.namespace: "qs-wallpaper-preview"
             mask: Region {}
 
-            readonly property string targetUrl: WallpaperPreview.activePath !== ""
-                ? ("file://" + WallpaperPreview.activePath) : ""
+            readonly property string targetPath: WallpaperPreview.activePath
+            readonly property string targetUrl: targetPath !== ""
+                ? ("file://" + targetPath) : ""
+            readonly property bool targetBlurred: WallpaperPreview.blurred
+
+            property real blurProgress: 0
+
+            NumberAnimation {
+                id: blurAnim
+                target: previewWin
+                property: "blurProgress"
+                duration: to > 0.5 ? 200 : 250
+                easing.type: Easing.OutCubic
+                onFinished: {
+                    if (previewWin.blurProgress <= 0.001 && WallpaperPreview.deblurring)
+                        WallpaperPreview.finishDeblur()
+                }
+            }
+
+            function syncBlur() {
+                if (!visible) {
+                    blurAnim.stop()
+                    blurProgress = 0
+                    return
+                }
+                if (targetBlurred) {
+                    if (blurProgress >= 0.999) {
+                        blurAnim.stop()
+                        blurProgress = 1
+                        return
+                    }
+                    blurAnim.stop()
+                    blurAnim.from = blurProgress
+                    blurAnim.to = 1
+                    blurAnim.start()
+                } else if (WallpaperPreview.deblurring) {
+                    if (blurProgress <= 0.001) {
+                        blurAnim.stop()
+                        blurProgress = 0
+                        Qt.callLater(() => WallpaperPreview.finishDeblur())
+                        return
+                    }
+                    blurAnim.stop()
+                    blurAnim.from = blurProgress
+                    blurAnim.to = 0
+                    blurAnim.start()
+                } else {
+                    blurAnim.stop()
+                    blurProgress = 0
+                }
+            }
+
+            onVisibleChanged: syncBlur()
+            onTargetBlurredChanged: syncBlur()
+
+            Connections {
+                target: WallpaperPreview
+                function onDeblurringChanged() {
+                    previewWin.syncBlur()
+                }
+            }
 
             onTargetUrlChanged: {
                 if (targetUrl === "") {
@@ -52,6 +111,7 @@ Scope {
                 if (String(nextImg.source) === targetUrl && nextImg.status === Image.Ready) {
                     nextImg.opacity = 1
                     prevImg.source = targetUrl
+                    WallpaperPreview.notifyFrameReady(targetPath)
                     return
                 }
                 // Only promote `nextImg` into `prevImg` once it has mostly settled so rapid
@@ -67,42 +127,68 @@ Scope {
                     fadeIn.restart()
             }
 
-            Image {
-                id: prevImg
+            Item {
+                id: backdrop
                 anchors.fill: parent
-                sourceSize.width: WallpaperPreview.decodeW
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                cache: true
-                smooth: true
-                source: ""
-            }
-
-            Image {
-                id: nextImg
-                anchors.fill: parent
-                sourceSize.width: WallpaperPreview.decodeW
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                cache: true
-                smooth: true
-                opacity: 0
-                source: ""
-                onStatusChanged: {
-                    if (status === Image.Ready && previewWin.targetUrl !== "")
-                        fadeIn.restart()
+                clip: true
+                // During blurred/deblurring phases, ramp opacity over the lower blur range (0..0.35)
+                // so the lower-res preview dissolves smoothly into the crisp `awww` wallpaper
+                // underneath without a sharpness pop or sharp-under-blur ghosting.
+                opacity: (WallpaperPreview.blurred || WallpaperPreview.deblurring || previewWin.blurProgress > 0.001)
+                    ? Math.min(1, previewWin.blurProgress / 0.35)
+                    : 1
+                layer.enabled: previewWin.visible && width > 0 && height > 0 && previewWin.blurProgress > 0.001
+                layer.effect: MultiEffect {
+                    blurEnabled: true
+                    blurMax: 48
+                    blur: previewWin.blurProgress
+                    autoPaddingEnabled: false
+                    paddingRect: Qt.rect(0, 0, 0, 0)
                 }
-                NumberAnimation {
-                    id: fadeIn
-                    target: nextImg
-                    property: "opacity"
-                    from: 0
-                    to: 1
-                    duration: 90
-                    easing.type: Easing.OutCubic
-                    onFinished: {
-                        if (previewWin.targetUrl !== "")
-                            prevImg.source = nextImg.source
+
+                Image {
+                    id: prevImg
+                    anchors.fill: parent
+                    sourceSize.width: WallpaperPreview.previewDecodeW
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    cache: true
+                    smooth: true
+                    source: ""
+                }
+
+                Image {
+                    id: nextImg
+                    anchors.fill: parent
+                    sourceSize.width: WallpaperPreview.previewDecodeW
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    cache: true
+                    smooth: true
+                    opacity: 0
+                    source: ""
+                    onStatusChanged: {
+                        if (previewWin.targetUrl === "")
+                            return
+                        if (status === Image.Ready)
+                            fadeIn.restart()
+                        else if (status === Image.Error)
+                            WallpaperPreview.notifyFrameReady(previewWin.targetPath)
+                    }
+                    NumberAnimation {
+                        id: fadeIn
+                        target: nextImg
+                        property: "opacity"
+                        from: 0
+                        to: 1
+                        duration: 90
+                        easing.type: Easing.OutCubic
+                        onFinished: {
+                            if (previewWin.targetUrl !== "") {
+                                prevImg.source = nextImg.source
+                                WallpaperPreview.notifyFrameReady(previewWin.targetPath)
+                            }
+                        }
                     }
                 }
             }
@@ -549,7 +635,6 @@ Scope {
         if (FocusMode.active)
             return
         previewTimer.stop()
-        WallpaperPreview.clearAll()
         _previewPath = ""
         _heldRepeat = false
         _warmAllThumbs = false
@@ -564,6 +649,9 @@ Scope {
             themeSnap = null
             return
         }
+        WallpaperPreview.beginSession(root.currentPath !== ""
+            ? root.currentPath
+            : (root.shown[root.currentIndex] ?? ""))
         Sounds.play("open")
         visible = true
         morph.stop()
@@ -584,7 +672,7 @@ Scope {
             root.lightMode = modeSnap
             if (themeSnap !== null)
                 Theme.restore(themeSnap)
-            WallpaperPreview.clearPreview()
+            WallpaperPreview.cancelSession()
         }
         themeSnap = null
         committed = false
@@ -869,7 +957,7 @@ Scope {
         onClicked: root.close()
     }
 
-    // Invisible 1x1 neighbor preloaders (±2 each side) sharing `WallpaperPreview.decodeW` so
+    // Invisible 1x1 neighbor preloaders (±2 each side) sharing `WallpaperPreview.previewDecodeW` so
     // QQuickPixmapCache already holds nearby wallpapers decoded before the next arrow press.
     Repeater {
         model: root.preloadPaths
@@ -880,7 +968,7 @@ Scope {
             opacity: 0
             asynchronous: true
             cache: true
-            sourceSize.width: WallpaperPreview.decodeW
+            sourceSize.width: WallpaperPreview.previewDecodeW
             source: modelData !== "" ? ("file://" + modelData) : ""
         }
     }
