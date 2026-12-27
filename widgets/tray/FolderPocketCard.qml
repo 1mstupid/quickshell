@@ -32,7 +32,7 @@ Item {
     height: 112
 
     readonly property bool isShelf: kind === "shelf"
-    readonly property bool hovered: cardMa.containsMouse || actionMa.containsMouse
+    readonly property bool hovered: cardMa.containsMouse
     readonly property bool dropHot: dropArea.containsDrag
     readonly property string heroPath: previews && previews.length > 0 ? previews[0] : ""
     readonly property bool heroIsImage: heroPath !== "" && TrayService.isImagePath(heroPath)
@@ -369,7 +369,7 @@ Item {
                 anchors.left: parent.left
                 anchors.leftMargin: 11
                 anchors.right: parent.right
-                anchors.rightMargin: 40
+                anchors.rightMargin: 11
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 11
                 spacing: 2
@@ -483,44 +483,6 @@ Item {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: card.activated()
-        }
-
-        // Bottom-right circular `↗` action button (open folder externally, or copy all shelf items)
-        Rectangle {
-            id: extBtn
-            anchors.right: parent.right
-            anchors.rightMargin: 9
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 9
-            width: 24
-            height: 24
-            radius: Theme.full(width)
-            color: actionMa.containsMouse
-                ? Theme.accent
-                : (Theme.light ? Qt.alpha(Theme.fg, 0.12) : Qt.alpha(Theme.fg, 0.14))
-            border.width: Theme.bw(1)
-            border.color: actionMa.containsMouse ? Theme.accent : Theme.surfaceBorder
-            Behavior on color { ColorAnimation { duration: 120 } }
-
-            Accessible.role: Accessible.Button
-            Accessible.name: card.isShelf ? ("Copy all files in " + card.title) : ("Open " + card.title + " in file manager")
-
-            Text {
-                anchors.centerIn: parent
-                text: card.isShelf ? "󰆏" : "󰁜"
-                color: actionMa.containsMouse ? Theme.onAccent : Theme.fg
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fs(12)
-            }
-
-            MouseArea {
-                id: actionMa
-                anchors.fill: parent
-                anchors.margins: -3
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: card.secondaryAction()
-            }
         }
 
         DropArea {

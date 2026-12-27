@@ -84,14 +84,13 @@ PanelWindow {
     property var selectedMap: ({})
     property int selectAnchor: -1
 
-    // Inline popovers: "" | "add" | "send" | "sort"
+    // Inline popovers: "" | "add" | "send"
     property string popover: ""
     property string addMode: "folder"      // "folder" | "shelf"
     property int addSuggestIndex: 0
     property bool addSuggestPicked: false
     property int sendTargetIndex: 0
     property bool sendMoveMode: false
-    property int sortMenuIndex: 1
 
     // Two-tap destructive arming (trash real files / unpin folder / delete shelf)
     property string armedKind: ""          // "" | "trash" | "card"
@@ -608,17 +607,6 @@ PanelWindow {
         Qt.callLater(() => sendKeyHost.forceActiveFocus())
     }
 
-    function openSortPopover() {
-        disarm()
-        sortMenuIndex = sortIndex
-        popover = (popover === "sort") ? "" : "sort"
-        Sounds.play("toggle")
-        if (popover === "sort")
-            Qt.callLater(() => sortKeyHost.forceActiveFocus())
-        else
-            keyHost.forceActiveFocus()
-    }
-
     function closePopover() {
         popover = ""
         TrayService.clearDirCompletions()
@@ -779,7 +767,7 @@ PanelWindow {
                     armedKind = "card"
                     armedTarget = "drops"
                     armTimer.restart()
-                    showStatus("Press D or Del again to clear Drops", false)
+                    showStatus("Press Shift+D again to clear Drops", false)
                     Sounds.play("toggle")
                 }
                 return
@@ -816,8 +804,8 @@ PanelWindow {
             armedKind = "trash"
             armedTarget = sig
             armTimer.restart()
-            const msg = paths.length === 1 ? ("Trash " + TrayService.nameOf(paths[0]) + "? Press D or Del again")
-                : ("Trash " + paths.length + " items? Press D or Del again")
+            const msg = paths.length === 1 ? ("Trash " + TrayService.nameOf(paths[0]) + "? Press Shift+D again")
+                : ("Trash " + paths.length + " items? Press Shift+D again")
             showStatus(msg, true)
             Sounds.play("toggle")
         }
@@ -918,19 +906,22 @@ PanelWindow {
                     return
                 }
                 if (plain && key === Qt.Key_C) {
-                    TrayService.clearClipboard(false)
+                    if (!event.isAutoRepeat)
+                        TrayService.clearClipboard(false)
                     event.accepted = true
                     return
                 }
 
                 // Stage to Drops (`d` or `^d`); Remove / Trash (`Shift+D` or `Delete`)
                 if ((plain && key === Qt.Key_D) || (ctrl && !shift && key === Qt.Key_D)) {
-                    root.triggerStageDrops()
+                    if (!event.isAutoRepeat)
+                        root.triggerStageDrops()
                     event.accepted = true
                     return
                 }
                 if ((shift && !ctrl && key === Qt.Key_D) || key === Qt.Key_Delete) {
-                    root.triggerRemoveOrTrash()
+                    if (!event.isAutoRepeat)
+                        root.triggerRemoveOrTrash()
                     event.accepted = true
                     return
                 }
@@ -1231,37 +1222,24 @@ PanelWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 8
 
-                        // Pin / dock grip button (`⋮⋮`)
+                        // Pinned state indicator
                         Rectangle {
                             id: pinBtn
+                            visible: TrayService.pinned
                             anchors.verticalCenter: parent.verticalCenter
                             width: 24
                             height: 24
                             radius: Theme.r(7)
-                            color: TrayService.pinned
-                                ? Qt.alpha(Theme.accent, 0.22)
-                                : pinMa.containsMouse ? Qt.alpha(Theme.fg, 0.10) : "transparent"
-                            border.width: TrayService.pinned ? Theme.bw(1) : 0
+                            color: Qt.alpha(Theme.accent, 0.22)
+                            border.width: Theme.bw(1)
                             border.color: Qt.alpha(Theme.accent, 0.65)
-                            Behavior on color { ColorAnimation { duration: 120 } }
-
-                            Accessible.role: Accessible.Button
-                            Accessible.name: TrayService.pinned ? "Unpin Tray panel" : "Pin Tray panel to screen edge"
 
                             Text {
                                 anchors.centerIn: parent
-                                text: TrayService.pinned ? "󰐃" : "󰇙"
-                                color: TrayService.pinned ? Theme.accent : (pinMa.containsMouse ? Theme.fg : Theme.fgMuted)
+                                text: "󰐃"
+                                color: Theme.accent
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fs(14)
-                            }
-
-                            MouseArea {
-                                id: pinMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: TrayService.togglePin()
                             }
                         }
 
@@ -1285,38 +1263,11 @@ PanelWindow {
                             }
                         }
 
-                        // Drill-in Back + Breadcrumbs
+                        // Drill-in Breadcrumbs
                         Row {
                             visible: root.inView
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 5
-
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 24
-                                height: 24
-                                radius: Theme.full(width)
-                                color: backMa.containsMouse ? Qt.alpha(Theme.fg, 0.12) : Qt.alpha(Theme.fg, 0.06)
-
-                                Accessible.role: Accessible.Button
-                                Accessible.name: "Back to Tray overview"
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "󰅁"
-                                    color: Theme.fg
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fs(13)
-                                }
-
-                                MouseArea {
-                                    id: backMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.goBack()
-                                }
-                            }
 
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1399,7 +1350,7 @@ PanelWindow {
                         }
                     }
 
-                    // Right: Search pill + 4 compact action buttons (`+`, folder, media filter, sort/options)
+                    // Right: Search pill + active media-only state badge
                     Row {
                         id: rightControls
                         anchors.right: parent.right
@@ -1432,7 +1383,7 @@ PanelWindow {
                                 id: searchInput
                                 anchors.left: searchIcon.right
                                 anchors.leftMargin: 6
-                                anchors.right: clearSearchBtn.visible ? clearSearchBtn.left : parent.right
+                                anchors.right: parent.right
                                 anchors.rightMargin: 8
                                 anchors.verticalCenter: parent.verticalCenter
                                 clip: true
@@ -1498,160 +1449,25 @@ PanelWindow {
                                 font.family: Theme.fontFamilySans
                                 font.pixelSize: Theme.fs(11)
                             }
-
-                            Text {
-                                id: clearSearchBtn
-                                visible: searchInput.text !== ""
-                                anchors.right: parent.right
-                                anchors.rightMargin: 8
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "󰅖"
-                                color: Theme.fgMuted
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(10)
-                                MouseArea {
-                                    anchors.fill: parent
-                                    anchors.margins: -4
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        searchInput.text = ""
-                                        keyHost.forceActiveFocus()
-                                    }
-                                }
-                            }
                         }
 
-                        // Button 1: `+` Pin folder / New Drop shelf
+                        // Active Media-only filter state badge
                         Rectangle {
+                            visible: root.mediaOnly
                             anchors.verticalCenter: parent.verticalCenter
                             width: 26
                             height: 26
                             radius: Theme.full(width)
-                            color: root.popover === "add" ? Theme.accent
-                                : addBtnMa.containsMouse ? Qt.alpha(Theme.fg, 0.14) : Qt.alpha(Theme.fg, 0.08)
+                            color: Theme.accent
                             border.width: Theme.bw(1)
-                            border.color: root.popover === "add" ? Theme.accent : Theme.surfaceBorder
-                            Behavior on color { ColorAnimation { duration: 110 } }
-
-                            Accessible.role: Accessible.Button
-                            Accessible.name: "Pin folder or create Drop shelf"
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: "󰐕"
-                                color: root.popover === "add" ? Theme.onAccent : Theme.fg
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(13)
-                            }
-                            MouseArea {
-                                id: addBtnMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.popover === "add" ? root.closePopover() : root.openAddPopover("folder")
-                            }
-                        }
-
-                        // Button 2: Open current/focused folder externally
-                        Rectangle {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 26
-                            height: 26
-                            radius: Theme.full(width)
-                            color: dirBtnMa.containsMouse ? Qt.alpha(Theme.fg, 0.14) : Qt.alpha(Theme.fg, 0.08)
-                            border.width: Theme.bw(1)
-                            border.color: Theme.surfaceBorder
-                            Behavior on color { ColorAnimation { duration: 110 } }
-
-                            Accessible.role: Accessible.Button
-                            Accessible.name: "Open folder in file manager"
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: "󰉋"
-                                color: Theme.fg
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(12)
-                            }
-                            MouseArea {
-                                id: dirBtnMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    if (root.inView && root.activeCard.kind === "folder" && root.dirTrail.length > 0)
-                                        TrayService.openExternal(root.dirTrail[root.dirTrail.length - 1])
-                                    else if (!root.inView && root.folderIndex < root.shownCards.length)
-                                        root.secondaryActionForCard(root.shownCards[root.folderIndex])
-                                    else
-                                        root.openAddPopover("folder")
-                                }
-                            }
-                        }
-
-                        // Button 3: Toggle Media-only filter (images & videos)
-                        Rectangle {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 26
-                            height: 26
-                            radius: Theme.full(width)
-                            color: root.mediaOnly ? Theme.accent
-                                : mediaBtnMa.containsMouse ? Qt.alpha(Theme.fg, 0.14) : Qt.alpha(Theme.fg, 0.08)
-                            border.width: Theme.bw(1)
-                            border.color: root.mediaOnly ? Theme.accent : Theme.surfaceBorder
-                            Behavior on color { ColorAnimation { duration: 110 } }
-
-                            Accessible.role: Accessible.Button
-                            Accessible.name: root.mediaOnly ? "Show all file types" : "Show media files only"
+                            border.color: Theme.accent
 
                             Text {
                                 anchors.centerIn: parent
                                 text: "󰋩"
-                                color: root.mediaOnly ? Theme.onAccent : Theme.fg
+                                color: Theme.onAccent
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fs(12)
-                            }
-                            MouseArea {
-                                id: mediaBtnMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    root.mediaOnly = !root.mediaOnly
-                                    Sounds.play("toggle")
-                                    root.showStatus(root.mediaOnly ? "Media files only" : "All file types", false)
-                                }
-                            }
-                        }
-
-                        // Button 4: Sort & options popover
-                        Rectangle {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 26
-                            height: 26
-                            radius: Theme.full(width)
-                            color: root.popover === "sort" ? Theme.accent
-                                : sortBtnMa.containsMouse ? Qt.alpha(Theme.fg, 0.14) : Qt.alpha(Theme.fg, 0.08)
-                            border.width: Theme.bw(1)
-                            border.color: root.popover === "sort" ? Theme.accent : Theme.surfaceBorder
-                            Behavior on color { ColorAnimation { duration: 110 } }
-
-                            Accessible.role: Accessible.Button
-                            Accessible.name: "Sort and Tray options"
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: "󰒓"
-                                color: root.popover === "sort" ? Theme.onAccent : Theme.fg
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(12)
-                            }
-                            MouseArea {
-                                id: sortBtnMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.openSortPopover()
                             }
                         }
                     }
@@ -1963,7 +1779,7 @@ PanelWindow {
                     anchors.bottom: parent.bottom
                     spacing: 6
 
-                    // Selection Action Bar (appears only while >= 1 file is selected)
+                    // Selection State Bar (appears while >= 1 file is selected)
                     Rectangle {
                         visible: root.hasSelection
                         width: parent.width
@@ -1971,14 +1787,15 @@ PanelWindow {
                         radius: Theme.r(12)
                         color: Theme.softSkin ? Theme.surfaceElevated : Qt.alpha(Theme.fg, 0.08)
                         border.width: Theme.bw(1)
-                        border.color: Qt.alpha(Theme.accent, 0.4)
+                        border.color: root.armedKind === "trash" ? Theme.alert : Qt.alpha(Theme.accent, 0.4)
 
-                        // Left: count + All + Clear
                         Row {
                             anchors.left: parent.left
                             anchors.leftMargin: 8
+                            anchors.right: selArmedBadge.visible ? selArmedBadge.left : parent.right
+                            anchors.rightMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 7
+                            spacing: 8
 
                             Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
@@ -2001,262 +1818,40 @@ PanelWindow {
 
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "All"
-                                color: allSelMa.containsMouse ? Theme.fg : Theme.fgMuted
+                                width: Math.max(40, parent.width - selCountLbl.implicitWidth - 20)
+                                elide: Text.ElideMiddle
+                                textFormat: Text.PlainText
+                                text: {
+                                    const list = root.selectedList
+                                    if (!list || list.length === 0) return ""
+                                    const first = TrayService.nameOf(list[0])
+                                    return list.length === 1 ? first : (first + "  +" + (list.length - 1) + " more")
+                                }
+                                color: Theme.fgMuted
                                 font.family: Theme.fontFamilySans
-                                font.pixelSize: Theme.fs(10)
-                                MouseArea {
-                                    id: allSelMa
-                                    anchors.fill: parent
-                                    anchors.margins: -4
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.selectAllVisible()
-                                }
-                            }
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "󰅖"
-                                color: clrSelMa.containsMouse ? Theme.fg : Theme.fgFaint
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(10)
-                                MouseArea {
-                                    id: clrSelMa
-                                    anchors.fill: parent
-                                    anchors.margins: -4
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.clearSelection()
-                                }
+                                font.pixelSize: Theme.fs(10.5)
                             }
                         }
 
-                        // Right: Batch action pills (Drag handle, Copy, Drops, Send to, Taildrop, Remove/Trash)
-                        Row {
+                        Rectangle {
+                            id: selArmedBadge
+                            visible: root.armedKind === "trash"
                             anchors.right: parent.right
                             anchors.rightMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 5
+                            height: 22
+                            width: rmBtnLbl.implicitWidth + 14
+                            radius: Theme.full(height)
+                            color: Theme.alert
 
-                            // Multi-file drag handle pill (mouse convenience)
-                            Rectangle {
-                                id: batchDragPill
-                                anchors.verticalCenter: parent.verticalCenter
-                                height: 24
-                                width: 26
-                                radius: Theme.full(height)
-                                color: batchDrag.active ? Theme.accent : Qt.alpha(Theme.fg, 0.09)
-                                border.width: Theme.bw(1)
-                                border.color: Theme.surfaceBorder
-
-                                DragHandler {
-                                    id: batchDrag
-                                    target: null
-                                    onActiveChanged: root.draggingOut = active
-                                }
-                                Drag.active: batchDrag.active
-                                Drag.dragType: Drag.Automatic
-                                Drag.supportedActions: Qt.CopyAction | Qt.MoveAction
-                                Drag.mimeData: ({
-                                    "text/uri-list": root.selectedList.map(TrayService.fileUrl).join("\r\n") + "\r\n"
-                                })
-                                Drag.hotSpot.x: width / 2
-                                Drag.hotSpot.y: height / 2
-
-                                Text {
-                                    id: batchDragLbl
-                                    anchors.centerIn: parent
-                                    text: "󰇙"
-                                    color: batchDrag.active ? Theme.onAccent : Theme.fgMuted
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fs(12)
-                                }
-                            }
-
-                            // Primary action: Yank (`y`) — stages copy register + syncs URI clipboard
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                height: 24
-                                width: copyBtnLbl.implicitWidth + 16
-                                radius: Theme.full(height)
-                                color: copyBtnMa.containsMouse ? Qt.lighter(Theme.accent, 1.08) : Theme.accent
-
-                                Accessible.role: Accessible.Button
-                                Accessible.name: "Yank selected files"
-
-                                Text {
-                                    id: copyBtnLbl
-                                    anchors.centerIn: parent
-                                    text: "󰆏 Yank"
-                                    color: Theme.onAccent
-                                    font.family: Theme.fontFamilySans
-                                    font.pixelSize: Theme.fs(10)
-                                    font.weight: Font.DemiBold
-                                }
-                                MouseArea {
-                                    id: copyBtnMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.triggerYankOrCut("copy")
-                                }
-                            }
-
-                            // Cut (`x`) — stages move register
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                height: 24
-                                width: cutBtnLbl.implicitWidth + 14
-                                radius: Theme.full(height)
-                                color: cutBtnMa.containsMouse ? Qt.alpha(Theme.alert, 0.22) : Qt.alpha(Theme.fg, 0.09)
-                                border.width: Theme.bw(1)
-                                border.color: Theme.surfaceBorder
-
-                                Accessible.role: Accessible.Button
-                                Accessible.name: "Cut selected files to move"
-
-                                Text {
-                                    id: cutBtnLbl
-                                    anchors.centerIn: parent
-                                    text: "󰆐 Cut"
-                                    color: Theme.fg
-                                    font.family: Theme.fontFamilySans
-                                    font.pixelSize: Theme.fs(10)
-                                }
-                                MouseArea {
-                                    id: cutBtnMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.triggerYankOrCut("cut")
-                                }
-                            }
-
-                            // Stage to Drops (`d`) — hidden when already inside Drops
-                            Rectangle {
-                                visible: !(root.inView && root.activeCard && root.activeCard.id === "drops")
-                                anchors.verticalCenter: parent.verticalCenter
-                                height: 24
-                                width: dropBtnLbl.implicitWidth + 14
-                                radius: Theme.full(height)
-                                color: dropBtnMa.containsMouse ? Qt.alpha(Theme.fg, 0.16) : Qt.alpha(Theme.fg, 0.09)
-                                border.width: Theme.bw(1)
-                                border.color: Theme.surfaceBorder
-
-                                Accessible.role: Accessible.Button
-                                Accessible.name: "Stage selected files in Drops"
-
-                                Text {
-                                    id: dropBtnLbl
-                                    anchors.centerIn: parent
-                                    text: "→ Drops"
-                                    color: Theme.fg
-                                    font.family: Theme.fontFamilySans
-                                    font.pixelSize: Theme.fs(10)
-                                }
-                                MouseArea {
-                                    id: dropBtnMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.triggerStageDrops()
-                                }
-                            }
-
-                            // Send to folder / shelf (`m`)
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                height: 24
-                                width: sendBtnLbl.implicitWidth + 14
-                                radius: Theme.full(height)
-                                color: sendBtnMa.containsMouse ? Qt.alpha(Theme.fg, 0.16) : Qt.alpha(Theme.fg, 0.09)
-                                border.width: Theme.bw(1)
-                                border.color: Theme.surfaceBorder
-
-                                Accessible.role: Accessible.Button
-                                Accessible.name: "Copy or move selected files to a folder or shelf"
-
-                                Text {
-                                    id: sendBtnLbl
-                                    anchors.centerIn: parent
-                                    text: "Send"
-                                    color: Theme.fg
-                                    font.family: Theme.fontFamilySans
-                                    font.pixelSize: Theme.fs(10)
-                                }
-                                MouseArea {
-                                    id: sendBtnMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.openSendPopover()
-                                }
-                            }
-
-                            // Taildrop (`t`)
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                height: 24
-                                width: tdBtnLbl.implicitWidth + 14
-                                radius: Theme.full(height)
-                                color: tdBtnMa.containsMouse ? Qt.alpha(Theme.fg, 0.16) : Qt.alpha(Theme.fg, 0.09)
-                                border.width: Theme.bw(1)
-                                border.color: Theme.surfaceBorder
-
-                                Accessible.role: Accessible.Button
-                                Accessible.name: "Send selected files via Taildrop"
-
-                                Text {
-                                    id: tdBtnLbl
-                                    anchors.centerIn: parent
-                                    text: "Taildrop"
-                                    color: Theme.fg
-                                    font.family: Theme.fontFamilySans
-                                    font.pixelSize: Theme.fs(10)
-                                }
-                                MouseArea {
-                                    id: tdBtnMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.triggerTaildrop()
-                                }
-                            }
-
-                            // Remove from shelf / Trash real files (`x`)
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                height: 24
-                                width: rmBtnLbl.implicitWidth + 14
-                                radius: Theme.full(height)
-                                readonly property bool isTrashArmed: root.armedKind === "trash"
-                                color: isTrashArmed ? Theme.alert
-                                    : rmBtnMa.containsMouse ? Qt.alpha(Theme.alert, 0.22) : Qt.alpha(Theme.fg, 0.09)
-                                border.width: Theme.bw(1)
-                                border.color: isTrashArmed ? Theme.alert : Theme.surfaceBorder
-
-                                Accessible.role: Accessible.Button
-                                Accessible.name: (root.inView && root.activeCard && root.activeCard.kind === "shelf")
-                                    ? "Remove selected items from shelf" : "Move selected files to Trash"
-
-                                Text {
-                                    id: rmBtnLbl
-                                    anchors.centerIn: parent
-                                    text: parent.isTrashArmed ? "Confirm"
-                                        : (root.inView && root.activeCard && root.activeCard.kind === "shelf") ? "Remove" : "Trash"
-                                    color: parent.isTrashArmed ? Theme.onAlert : Theme.fg
-                                    font.family: Theme.fontFamilySans
-                                    font.pixelSize: Theme.fs(10)
-                                    font.weight: parent.isTrashArmed ? Font.DemiBold : Font.Normal
-                                }
-                                MouseArea {
-                                    id: rmBtnMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.triggerRemoveOrTrash()
-                                }
+                            Text {
+                                id: rmBtnLbl
+                                anchors.centerIn: parent
+                                text: "Confirm trash"
+                                color: Theme.onAlert
+                                font.family: Theme.fontFamilySans
+                                font.pixelSize: Theme.fs(10)
+                                font.weight: Font.DemiBold
                             }
                         }
                     }
@@ -2287,7 +1882,7 @@ PanelWindow {
                         Row {
                             anchors.left: parent.left
                             anchors.leftMargin: 8
-                            anchors.right: clipBarRight.left
+                            anchors.right: clipBarRight.visible ? clipBarRight.left : parent.right
                             anchors.rightMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 7
@@ -2329,64 +1924,17 @@ PanelWindow {
                             }
                         }
 
-                        Row {
+                        Text {
                             id: clipBarRight
+                            visible: clipBar.dest !== null
                             anchors.right: parent.right
-                            anchors.rightMargin: 8
+                            anchors.rightMargin: 10
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 6
-
-                            Rectangle {
-                                visible: clipBar.dest !== null
-                                anchors.verticalCenter: parent.verticalCenter
-                                height: 22
-                                width: pasteBtnLbl.implicitWidth + 14
-                                radius: Theme.full(height)
-                                color: clipBar.isCut
-                                    ? (pasteBtnMa.containsMouse ? Qt.lighter(Theme.alert, 1.08) : Theme.alert)
-                                    : (pasteBtnMa.containsMouse ? Qt.lighter(Theme.green, 1.08) : Theme.green)
-
-                                Text {
-                                    id: pasteBtnLbl
-                                    anchors.centerIn: parent
-                                    text: clipBar.dest
-                                        ? ((clipBar.isCut ? "Move to " : "Paste in ") + clipBar.dest.name)
-                                        : "Paste"
-                                    color: clipBar.isCut ? Theme.onAlert : Theme.onAccent
-                                    font.family: Theme.fontFamilySans
-                                    font.pixelSize: Theme.fs(10)
-                                    font.weight: Font.DemiBold
-                                }
-                                MouseArea {
-                                    id: pasteBtnMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.triggerPaste()
-                                }
-                            }
-
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 20
-                                height: 20
-                                radius: Theme.full(width)
-                                color: clrClipMa.containsMouse ? Qt.alpha(Theme.fg, 0.14) : "transparent"
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "󰅖"
-                                    color: clrClipMa.containsMouse ? Theme.fg : Theme.fgMuted
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fs(10)
-                                }
-                                MouseArea {
-                                    id: clrClipMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: TrayService.clearClipboard(false)
-                                }
-                            }
+                            text: clipBar.dest ? ("→ " + clipBar.dest.name) : ""
+                            color: clipBar.isCut ? Theme.alert : Theme.green
+                            font.family: Theme.fontFamilySans
+                            font.pixelSize: Theme.fs(10)
+                            font.weight: Font.Medium
                         }
                     }
 
@@ -2587,6 +2135,10 @@ PanelWindow {
                                             Sounds.play("slide")
                                             event.accepted = true
                                         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                                            if (event.isAutoRepeat) {
+                                                event.accepted = true
+                                                return
+                                            }
                                             const raw = text.trim()
                                             if (typing) {
                                                 if (comps.length > 0 && (root.addSuggestPicked || !raw.endsWith("/"))) {
@@ -2772,6 +2324,10 @@ PanelWindow {
                                             root.closePopover()
                                             event.accepted = true
                                         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                                            if (event.isAutoRepeat) {
+                                                event.accepted = true
+                                                return
+                                            }
                                             if (text.trim() !== "") {
                                                 TrayService.createShelf(text.trim())
                                                 root.closePopover()
@@ -2835,12 +2391,14 @@ PanelWindow {
                                 Sounds.play("slide")
                                 event.accepted = true
                             } else if (k === Qt.Key_Return || k === Qt.Key_Enter) {
-                                root.executeSendToTarget(root.allCards[root.sendTargetIndex], move)
+                                if (!event.isAutoRepeat)
+                                    root.executeSendToTarget(root.allCards[root.sendTargetIndex], move)
                                 event.accepted = true
                             } else if (k >= Qt.Key_1 && k <= Qt.Key_9) {
                                 const idx = k - Qt.Key_1
                                 if (idx < root.allCards.length) {
-                                    root.executeSendToTarget(root.allCards[idx], move)
+                                    if (!event.isAutoRepeat)
+                                        root.executeSendToTarget(root.allCards[idx], move)
                                     event.accepted = true
                                 }
                             }
@@ -2916,191 +2474,6 @@ PanelWindow {
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: mouse => root.executeSendToTarget(modelData, (mouse.modifiers & Qt.ShiftModifier) !== 0)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 5c. Sort & Options Popover (gear button)
-                Rectangle {
-                    id: sortPopover
-                    z: 25
-                    visible: root.popover === "sort"
-                    anchors.right: parent.right
-                    anchors.top: topBar.bottom
-                    anchors.topMargin: 6
-                    width: 190
-                    height: sortCol.implicitHeight + 16
-                    radius: Theme.r(12)
-                    color: Theme.surfaceBg
-                    border.width: Theme.bw(1)
-                    border.color: Theme.surfaceBorderStrong
-
-                    MouseArea { anchors.fill: parent }
-
-                    Item {
-                        id: sortKeyHost
-                        Keys.onPressed: event => {
-                            if (root.popover !== "sort")
-                                return
-                            if (event.key === Qt.Key_Escape) {
-                                root.closePopover()
-                                event.accepted = true
-                            } else if (event.key === Qt.Key_Up || event.key === Qt.Key_K) {
-                                root.sortMenuIndex = (root.sortMenuIndex - 1 + TraySort.MODES.length) % TraySort.MODES.length
-                                Sounds.play("slide")
-                                event.accepted = true
-                            } else if (event.key === Qt.Key_Down || event.key === Qt.Key_J) {
-                                root.sortMenuIndex = (root.sortMenuIndex + 1) % TraySort.MODES.length
-                                Sounds.play("slide")
-                                event.accepted = true
-                            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                                root.sortIndex = root.sortMenuIndex
-                                root.showStatus("Sort: " + TraySort.MODES[root.sortIndex].label, false)
-                                root.closePopover()
-                                event.accepted = true
-                            } else if (event.key === Qt.Key_R && event.modifiers === Qt.NoModifier) {
-                                TrayService.scanAll()
-                                if (root.inView && root.activeCard.kind === "folder" && root.dirTrail.length > 0)
-                                    TrayService.listDir(root.dirTrail[root.dirTrail.length - 1])
-                                root.showStatus("Refreshed", false)
-                                root.closePopover()
-                                event.accepted = true
-                            } else if (event.key === Qt.Key_C && event.modifiers === Qt.NoModifier && TrayService.dropsCount > 0) {
-                                const prev = TrayService.clearShelf("drops")
-                                if (prev.length > 0)
-                                    root.pushUndo({ kind: "shelfItems", shelfId: "drops", items: prev, label: "Cleared Drops" })
-                                root.closePopover()
-                                event.accepted = true
-                            }
-                        }
-                    }
-
-                    Column {
-                        id: sortCol
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.margins: 8
-                        spacing: 3
-
-                        Text {
-                            leftPadding: 6
-                            text: "Sort folder files by"
-                            color: Theme.fgFaint
-                            font.family: Theme.fontFamilySans
-                            font.pixelSize: Theme.fs(10)
-                        }
-
-                        Repeater {
-                            model: TraySort.MODES
-                            delegate: Rectangle {
-                                required property int index
-                                required property var modelData
-                                readonly property bool active: root.sortIndex === index
-                                readonly property bool focused: root.sortMenuIndex === index
-                                width: sortCol.width
-                                height: 24
-                                radius: Theme.r(7)
-                                color: focused ? Qt.alpha(Theme.accent, 0.20)
-                                    : sortOptMa.containsMouse ? Qt.alpha(Theme.fg, 0.08) : "transparent"
-
-                                Text {
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: 8
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: modelData.label.charAt(0).toUpperCase() + modelData.label.slice(1)
-                                    color: active ? Theme.accent : Theme.fg
-                                    font.family: Theme.fontFamilySans
-                                    font.pixelSize: Theme.fs(11)
-                                    font.weight: active ? Font.DemiBold : Font.Normal
-                                }
-                                Text {
-                                    visible: active
-                                    anchors.right: parent.right
-                                    anchors.rightMargin: 8
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: "󰄬"
-                                    color: Theme.accent
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fs(11)
-                                }
-                                MouseArea {
-                                    id: sortOptMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        root.sortIndex = index
-                                        Sounds.play("toggle")
-                                        root.showStatus("Sort: " + modelData.label, false)
-                                        root.closePopover()
-                                    }
-                                }
-                            }
-                        }
-
-                        Rectangle {
-                            width: parent.width
-                            height: 1
-                            color: Theme.surfaceBorder
-                        }
-
-                        Rectangle {
-                            width: sortCol.width
-                            height: 24
-                            radius: Theme.r(7)
-                            color: refreshOptMa.containsMouse ? Qt.alpha(Theme.fg, 0.08) : "transparent"
-                            Text {
-                                anchors.left: parent.left
-                                anchors.leftMargin: 8
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "󰑐  Refresh folders"
-                                color: Theme.fg
-                                font.family: Theme.fontFamilySans
-                                font.pixelSize: Theme.fs(11)
-                            }
-                            MouseArea {
-                                id: refreshOptMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    TrayService.scanAll()
-                                    if (root.inView && root.activeCard.kind === "folder" && root.dirTrail.length > 0)
-                                        TrayService.listDir(root.dirTrail[root.dirTrail.length - 1])
-                                    root.showStatus("Refreshed", false)
-                                    root.closePopover()
-                                }
-                            }
-                        }
-
-                        Rectangle {
-                            visible: TrayService.dropsCount > 0
-                            width: sortCol.width
-                            height: 24
-                            radius: Theme.r(7)
-                            color: clearDropsMa.containsMouse ? Qt.alpha(Theme.alert, 0.16) : "transparent"
-                            Text {
-                                anchors.left: parent.left
-                                anchors.leftMargin: 8
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "󰆴  Clear Drops (" + TrayService.dropsCount + ")"
-                                color: Theme.alert
-                                font.family: Theme.fontFamilySans
-                                font.pixelSize: Theme.fs(11)
-                            }
-                            MouseArea {
-                                id: clearDropsMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    const prev = TrayService.clearShelf("drops")
-                                    if (prev.length > 0)
-                                        root.pushUndo({ kind: "shelfItems", shelfId: "drops", items: prev, label: "Cleared Drops" })
-                                    root.closePopover()
                                 }
                             }
                         }

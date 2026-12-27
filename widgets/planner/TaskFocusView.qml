@@ -216,14 +216,16 @@ Item {
             return false
         const k = event.key
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+        const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
 
         if (k === Qt.Key_Backspace) {
             Planner.closeTask()
             Sounds.play("slide")
             return true
         }
-        if (k === Qt.Key_U && Planner.canUndo) {
-            Planner.undo()
+        if (((!ctrl && !shift && k === Qt.Key_U) || (ctrl && !shift && k === Qt.Key_Z)) && Planner.canUndo) {
+            if (!event.isAutoRepeat)
+                Planner.undo()
             return true
         }
         if (k === Qt.Key_A || k === Qt.Key_Slash) {
@@ -326,6 +328,7 @@ Item {
                     return true
                 }
                 if (k === Qt.Key_D || k === Qt.Key_X || k === Qt.Key_Delete) {
+                    if (event.isAutoRepeat) return true
                     Planner.removeSubtask(sub.id, task.id)
                     return true
                 }
@@ -367,28 +370,6 @@ Item {
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 6
-
-                Rectangle {
-                    width: backRow.implicitWidth + 14
-                    height: 22
-                    radius: Theme.r(7)
-                    color: Qt.alpha(Theme.fg, backMa.containsMouse ? 0.14 : 0.07)
-
-                    Row {
-                        id: backRow
-                        anchors.centerIn: parent
-                        spacing: 4
-                        Text { text: "‹"; color: Theme.fg; font.pixelSize: Theme.fs(12); anchors.verticalCenter: parent.verticalCenter }
-                        Text { text: "Back"; color: Theme.fgMuted; font.family: Theme.fontFamilySans; font.pixelSize: Theme.fs(10); anchors.verticalCenter: parent.verticalCenter }
-                    }
-                    MouseArea {
-                        id: backMa
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: { Planner.closeTask(); Sounds.play("slide") }
-                    }
-                }
 
                 // Parent project breadcrumb pill
                 Rectangle {
@@ -499,19 +480,18 @@ Item {
                     }
                 }
 
-                // Time-block pill
+                // Time-block state pill
                 Rectangle {
+                    visible: view.timeSpanLabel !== ""
                     width: tmTxt.implicitWidth + 12
                     height: 22
                     radius: Theme.r(7)
-                    color: view.timeSpanLabel !== ""
-                        ? Qt.alpha(Theme.accent, tmMa.containsMouse ? 0.24 : 0.14)
-                        : Qt.alpha(Theme.fg, tmMa.containsMouse ? 0.14 : 0.06)
+                    color: Qt.alpha(Theme.accent, tmMa.containsMouse ? 0.24 : 0.14)
                     Text {
                         id: tmTxt
                         anchors.centerIn: parent
-                        text: view.timeSpanLabel !== "" ? view.timeSpanLabel : "+ Time"
-                        color: view.timeSpanLabel !== "" ? Theme.accent : Theme.fgFaint
+                        text: view.timeSpanLabel
+                        color: Theme.accent
                         font.family: Theme.fontFamilyNum
                         font.pixelSize: Theme.fs(10)
                         font.features: ({ "tnum": 1 })
@@ -526,23 +506,22 @@ Item {
                     }
                 }
 
-                // Priority pill (click cycles p0..p3)
+                // Priority state pill
                 Rectangle {
+                    visible: view.task !== null && view.task.priority > 0
                     width: prioTxt.implicitWidth + 12
                     height: 22
                     radius: Theme.r(7)
                     color: view.task && view.task.priority === 1 ? Qt.alpha(Theme.alert, 0.18)
-                        : view.task && view.task.priority > 0 ? Qt.alpha(Theme.accent, 0.16)
-                        : Qt.alpha(Theme.fg, prioMa.containsMouse ? 0.14 : 0.06)
+                        : Qt.alpha(Theme.accent, 0.16)
                     Text {
                         id: prioTxt
                         anchors.centerIn: parent
-                        text: view.task && view.task.priority > 0 ? ("P" + view.task.priority) : "P–"
-                        color: view.task && view.task.priority === 1 ? Theme.alert
-                            : view.task && view.task.priority > 0 ? Theme.accent : Theme.fgFaint
+                        text: view.task ? ("P" + view.task.priority) : ""
+                        color: view.task && view.task.priority === 1 ? Theme.alert : Theme.accent
                         font.family: Theme.fontFamilyNum
                         font.pixelSize: Theme.fs(10)
-                        font.bold: view.task !== null && view.task.priority > 0
+                        font.bold: true
                     }
                     MouseArea {
                         id: prioMa
@@ -649,7 +628,7 @@ Item {
                         Text {
                             visible: view.isFocused
                             anchors.verticalCenter: parent.verticalCenter
-                            text: view.fmtClock(TaskFocus.elapsedMs)
+                            text: view.fmtClock(TaskFocus.elapsedMs) + (!TaskFocus.running ? " · paused" : "")
                             color: TaskFocus.running ? Theme.accent : Theme.fgMuted
                             font.family: Theme.fontFamilyNum
                             font.pixelSize: Theme.fs(12)
@@ -681,66 +660,6 @@ Item {
                                     if (view.task)
                                         Planner.logTaskMinutes(view.task.id, mouse.button === Qt.RightButton ? -15 : 15)
                                 }
-                            }
-                        }
-
-                        // Focus / Pause button
-                        Rectangle {
-                            visible: view.task !== null && !view.task.done
-                            width: fBtnRow.implicitWidth + 14
-                            height: 22
-                            radius: Theme.r(7)
-                            color: view.isFocused
-                                ? Theme.accent
-                                : Qt.alpha(Theme.accent, fBtnMa.containsMouse ? 0.28 : 0.18)
-
-                            Row {
-                                id: fBtnRow
-                                anchors.centerIn: parent
-                                spacing: 4
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: view.isFocused && TaskFocus.running ? "󰏤" : "󰐊"
-                                    color: view.isFocused ? Theme.onAccent : Theme.accent
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fs(11)
-                                }
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: view.isFocused ? (TaskFocus.running ? "Pause" : "Resume") : "Focus"
-                                    color: view.isFocused ? Theme.onAccent : Theme.accent
-                                    font.family: Theme.fontFamilySans
-                                    font.pixelSize: Theme.fs(10)
-                                    font.weight: Font.Medium
-                                }
-                            }
-                            MouseArea {
-                                id: fBtnMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: view.toggleFocusTimer()
-                            }
-                        }
-
-                        // Stop button while focused
-                        Rectangle {
-                            visible: view.isFocused
-                            width: 22; height: 22; radius: Theme.r(7)
-                            color: Qt.alpha(Theme.fg, stpMa.containsMouse ? 0.16 : 0.08)
-                            Text {
-                                anchors.centerIn: parent
-                                text: "󰓛"
-                                color: Theme.fgMuted
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(10)
-                            }
-                            MouseArea {
-                                id: stpMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: { TaskFocus.stop(); Sounds.play("close") }
                             }
                         }
                     }
@@ -797,55 +716,10 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             text: view.hasSubs
                                 ? (view.subDone + " of " + view.subTotal + " steps completed")
-                                : (view.task && view.task.done ? "Completed" : "Click bar or step progress")
+                                : (view.task && view.task.done ? "Completed" : "Manual progress")
                             color: Theme.fgMuted
                             font.family: Theme.fontFamilySans
                             font.pixelSize: Theme.fs(11)
-                        }
-
-                        // Manual progress steppers when no subtasks are attached
-                        Row {
-                            visible: !view.hasSubs
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 4
-
-                            Rectangle {
-                                width: 32; height: 20; radius: Theme.r(6)
-                                color: Qt.alpha(Theme.fg, pDecMa.containsMouse ? 0.16 : 0.08)
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "−10"
-                                    color: Theme.fgMuted
-                                    font.family: Theme.fontFamilyNum
-                                    font.pixelSize: Theme.fs(10)
-                                }
-                                MouseArea {
-                                    id: pDecMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: view.stepManualProgress(-10)
-                                }
-                            }
-                            Rectangle {
-                                width: 32; height: 20; radius: Theme.r(6)
-                                color: Qt.alpha(Theme.accent, pIncMa.containsMouse ? 0.28 : 0.18)
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "+10"
-                                    color: Theme.accent
-                                    font.family: Theme.fontFamilyNum
-                                    font.pixelSize: Theme.fs(10)
-                                    font.weight: Font.Medium
-                                }
-                                MouseArea {
-                                    id: pIncMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: view.stepManualProgress(10)
-                                }
-                            }
                         }
                     }
 
@@ -985,24 +859,14 @@ Item {
 
         // ── 3. Task Notes Block ──────────────────────────────────────────────
         Rectangle {
+            visible: view.task !== null && view.task.notes !== ""
             width: parent.width
-            height: view.task && view.task.notes !== "" ? Math.min(72, noteBody.implicitHeight + 14) : 26
+            height: Math.min(72, noteBody.implicitHeight + 14)
             radius: Theme.r(9)
             color: Qt.alpha(Theme.fg, noteMa.containsMouse ? 0.07 : 0.04)
 
-            Row {
-                visible: !view.task || view.task.notes === ""
-                anchors.left: parent.left
-                anchors.leftMargin: 10
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 6
-                Text { text: "󰎞"; color: Theme.fgFaint; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(11); anchors.verticalCenter: parent.verticalCenter }
-                Text { text: "Add note…"; color: Theme.fgFaint; font.family: Theme.fontFamilySans; font.pixelSize: Theme.fs(11); anchors.verticalCenter: parent.verticalCenter }
-            }
-
             Text {
                 id: noteBody
-                visible: view.task !== null && view.task.notes !== ""
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
@@ -1236,10 +1100,7 @@ Item {
                     }
 
                     MouseArea {
-                        anchors.left: parent.left
-                        anchors.right: sRight.left
-                        anchors.top: parent.top
-                        anchors.bottom: parent.bottom
+                        anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
                             view.selectedSubIdx = sRow.index
@@ -1255,8 +1116,8 @@ Item {
                     Text {
                         anchors.left: sCheck.right
                         anchors.leftMargin: 9
-                        anchors.right: sRight.left
-                        anchors.rightMargin: 8
+                        anchors.right: sRight.visible ? sRight.left : parent.right
+                        anchors.rightMargin: sRight.visible ? 8 : 10
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
@@ -1268,129 +1129,39 @@ Item {
                         font.strikeout: sRow.modelData.done
                     }
 
-                    // Right side: counted step progress bar + stepper + hover reorder/edit/delete
+                    // Right side: counted step progress bar + readout
                     Row {
                         id: sRight
+                        visible: sRow.modelData.countTotal > 0
                         anchors.right: parent.right
                         anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 7
 
-                        // Mini progress bar + −/count/+ stepper for sets (4x8) or ratios (3/10)
-                        Row {
-                            visible: sRow.modelData.countTotal > 0
+                        Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 5
+                            width: 48
+                            height: 4
+                            radius: 2
+                            color: Qt.alpha(Theme.fg, 0.14)
 
                             Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 48
-                                height: 4
-                                radius: 2
-                                color: Qt.alpha(Theme.fg, 0.14)
-
-                                Rectangle {
-                                    width: Math.round(parent.width * sRow.stepFrac)
-                                    height: parent.height
-                                    radius: parent.radius
-                                    color: Theme.accent
-                                    Behavior on width { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                                }
-                            }
-
-                            Rectangle {
-                                width: 20; height: 20; radius: Theme.r(5)
-                                color: Qt.alpha(Theme.fg, sDecMa.containsMouse ? 0.16 : 0.08)
-                                Text { anchors.centerIn: parent; text: "−"; color: Theme.fgMuted; font.pixelSize: Theme.fs(11) }
-                                MouseArea {
-                                    id: sDecMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        view.selectedSubIdx = sRow.index
-                                        if (view.task) Planner.stepSubtask(sRow.modelData.id, -1, view.task.id)
-                                    }
-                                }
-                            }
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: sRow.modelData.countDone + "/" + sRow.modelData.countTotal
-                                color: sRow.modelData.done ? Theme.accent : Theme.fg
-                                font.family: Theme.fontFamilyNum
-                                font.pixelSize: Theme.fs(11)
-                                font.weight: Font.Medium
-                                font.features: ({ "tnum": 1 })
-                            }
-
-                            Rectangle {
-                                width: 20; height: 20; radius: Theme.r(5)
-                                color: Qt.alpha(Theme.accent, sIncMa.containsMouse ? 0.28 : 0.16)
-                                Text { anchors.centerIn: parent; text: "+"; color: Theme.accent; font.pixelSize: Theme.fs(11); font.bold: true }
-                                MouseArea {
-                                    id: sIncMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        view.selectedSubIdx = sRow.index
-                                        if (view.task) Planner.stepSubtask(sRow.modelData.id, 1, view.task.id)
-                                    }
-                                }
+                                width: Math.round(parent.width * sRow.stepFrac)
+                                height: parent.height
+                                radius: parent.radius
+                                color: Theme.accent
+                                Behavior on width { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                             }
                         }
 
-                        // Reorder / Edit / Remove controls on hover or selection
-                        Row {
-                            visible: sHover.hovered || sRow.sel
+                        Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 4
-
-                            Text {
-                                width: 15
-                                horizontalAlignment: Text.AlignHCenter
-                                text: "↑"
-                                opacity: sRow.index > 0 ? 1 : 0.25
-                                color: sUpMa.containsMouse ? Theme.accent : Theme.fgFaint
-                                font.pixelSize: Theme.fs(11)
-                                MouseArea {
-                                    id: sUpMa; anchors.fill: parent; anchors.margins: -3; enabled: sRow.index > 0; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: if (view.task && Planner.moveSubtask(view.task.id, sRow.index, -1)) view.selectedSubIdx = sRow.index - 1
-                                }
-                            }
-                            Text {
-                                width: 15
-                                horizontalAlignment: Text.AlignHCenter
-                                text: "↓"
-                                opacity: sRow.index + 1 < view.subTotal ? 1 : 0.25
-                                color: sDnMa.containsMouse ? Theme.accent : Theme.fgFaint
-                                font.pixelSize: Theme.fs(11)
-                                MouseArea {
-                                    id: sDnMa; anchors.fill: parent; anchors.margins: -3; enabled: sRow.index + 1 < view.subTotal; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: if (view.task && Planner.moveSubtask(view.task.id, sRow.index, 1)) view.selectedSubIdx = sRow.index + 1
-                                }
-                            }
-                            Text {
-                                width: 15
-                                horizontalAlignment: Text.AlignHCenter
-                                text: "󰏫"
-                                color: sEdMa.containsMouse ? Theme.accent : Theme.fgFaint
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(11)
-                                MouseArea {
-                                    id: sEdMa; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        view.selectedSubIdx = sRow.index
-                                        view.openPrompt("editSub", sRow.modelData.title, sRow.modelData.id)
-                                    }
-                                }
-                            }
-                            Text {
-                                width: 15
-                                horizontalAlignment: Text.AlignHCenter
-                                text: "×"
-                                color: sRmMa.containsMouse ? Theme.alert : Theme.fgFaint
-                                font.pixelSize: Theme.fs(14)
-                                MouseArea {
-                                    id: sRmMa; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: if (view.task) Planner.removeSubtask(sRow.modelData.id, view.task.id)
-                                }
-                            }
+                            text: sRow.modelData.countDone + "/" + sRow.modelData.countTotal
+                            color: sRow.modelData.done ? Theme.accent : Theme.fg
+                            font.family: Theme.fontFamilyNum
+                            font.pixelSize: Theme.fs(11)
+                            font.weight: Font.Medium
+                            font.features: ({ "tnum": 1 })
                         }
                     }
                 }

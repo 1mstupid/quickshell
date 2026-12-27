@@ -167,7 +167,7 @@ Item {
                     readonly property bool focused: strip.zoneFocused && strip.focusedIndex === index
                     readonly property bool inDrops: TrayService.inDrops(path)
                     readonly property string clipState: TrayService.clipMap[path] || ""
-                    readonly property bool hovered: tileHover.hovered || dropsBtnMa.containsMouse || selBtnMa.containsMouse
+                    readonly property bool hovered: tileHover.hovered
 
                     Component.onCompleted: {
                         if (hasThumb)
@@ -289,64 +289,48 @@ Item {
                             }
                         }
 
-                        // Hover quick action 1 (top-left): add/remove from Drops
+                        // Staged-in-Drops state badge (top-left)
                         Rectangle {
                             z: 5
-                            visible: tile.hovered || tile.inDrops
+                            visible: tile.inDrops
                             x: 4
                             y: 4
                             width: 18
                             height: 18
                             radius: Theme.r(6)
-                            color: tile.inDrops ? Theme.accent : Qt.rgba(0.05, 0.05, 0.07, 0.78)
+                            color: Theme.accent
                             border.width: 1
-                            border.color: tile.inDrops ? Theme.accent : Qt.alpha("#ffffff", 0.18)
+                            border.color: Theme.accent
 
                             Text {
                                 anchors.centerIn: parent
-                                text: tile.inDrops ? "󰄬" : "󰐕"
-                                color: tile.inDrops ? Theme.onAccent : "#ffffff"
+                                text: "󰄬"
+                                color: Theme.onAccent
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fs(10)
                             }
-
-                            MouseArea {
-                                id: dropsBtnMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: strip.tileToggleDrops(tile.path)
-                            }
                         }
 
-                        // Hover quick action 2 (bottom-left): toggle multi-select
+                        // Multi-select state badge (bottom-left)
                         Rectangle {
                             z: 5
-                            visible: tile.hovered || tile.selected
+                            visible: tile.selected
                             x: 4
                             anchors.bottom: parent.bottom
                             anchors.bottomMargin: 4
                             width: 18
                             height: 18
                             radius: Theme.r(6)
-                            color: tile.selected ? Theme.accent : Qt.rgba(0.05, 0.05, 0.07, 0.78)
+                            color: Theme.accent
                             border.width: 1
-                            border.color: tile.selected ? Theme.accent : Qt.alpha("#ffffff", 0.18)
+                            border.color: Theme.accent
 
                             Text {
                                 anchors.centerIn: parent
-                                text: tile.selected ? "󰄬" : "󰄰"
-                                color: tile.selected ? Theme.onAccent : "#ffffff"
+                                text: "󰄬"
+                                color: Theme.onAccent
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fs(10)
-                            }
-
-                            MouseArea {
-                                id: selBtnMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: strip.tileToggleSelect(tile.index)
                             }
                         }
 

@@ -115,6 +115,7 @@ Item {
             return false
         const k = event.key
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+        const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
         const cur = currentTask
 
         if (k === Qt.Key_Down || k === Qt.Key_J) {
@@ -135,8 +136,9 @@ Item {
             captureInput.forceActiveFocus()
             return true
         }
-        if (k === Qt.Key_U && Planner.canUndo) {
-            Planner.undo()
+        if (((!ctrl && !shift && k === Qt.Key_U) || (ctrl && !shift && k === Qt.Key_Z)) && Planner.canUndo) {
+            if (!event.isAutoRepeat)
+                Planner.undo()
             return true
         }
         if (!cur)
@@ -203,6 +205,7 @@ Item {
             return true
         }
         if (k === Qt.Key_D || k === Qt.Key_X || k === Qt.Key_Delete) {
+            if (event.isAutoRepeat) return true
             Planner.removeTask(cur.id)
             return true
         }
@@ -414,51 +417,43 @@ Item {
             }
         }
 
-        // ── Triage Quick-Action Strip for Selected Item ──────────────────────
-        Row {
-            visible: tab.currentTask !== null
-            spacing: 6
+        // ── Undo Banner ──────────────────────────────────────────────────────
+        Rectangle {
+            visible: Planner.canUndo
+            width: parent.width
+            height: 26
+            radius: Theme.r(8)
+            color: Qt.alpha(Theme.fg, 0.08)
 
-            Repeater {
-                model: [
-                    { label: "Today", act: "today" },
-                    { label: "Tomorrow", act: "tom" },
-                    { label: "Project", act: "project" },
-                    { label: "Time-block", act: "time" },
-                    { label: "Note", act: "note" }
-                ]
+            Text {
+                anchors.left: parent.left
+                anchors.leftMargin: 10
+                anchors.right: undoBtn.left
+                anchors.rightMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                elide: Text.ElideRight
+                text: "Deleted \"" + Planner.undoTitle + "\""
+                color: Theme.fgMuted
+                font.family: Theme.fontFamilySans
+                font.pixelSize: Theme.fs(11)
+            }
 
-                Rectangle {
-                    required property var modelData
-                    width: actLbl.implicitWidth + 14
-                    height: 22
-                    radius: Theme.r(7)
-                    color: Qt.alpha(Theme.fg, actMa.containsMouse ? 0.14 : 0.07)
+            Text {
+                id: undoBtn
+                anchors.right: parent.right
+                anchors.rightMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Undo"
+                color: Theme.accent
+                font.family: Theme.fontFamilySans
+                font.pixelSize: Theme.fs(11)
+                font.weight: Font.Medium
 
-                    Text {
-                        id: actLbl
-                        anchors.centerIn: parent
-                        text: modelData.label
-                        color: actMa.containsMouse ? Theme.fg : Theme.fgMuted
-                        font.family: Theme.fontFamilySans
-                        font.pixelSize: Theme.fs(10)
-                    }
-
-                    MouseArea {
-                        id: actMa
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            const t = tab.currentTask
-                            if (!t) return
-                            if (modelData.act === "today") Planner.rescheduleTask(t.id, Planner.today)
-                            else if (modelData.act === "tom") Planner.rescheduleTask(t.id, Planner.addDays(Planner.today, 1))
-                            else if (modelData.act === "project") tab.cycleProject(t)
-                            else if (modelData.act === "time") tab.openInline("time", t)
-                            else if (modelData.act === "note") tab.openInline("note", t)
-                        }
-                    }
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -4
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: Planner.undo()
                 }
             }
         }

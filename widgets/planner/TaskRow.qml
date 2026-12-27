@@ -351,44 +351,6 @@ Rectangle {
                     font.pixelSize: Theme.fs(10)
                     font.bold: true
                 }
-
-                // Quick focus play button on hover
-                Text {
-                    visible: !row.isDone && (rowHover.hovered || row.selected || row.focusActive)
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: row.focusActive ? "󰏤" : "󰐊"
-                    color: row.focusActive || playMa.containsMouse ? Theme.accent : Theme.fgFaint
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fs(12)
-
-                    MouseArea {
-                        id: playMa
-                        anchors.fill: parent
-                        anchors.margins: -4
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: row.focusRequested()
-                    }
-                }
-
-                // Open dedicated TaskFocusView page
-                Text {
-                    visible: rowHover.hovered || row.selected
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "›"
-                    color: openMa.containsMouse ? Theme.accent : Theme.fgFaint
-                    font.family: Theme.fontFamilySans
-                    font.pixelSize: Theme.fs(14)
-
-                    MouseArea {
-                        id: openMa
-                        anchors.fill: parent
-                        anchors.margins: -4
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: row.openRequested()
-                    }
-                }
             }
         }
 
@@ -479,10 +441,7 @@ Rectangle {
                     }
 
                     MouseArea {
-                        anchors.left: parent.left
-                        anchors.right: subRight.left
-                        anchors.top: parent.top
-                        anchors.bottom: parent.bottom
+                        anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
                         onClicked: Planner.toggleSubtask(subItem.modelData.id, row.task ? row.task.id : "")
                     }
@@ -490,7 +449,7 @@ Rectangle {
                     Text {
                         anchors.left: subCheck.right
                         anchors.leftMargin: 7
-                        anchors.right: subRight.left
+                        anchors.right: subRight.visible ? subRight.left : parent.right
                         anchors.rightMargin: 6
                         anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
@@ -502,58 +461,17 @@ Rectangle {
                         font.strikeout: subItem.modelData.done
                     }
 
-                    Row {
+                    Text {
                         id: subRight
+                        visible: subItem.modelData.countTotal > 0
                         anchors.right: parent.right
                         anchors.rightMargin: 6
                         anchors.verticalCenter: parent.verticalCenter
-                        spacing: 4
-
-                        // Sets/reps or ratio counter stepper
-                        Row {
-                            visible: subItem.modelData.countTotal > 0
-                            spacing: 3
-                            anchors.verticalCenter: parent.verticalCenter
-
-                            Rectangle {
-                                width: 16; height: 16; radius: Theme.r(4)
-                                color: Qt.alpha(Theme.fg, decMa.containsMouse ? 0.16 : 0.08)
-                                Text { anchors.centerIn: parent; text: "−"; color: Theme.fgMuted; font.pixelSize: Theme.fs(10) }
-                                MouseArea {
-                                    id: decMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: Planner.stepSubtask(subItem.modelData.id, -1, row.task ? row.task.id : "")
-                                }
-                            }
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: subItem.modelData.countDone + "/" + subItem.modelData.countTotal
-                                color: subItem.modelData.done ? Theme.accent : Theme.fgMuted
-                                font.family: Theme.fontFamilyNum
-                                font.pixelSize: Theme.fs(10)
-                                font.features: ({ "tnum": 1 })
-                            }
-                            Rectangle {
-                                width: 16; height: 16; radius: Theme.r(4)
-                                color: Qt.alpha(Theme.fg, incMa.containsMouse ? 0.16 : 0.08)
-                                Text { anchors.centerIn: parent; text: "+"; color: Theme.fgMuted; font.pixelSize: Theme.fs(10) }
-                                MouseArea {
-                                    id: incMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: Planner.stepSubtask(subItem.modelData.id, 1, row.task ? row.task.id : "")
-                                }
-                            }
-                        }
-
-                        Text {
-                            visible: subHover.hovered || subItem.subSel
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "×"
-                            color: subDelMa.containsMouse ? Theme.alert : Theme.fgFaint
-                            font.pixelSize: Theme.fs(13)
-                            MouseArea {
-                                id: subDelMa; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: Planner.removeSubtask(subItem.modelData.id, row.task ? row.task.id : "")
-                            }
-                        }
+                        text: subItem.modelData.countDone + "/" + subItem.modelData.countTotal
+                        color: subItem.modelData.done ? Theme.accent : Theme.fgMuted
+                        font.family: Theme.fontFamilyNum
+                        font.pixelSize: Theme.fs(10)
+                        font.features: ({ "tnum": 1 })
                     }
                 }
             }

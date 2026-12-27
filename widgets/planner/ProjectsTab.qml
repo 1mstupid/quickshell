@@ -184,23 +184,29 @@ Item {
         return out
     }
 
-    readonly property var detailTaskIndices: {
+    readonly property var detailSelectableIndices: {
         const out = []
         for (let i = 0; i < detailRows.length; i++)
-            if (detailRows[i].kind === "task") out.push(i)
+            if (detailRows[i].kind === "task" || detailRows[i].kind === "milestone")
+                out.push(i)
         return out
     }
 
-    readonly property var selectedDetailTask: {
-        if (detailTaskIndices.length === 0) return null
-        const pos = Math.max(0, Math.min(detailTaskIndices.length - 1, detailIdx))
-        const row = detailRows[detailTaskIndices[pos]]
-        return row ? row.task : null
+    readonly property var selectedDetailRow: {
+        if (detailSelectableIndices.length === 0) return null
+        const pos = Math.max(0, Math.min(detailSelectableIndices.length - 1, detailIdx))
+        return detailRows[detailSelectableIndices[pos]] ?? null
     }
 
-    onDetailTaskIndicesChanged: {
-        if (detailIdx >= detailTaskIndices.length)
-            detailIdx = Math.max(0, detailTaskIndices.length - 1)
+    readonly property var selectedDetailTask: selectedDetailRow && selectedDetailRow.kind === "task"
+        ? selectedDetailRow.task : null
+
+    readonly property var selectedDetailMilestone: selectedDetailRow && selectedDetailRow.kind === "milestone"
+        ? selectedDetailRow.milestone : null
+
+    onDetailSelectableIndicesChanged: {
+        if (detailIdx >= detailSelectableIndices.length)
+            detailIdx = Math.max(0, detailSelectableIndices.length - 1)
     }
 
     function setSubView(viewName) {
@@ -533,6 +539,7 @@ Item {
                 return true
             }
             if (k === Qt.Key_D || k === Qt.Key_X || k === Qt.Key_Delete) {
+                if (event.isAutoRepeat) return true
                 Planner.deleteGoal(selectedGoal.id)
                 return true
             }
@@ -567,6 +574,7 @@ Item {
             return true
         }
         if (shift && k === Qt.Key_D) {
+            if (event.isAutoRepeat) return true
             Planner.deleteGoal(selectedGoal.id)
             focusPane = "list"
             return true
@@ -615,13 +623,15 @@ Item {
             return false
         const k = event.key
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+        const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
 
         if (k === Qt.Key_BracketLeft || k === Qt.Key_BracketRight) {
             setSubView(isGoals ? "projects" : "goals")
             return true
         }
-        if (k === Qt.Key_U && Planner.canUndo) {
-            Planner.undo()
+        if (((!ctrl && !shift && k === Qt.Key_U) || (ctrl && !shift && k === Qt.Key_Z)) && Planner.canUndo) {
+            if (!event.isAutoRepeat)
+                Planner.undo()
             return true
         }
         if (isGoals)
@@ -693,6 +703,7 @@ Item {
             return true
         }
         if (shift && k === Qt.Key_D) {
+            if (event.isAutoRepeat) return true
             Planner.deleteProject(selectedProject.id)
             focusPane = "list"
             return true
@@ -703,8 +714,9 @@ Item {
             return true
         }
         if (k === Qt.Key_A || k === Qt.Key_Slash) {
-            const cur = selectedDetailTask
-            openPrompt("addTask", "", cur ? cur.milestoneId : "")
+            const msId = selectedDetailMilestone ? selectedDetailMilestone.id
+                : (selectedDetailTask ? selectedDetailTask.milestoneId : "")
+            openPrompt("addTask", "", msId)
             return true
         }
         if ((k === Qt.Key_Plus || k === Qt.Key_Equal) && selectedProject.mode !== "tasks") {
@@ -716,18 +728,32 @@ Item {
             return true
         }
         if (k === Qt.Key_Down || k === Qt.Key_J) {
-            if (detailTaskIndices.length > 0) {
-                detailIdx = Math.min(detailTaskIndices.length - 1, detailIdx + 1)
-                detailList.positionViewAtIndex(detailTaskIndices[detailIdx], ListView.Contain)
+            if (detailSelectableIndices.length > 0) {
+                detailIdx = Math.min(detailSelectableIndices.length - 1, detailIdx + 1)
+                detailList.positionViewAtIndex(detailSelectableIndices[detailIdx], ListView.Contain)
             }
             return true
         }
         if (k === Qt.Key_Up || k === Qt.Key_K) {
-            if (detailTaskIndices.length > 0) {
+            if (detailSelectableIndices.length > 0) {
                 detailIdx = Math.max(0, detailIdx - 1)
-                detailList.positionViewAtIndex(detailTaskIndices[detailIdx], ListView.Contain)
+                detailList.positionViewAtIndex(detailSelectableIndices[detailIdx], ListView.Contain)
             }
             return true
+        }
+
+        const ms = selectedDetailMilestone
+        if (ms) {
+            if (k === Qt.Key_D || k === Qt.Key_X || k === Qt.Key_Delete) {
+                if (event.isAutoRepeat) return true
+                Planner.removeMilestone(selectedProject.id, ms.id)
+                return true
+            }
+            if (k === Qt.Key_N) {
+                openPrompt("projectNote", selectedProject.notes || "")
+                return true
+            }
+            return false
         }
 
         const cur = selectedDetailTask
@@ -786,6 +812,7 @@ Item {
             return true
         }
         if (k === Qt.Key_D || k === Qt.Key_X || k === Qt.Key_Delete) {
+            if (event.isAutoRepeat) return true
             Planner.removeTask(cur.id)
             return true
         }
@@ -893,16 +920,6 @@ Item {
                             onClicked: { tab.showArchived = !tab.showArchived; Sounds.play("slide") }
                         }
                     }
-
-                    Rectangle {
-                        width: 22; height: 20; radius: Theme.r(6)
-                        color: Qt.alpha(Theme.accent, newBtnMa.containsMouse ? 0.28 : 0.16)
-                        Text { anchors.centerIn: parent; text: "+"; color: Theme.accent; font.pixelSize: Theme.fs(12); font.bold: true }
-                        MouseArea {
-                            id: newBtnMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            onClicked: tab.openPrompt(tab.isGoals ? "newGoal" : "newProject", "")
-                        }
-                    }
                 }
             }
 
@@ -918,7 +935,7 @@ Item {
                     width: parent.width - 12
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
-                    text: tab.showArchived ? "No archived projects" : "No projects yet.\nClick + to start a plan."
+                    text: tab.showArchived ? "No archived projects" : "No projects yet."
                     color: Theme.fgFaint
                     font.family: Theme.fontFamilySans
                     font.pixelSize: Theme.fs(11)
@@ -1034,7 +1051,7 @@ Item {
                     width: parent.width - 12
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
-                    text: tab.showArchived ? "No archived goals" : "No goals yet.\nClick + to set a target or countdown."
+                    text: tab.showArchived ? "No archived goals" : "No goals yet."
                     color: Theme.fgFaint
                     font.family: Theme.fontFamilySans
                     font.pixelSize: Theme.fs(11)
@@ -1275,27 +1292,12 @@ Item {
                 width: parent.width
                 height: Math.max(80, parent.height - y)
 
-                Column {
+                Text {
                     anchors.centerIn: parent
-                    spacing: 10
-
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: "Create a project to track milestones, tasks, and live pace"
-                        color: Theme.fgFaint
-                        font.family: Theme.fontFamilySans
-                        font.pixelSize: Theme.fs(12)
-                    }
-                    Rectangle {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: cpTxt.implicitWidth + 24; height: 28; radius: Theme.r(8)
-                        color: Theme.accent
-                        Text { id: cpTxt; anchors.centerIn: parent; text: "+ New Project"; color: Theme.onAccent; font.family: Theme.fontFamilySans; font.pixelSize: Theme.fs(11); font.weight: Font.Medium }
-                        MouseArea {
-                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                            onClicked: tab.openPrompt("newProject", "")
-                        }
-                    }
+                    text: "Create a project to track milestones, tasks, and live pace"
+                    color: Theme.fgFaint
+                    font.family: Theme.fontFamilySans
+                    font.pixelSize: Theme.fs(12)
                 }
             }
 
@@ -1323,8 +1325,8 @@ Item {
 
                         Row {
                             anchors.left: parent.left
-                            anchors.right: heroActs.left
-                            anchors.rightMargin: 8
+                            anchors.right: pinBadge.visible ? pinBadge.left : parent.right
+                            anchors.rightMargin: pinBadge.visible ? 8 : 0
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 7
 
@@ -1346,60 +1348,18 @@ Item {
                             }
                         }
 
-                        Row {
-                            id: heroActs
+                        Rectangle {
+                            id: pinBadge
+                            visible: tab.isPinned
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 5
-
-                            Rectangle {
-                                width: pinTxt.implicitWidth + 12; height: 20; radius: Theme.r(6)
-                                color: tab.isPinned ? Theme.accent : Qt.alpha(Theme.fg, pinMa.containsMouse ? 0.14 : 0.07)
-                                Text {
-                                    id: pinTxt; anchors.centerIn: parent
-                                    text: tab.isPinned ? "Pinned" : "Pin"
-                                    color: tab.isPinned ? Theme.onAccent : Theme.fgMuted
-                                    font.family: Theme.fontFamilySans; font.pixelSize: Theme.fs(9); font.weight: Font.Medium
-                                }
-                                MouseArea {
-                                    id: pinMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        if (tab.selectedProject) {
-                                            Planner.pinGoal("project:" + tab.selectedProject.id)
-                                            Sounds.play("done")
-                                        }
-                                    }
-                                }
-                            }
-
-                            Rectangle {
-                                width: msBtnTxt.implicitWidth + 10; height: 20; radius: Theme.r(6)
-                                color: Qt.alpha(Theme.fg, msBtnMa.containsMouse ? 0.14 : 0.07)
-                                Text { id: msBtnTxt; anchors.centerIn: parent; text: "+ Phase"; color: Theme.fgMuted; font.pixelSize: Theme.fs(9) }
-                                MouseArea {
-                                    id: msBtnMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: tab.openPrompt("addMilestone", "")
-                                }
-                            }
-
-                            Rectangle {
-                                width: tskBtnTxt.implicitWidth + 10; height: 20; radius: Theme.r(6)
-                                color: Qt.alpha(Theme.accent, tskBtnMa.containsMouse ? 0.24 : 0.15)
-                                Text { id: tskBtnTxt; anchors.centerIn: parent; text: "+ Task"; color: Theme.accent; font.pixelSize: Theme.fs(9); font.weight: Font.Medium }
-                                MouseArea {
-                                    id: tskBtnMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: tab.openPrompt("addTask", "", "")
-                                }
-                            }
-
-                            Rectangle {
-                                width: 20; height: 20; radius: Theme.r(6)
-                                color: Qt.alpha(Theme.fg, noteBtnMa.containsMouse ? 0.14 : 0.07)
-                                Text { anchors.centerIn: parent; text: "󰎞"; color: tab.selectedProject && tab.selectedProject.notes ? Theme.accent : Theme.fgFaint; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(11) }
-                                MouseArea {
-                                    id: noteBtnMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: tab.openPrompt("projectNote", tab.selectedProject ? tab.selectedProject.notes : "")
-                                }
+                            width: pinTxt.implicitWidth + 12; height: 20; radius: Theme.r(6)
+                            color: Theme.accent
+                            Text {
+                                id: pinTxt; anchors.centerIn: parent
+                                text: "Pinned"
+                                color: Theme.onAccent
+                                font.family: Theme.fontFamilySans; font.pixelSize: Theme.fs(9); font.weight: Font.Medium
                             }
                         }
                     }
@@ -1471,42 +1431,17 @@ Item {
                             }
                         }
 
-                        Row {
+                        Text {
                             visible: tab.selectedProject !== null && tab.selectedProject.mode !== "tasks"
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 5
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: tab.projectStats
-                                    ? (tab.projectStats.current + " / " + tab.projectStats.target + " " + tab.projectStats.unitLabel)
-                                    : ""
-                                color: Theme.fgMuted
-                                font.family: Theme.fontFamilyNum
-                                font.pixelSize: Theme.fs(11)
-                                font.features: ({ "tnum": 1 })
-                            }
-                            Rectangle {
-                                width: 22; height: 20; radius: Theme.r(6)
-                                color: Qt.alpha(Theme.fg, mDecMa.containsMouse ? 0.16 : 0.08)
-                                Text { anchors.centerIn: parent; text: "−"; color: Theme.fg; font.pixelSize: Theme.fs(11) }
-                                MouseArea {
-                                    id: mDecMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: if (tab.selectedProject)
-                                        Planner.stepProjectMetric(tab.selectedProject.id, tab.selectedProject.mode === "hours" ? -0.5 : -1)
-                                }
-                            }
-                            Rectangle {
-                                width: 22; height: 20; radius: Theme.r(6)
-                                color: Qt.alpha(Theme.accent, mIncMa.containsMouse ? 0.28 : 0.18)
-                                Text { anchors.centerIn: parent; text: "+"; color: Theme.accent; font.pixelSize: Theme.fs(11); font.bold: true }
-                                MouseArea {
-                                    id: mIncMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: if (tab.selectedProject)
-                                        Planner.stepProjectMetric(tab.selectedProject.id, tab.selectedProject.mode === "hours" ? 0.5 : 1)
-                                }
-                            }
+                            text: tab.projectStats
+                                ? (tab.projectStats.current + " / " + tab.projectStats.target + " " + tab.projectStats.unitLabel)
+                                : ""
+                            color: Theme.fgMuted
+                            font.family: Theme.fontFamilyNum
+                            font.pixelSize: Theme.fs(11)
+                            font.features: ({ "tnum": 1 })
                         }
                     }
 
@@ -1570,7 +1505,7 @@ Item {
                         id: dWrap
                         required property var modelData
                         required property int index
-                        readonly property int tPos: tab.detailTaskIndices.indexOf(index)
+                        readonly property int tPos: tab.detailSelectableIndices.indexOf(index)
                         readonly property bool isSel: tab.focusPane === "detail" && tPos >= 0 && tPos === tab.detailIdx
 
                         width: detailList.width
@@ -1578,13 +1513,19 @@ Item {
                             : modelData.kind === "header" ? 22
                             : dTaskRow.height
 
-                        Item {
+                        Rectangle {
                             visible: dWrap.modelData.kind === "milestone"
                             anchors.fill: parent
+                            radius: Theme.r(8)
+                            color: dWrap.isSel ? Qt.alpha(Theme.primary, Theme.light ? 0.13 : 0.16) : "transparent"
+                            border.width: dWrap.isSel ? Theme.bw(1) : 0
+                            border.color: Qt.alpha(Theme.primary, 0.45)
 
                             Row {
                                 anchors.left: parent.left
-                                anchors.leftMargin: 4
+                                anchors.leftMargin: 6
+                                anchors.right: parent.right
+                                anchors.rightMargin: 8
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 7
 
@@ -1612,30 +1553,12 @@ Item {
                                 }
                             }
 
-                            Row {
-                                anchors.right: parent.right
-                                anchors.rightMargin: 6
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: 6
-
-                                Text {
-                                    text: "+"
-                                    color: msAddMa.containsMouse ? Theme.accent : Theme.fgFaint
-                                    font.pixelSize: Theme.fs(13)
-                                    MouseArea {
-                                        id: msAddMa; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onClicked: if (dWrap.modelData.milestone) tab.openPrompt("addTask", "", dWrap.modelData.milestone.id)
-                                    }
-                                }
-                                Text {
-                                    text: "×"
-                                    color: msDelMa.containsMouse ? Theme.alert : Theme.fgFaint
-                                    font.pixelSize: Theme.fs(13)
-                                    MouseArea {
-                                        id: msDelMa; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onClicked: if (tab.selectedProject && dWrap.modelData.milestone)
-                                            Planner.removeMilestone(tab.selectedProject.id, dWrap.modelData.milestone.id)
-                                    }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    tab.focusPane = "detail"
+                                    if (dWrap.tPos >= 0) tab.detailIdx = dWrap.tPos
                                 }
                             }
                         }
@@ -1715,28 +1638,13 @@ Item {
                 width: parent.width
                 height: Math.max(80, parent.height - y)
 
-                Column {
+                Text {
                     anchors.centerIn: parent
-                    spacing: 10
-
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        horizontalAlignment: Text.AlignHCenter
-                        text: "Track numeric targets, date countdowns, or goals linked to projects & habits"
-                        color: Theme.fgFaint
-                        font.family: Theme.fontFamilySans
-                        font.pixelSize: Theme.fs(12)
-                    }
-                    Rectangle {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: cgTxt.implicitWidth + 24; height: 28; radius: Theme.r(8)
-                        color: Theme.accent
-                        Text { id: cgTxt; anchors.centerIn: parent; text: "+ New Goal"; color: Theme.onAccent; font.family: Theme.fontFamilySans; font.pixelSize: Theme.fs(11); font.weight: Font.Medium }
-                        MouseArea {
-                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                            onClicked: tab.openPrompt("newGoal", "")
-                        }
-                    }
+                    horizontalAlignment: Text.AlignHCenter
+                    text: "Track numeric targets, date countdowns, or goals linked to projects & habits"
+                    color: Theme.fgFaint
+                    font.family: Theme.fontFamilySans
+                    font.pixelSize: Theme.fs(12)
                 }
             }
 
@@ -1758,15 +1666,15 @@ Item {
                     anchors.margins: 11
                     spacing: 8
 
-                    // Header row: dot + name + Pin / Note / Edit / Archive / Delete
+                    // Header row: dot + name + Pinned badge
                     Item {
                         width: parent.width
                         height: 22
 
                         Row {
                             anchors.left: parent.left
-                            anchors.right: goalHeroActs.left
-                            anchors.rightMargin: 8
+                            anchors.right: goalPinBadge.visible ? goalPinBadge.left : parent.right
+                            anchors.rightMargin: goalPinBadge.visible ? 8 : 0
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 7
 
@@ -1788,71 +1696,18 @@ Item {
                             }
                         }
 
-                        Row {
-                            id: goalHeroActs
+                        Rectangle {
+                            id: goalPinBadge
+                            visible: tab.isGoalPinned
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 5
-
-                            Rectangle {
-                                width: gPinTxt.implicitWidth + 12; height: 20; radius: Theme.r(6)
-                                color: tab.isGoalPinned ? Theme.accent : Qt.alpha(Theme.fg, gPinMa.containsMouse ? 0.14 : 0.07)
-                                Text {
-                                    id: gPinTxt; anchors.centerIn: parent
-                                    text: tab.isGoalPinned ? "Pinned" : "Pin"
-                                    color: tab.isGoalPinned ? Theme.onAccent : Theme.fgMuted
-                                    font.family: Theme.fontFamilySans; font.pixelSize: Theme.fs(9); font.weight: Font.Medium
-                                }
-                                MouseArea {
-                                    id: gPinMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: if (tab.selectedGoal) {
-                                        Planner.pinGoal("goal:" + tab.selectedGoal.id)
-                                        Sounds.play("done")
-                                    }
-                                }
-                            }
-
-                            Rectangle {
-                                width: 20; height: 20; radius: Theme.r(6)
-                                color: Qt.alpha(Theme.fg, gNoteMa.containsMouse ? 0.14 : 0.07)
-                                Text { anchors.centerIn: parent; text: "󰎞"; color: tab.selectedGoal && tab.selectedGoal.notes ? Theme.accent : Theme.fgFaint; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(11) }
-                                MouseArea {
-                                    id: gNoteMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: tab.openPrompt("goalNote", tab.selectedGoal ? tab.selectedGoal.notes : "")
-                                }
-                            }
-
-                            Rectangle {
-                                width: 20; height: 20; radius: Theme.r(6)
-                                color: Qt.alpha(Theme.fg, gEditMa.containsMouse ? 0.14 : 0.07)
-                                Text { anchors.centerIn: parent; text: "󰏫"; color: Theme.fgMuted; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(11) }
-                                MouseArea {
-                                    id: gEditMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: tab.openEditGoal()
-                                }
-                            }
-
-                            Rectangle {
-                                width: 20; height: 20; radius: Theme.r(6)
-                                color: Qt.alpha(Theme.fg, gArchMa.containsMouse ? 0.14 : 0.07)
-                                Text { anchors.centerIn: parent; text: "󰀼"; color: Theme.fgMuted; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(11) }
-                                MouseArea {
-                                    id: gArchMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: if (tab.selectedGoal) {
-                                        Planner.archiveGoal(tab.selectedGoal.id, !tab.selectedGoal.archived)
-                                        Sounds.play("slide")
-                                    }
-                                }
-                            }
-
-                            Rectangle {
-                                width: 20; height: 20; radius: Theme.r(6)
-                                color: Qt.alpha(Theme.alert, gDelMa.containsMouse ? 0.22 : 0.08)
-                                Text { anchors.centerIn: parent; text: "󰆴"; color: gDelMa.containsMouse ? Theme.alert : Theme.fgFaint; font.family: Theme.fontFamily; font.pixelSize: Theme.fs(11) }
-                                MouseArea {
-                                    id: gDelMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: if (tab.selectedGoal) Planner.deleteGoal(tab.selectedGoal.id)
-                                }
+                            width: gPinTxt.implicitWidth + 12; height: 20; radius: Theme.r(6)
+                            color: Theme.accent
+                            Text {
+                                id: gPinTxt; anchors.centerIn: parent
+                                text: "Pinned"
+                                color: Theme.onAccent
+                                font.family: Theme.fontFamilySans; font.pixelSize: Theme.fs(9); font.weight: Font.Medium
                             }
                         }
                     }
@@ -1970,51 +1825,19 @@ Item {
                             }
                         }
 
-                        // Numeric goal quick steppers
-                        Row {
+                        // Numeric goal current / target readout
+                        Text {
                             visible: tab.selectedGoal !== null && tab.selectedGoal.kind === "numeric"
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 5
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: tab.selectedGoal
-                                    ? (tab.selectedGoal.current + " / " + tab.selectedGoal.target
-                                        + (tab.selectedGoal.unit ? (" " + tab.selectedGoal.unit) : ""))
-                                    : ""
-                                color: Theme.fgMuted
-                                font.family: Theme.fontFamilyNum
-                                font.pixelSize: Theme.fs(11)
-                                font.features: ({ "tnum": 1 })
-                            }
-                            Rectangle {
-                                width: 22; height: 20; radius: Theme.r(6)
-                                color: Qt.alpha(Theme.fg, gDecMa.containsMouse ? 0.16 : 0.08)
-                                Text { anchors.centerIn: parent; text: "−"; color: Theme.fg; font.pixelSize: Theme.fs(11) }
-                                MouseArea {
-                                    id: gDecMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: if (tab.selectedGoal) Planner.stepGoalCurrent(tab.selectedGoal.id, -1)
-                                }
-                            }
-                            Rectangle {
-                                width: 22; height: 20; radius: Theme.r(6)
-                                color: Qt.alpha(Theme.accent, gIncMa.containsMouse ? 0.28 : 0.18)
-                                Text { anchors.centerIn: parent; text: "+"; color: Theme.accent; font.pixelSize: Theme.fs(11); font.bold: true }
-                                MouseArea {
-                                    id: gIncMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: if (tab.selectedGoal) Planner.stepGoalCurrent(tab.selectedGoal.id, 1)
-                                }
-                            }
-                            Rectangle {
-                                width: 26; height: 20; radius: Theme.r(6)
-                                color: Qt.alpha(Theme.accent, gInc5Ma.containsMouse ? 0.28 : 0.14)
-                                Text { anchors.centerIn: parent; text: "+5"; color: Theme.accent; font.family: Theme.fontFamilyNum; font.pixelSize: Theme.fs(10); font.weight: Font.Medium }
-                                MouseArea {
-                                    id: gInc5Ma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: if (tab.selectedGoal) Planner.stepGoalCurrent(tab.selectedGoal.id, 5)
-                                }
-                            }
+                            text: tab.selectedGoal
+                                ? (tab.selectedGoal.current + " / " + tab.selectedGoal.target
+                                    + (tab.selectedGoal.unit ? (" " + tab.selectedGoal.unit) : ""))
+                                : ""
+                            color: Theme.fgMuted
+                            font.family: Theme.fontFamilyNum
+                            font.pixelSize: Theme.fs(11)
+                            font.features: ({ "tnum": 1 })
                         }
 
                         // Countdown span label
@@ -2186,98 +2009,16 @@ Item {
                                 }
                             }
 
-                            Row {
+                            Text {
                                 id: lkRight
                                 anchors.right: parent.right
                                 anchors.rightMargin: 10
                                 anchors.verticalCenter: parent.verticalCenter
-                                spacing: 8
-
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: modelData.meta
-                                    color: Theme.fgFaint
-                                    font.family: Theme.fontFamilyNum
-                                    font.pixelSize: Theme.fs(10)
-                                    font.features: ({ "tnum": 1 })
-                                }
-
-                                Rectangle {
-                                    width: 20; height: 20; radius: Theme.r(5)
-                                    color: Qt.alpha(Theme.fg, lkJumpMa.containsMouse ? 0.16 : 0.06)
-                                    Text { anchors.centerIn: parent; text: "↗"; color: Theme.fgMuted; font.pixelSize: Theme.fs(10) }
-                                    MouseArea {
-                                        id: lkJumpMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            if (modelData.kind === "project")
-                                                Planner.show("projects", modelData.id)
-                                            else
-                                                Planner.show("habits", "")
-                                            Sounds.play("page")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Goal Body — Numeric Quick Log Card
-            Rectangle {
-                visible: tab.isGoals && tab.selectedGoal !== null && tab.selectedGoal.kind === "numeric"
-                width: parent.width
-                height: numCol.implicitHeight + 22
-                radius: Theme.r(12)
-                color: Qt.alpha(Theme.fg, 0.035)
-                border.width: Theme.bw(1)
-                border.color: Theme.surfaceBorder
-
-                Column {
-                    id: numCol
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: 11
-                    spacing: 8
-
-                    Text {
-                        text: "QUICK LOG"
-                        color: Theme.fgMuted
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fs(9)
-                        font.bold: true
-                        font.letterSpacing: 1.2
-                    }
-
-                    Flow {
-                        width: parent.width
-                        spacing: 6
-
-                        Repeater {
-                            model: [-10, -5, -1, 1, 5, 10]
-                            Rectangle {
-                                required property int modelData
-                                width: Math.max(40, qlTxt.implicitWidth + 18)
-                                height: 26
-                                radius: Theme.r(7)
-                                color: modelData > 0
-                                    ? Qt.alpha(Theme.accent, qlMa.containsMouse ? 0.28 : 0.16)
-                                    : Qt.alpha(Theme.fg, qlMa.containsMouse ? 0.16 : 0.08)
-
-                                Text {
-                                    id: qlTxt; anchors.centerIn: parent
-                                    text: (modelData > 0 ? "+" : "") + modelData
-                                    color: modelData > 0 ? Theme.accent : Theme.fgMuted
-                                    font.family: Theme.fontFamilyNum
-                                    font.pixelSize: Theme.fs(11)
-                                    font.weight: Font.Medium
-                                    font.features: ({ "tnum": 1 })
-                                }
-                                MouseArea {
-                                    id: qlMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: if (tab.selectedGoal) Planner.stepGoalCurrent(tab.selectedGoal.id, modelData)
-                                }
+                                text: modelData.meta
+                                color: Theme.fgFaint
+                                font.family: Theme.fontFamilyNum
+                                font.pixelSize: Theme.fs(10)
+                                font.features: ({ "tnum": 1 })
                             }
                         }
                     }
@@ -2302,32 +2043,13 @@ Item {
                     anchors.margins: 11
                     spacing: 8
 
-                    Item {
-                        width: parent.width
-                        height: 20
-
-                        Text {
-                            anchors.left: parent.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: tab.selectedGoal && tab.selectedGoal.yearly ? "ANNUAL COUNTDOWN" : "DATE RANGE COUNTDOWN"
-                            color: Theme.fgMuted
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fs(9)
-                            font.bold: true
-                            font.letterSpacing: 1.2
-                        }
-
-                        Rectangle {
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: edCdTxt.implicitWidth + 12; height: 20; radius: Theme.r(6)
-                            color: Qt.alpha(Theme.accent, edCdMa.containsMouse ? 0.25 : 0.14)
-                            Text { id: edCdTxt; anchors.centerIn: parent; text: "Edit dates"; color: Theme.accent; font.pixelSize: Theme.fs(9); font.weight: Font.Medium }
-                            MouseArea {
-                                id: edCdMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: tab.openEditGoal()
-                            }
-                        }
+                    Text {
+                        text: tab.selectedGoal && tab.selectedGoal.yearly ? "ANNUAL COUNTDOWN" : "DATE RANGE COUNTDOWN"
+                        color: Theme.fgMuted
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(9)
+                        font.bold: true
+                        font.letterSpacing: 1.2
                     }
 
                     Text {
