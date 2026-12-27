@@ -47,13 +47,53 @@ PanelWindow {
         Schema.appliesTo(s, UserSettings.barStyle)
         && Schema.requirementsMet(s, UserSettings)
     )
+    readonly property var wmActions: root.group === "wm" ? [
+        { key: "__wm_reset", label: "Reset defaults", glyph: "󰑓" },
+        { key: "__wm_open",  label: "Open hypr-overrides.lua", glyph: "󰏫" }
+    ] : []
+    readonly property int totalRows: visibleRows.length + wmActions.length
     property int selectedRow: 0
     // Start with visible keyboard focus on open so the first Enter/Space/Left/Right acts immediately.
     property bool keyboardFocus: true
     // True while keyboard focus sits inside the Bar & Island page's Module order (`BarOrder`) editor.
     property bool orderFocused: false
-    readonly property string selectedKey: keyboardFocus && !orderFocused && visibleRows.length > 0
-        ? visibleRows[Math.max(0, Math.min(selectedRow, visibleRows.length - 1))].key : ""
+    readonly property string selectedKey: {
+        if (!keyboardFocus || orderFocused || totalRows === 0)
+            return ""
+        const idx = Math.max(0, Math.min(selectedRow, totalRows - 1))
+        if (idx < visibleRows.length)
+            return visibleRows[idx].key
+        return wmActions[idx - visibleRows.length].key
+    }
+
+    // Two-press confirmation state for Window Manager "Reset defaults".
+    property bool wmResetArmed: false
+    Timer {
+        id: wmResetArmTimer
+        interval: 3000
+        onTriggered: root.wmResetArmed = false
+    }
+    function disarmWmReset() {
+        wmResetArmed = false
+        wmResetArmTimer.stop()
+    }
+    function triggerWmAction(actionKey) {
+        if (actionKey === "__wm_reset") {
+            if (wmResetArmed) {
+                disarmWmReset()
+                HyprOverrides.resetDefaults()
+                PillState.flash("Window Manager defaults restored")
+            } else {
+                wmResetArmed = true
+                wmResetArmTimer.restart()
+                Sounds.play("toggle")
+            }
+        } else if (actionKey === "__wm_open") {
+            disarmWmReset()
+            Sounds.play("launch")
+            HyprOverrides.openFile()
+        }
+    }
 
     // Undo buffer for keyboard `R` resets (5s window).
     property var resetUndo: null
@@ -79,9 +119,13 @@ PanelWindow {
         return true
     }
 
-    onVisibleRowsChanged: {
-        if (selectedRow >= visibleRows.length)
-            selectedRow = Math.max(0, visibleRows.length - 1)
+    onTotalRowsChanged: {
+        if (selectedRow >= totalRows)
+            selectedRow = Math.max(0, totalRows - 1)
+    }
+    onSelectedRowChanged: {
+        if (selectedKey !== "__wm_reset")
+            disarmWmReset()
     }
 
     // Scrolls the Flickable smoothly so the currently focused row stays in view.
@@ -98,6 +142,22 @@ PanelWindow {
                     content.contentY = Math.min(Math.max(0, content.contentHeight - content.height),
                         bottom - content.height + pad)
                 return
+            }
+        }
+        if (root.group === "wm") {
+            for (let i = 0; i < wmActionRepeater.count; i++) {
+                const it = wmActionRepeater.itemAt(i)
+                if (it && it.modelData.key === selectedKey) {
+                    const top = wmActionsBox.y + it.y
+                    const bottom = top + it.height
+                    const pad = 24
+                    if (top < content.contentY + pad)
+                        content.contentY = Math.max(0, top - pad)
+                    else if (bottom > content.contentY + content.height - pad)
+                        content.contentY = Math.min(Math.max(0, content.contentHeight - content.height),
+                            bottom - content.height + pad)
+                    return
+                }
             }
         }
     }
@@ -119,6 +179,14 @@ PanelWindow {
 
     // Steps or toggles the keyboard-focused setting row.
     function adjustSelected(delta, big) {
+        if (selectedRow >= visibleRows.length) {
+            if (delta === 0) {
+                const act = wmActions[selectedRow - visibleRows.length]
+                if (act)
+                    triggerWmAction(act.key)
+            }
+            return
+        }
         const def = visibleRows[selectedRow]
         if (!def)
             return
@@ -216,10 +284,12 @@ PanelWindow {
             orderFocused = false
             resetUndo = null
             resetUndoTimer.stop()
+            disarmWmReset()
             content.contentY = 0
             keys.forceActiveFocus()
         } else {
             orderFocused = false
+            disarmWmReset()
         }
     }
 
@@ -231,6 +301,7 @@ PanelWindow {
         root.group = id
         root.selectedRow = 0
         root.orderFocused = false
+        disarmWmReset()
         content.contentY = 0
         ensurePageVisible(id)
     }
@@ -359,6 +430,11 @@ PanelWindow {
             anchors.fill: parent
             focus: true
             Keys.onEscapePressed: {
+                if (root.wmResetArmed) {
+                    root.disarmWmReset()
+                    Sounds.play("toggle")
+                    return
+                }
                 if (root.group === "bar" && root.orderFocused && barOrder.kbGrabbed) {
                     barOrder.kbGrabbed = false
                     Sounds.play("toggle")
@@ -397,28 +473,28 @@ PanelWindow {
                     return
                 }
                 if (k === Qt.Key_Down || k === Qt.Key_J) {
-                    if (root.visibleRows.length > 0) {
+                    if (root.totalRows > 0) {
                         if (!root.keyboardFocus) {
                             root.keyboardFocus = true
                             root.selectedRow = 0
                             root.ensureRowVisible()
-                        } else if (root.selectedRow >= root.visibleRows.length - 1
+                        } else if (root.selectedRow >= root.totalRows - 1
                                 && root.group === "bar" && barOrder.hasChips()) {
                             root.orderFocused = true
                             barOrder.enterFromTop()
                             Sounds.play("slide")
                             Qt.callLater(() => root.ensureBarOrderVisible())
                         } else {
-                            root.selectedRow = Math.min(root.visibleRows.length - 1, root.selectedRow + 1)
+                            root.selectedRow = Math.min(root.totalRows - 1, root.selectedRow + 1)
                             root.ensureRowVisible()
                         }
                     }
                     event.accepted = true
                 } else if (k === Qt.Key_Up || k === Qt.Key_K) {
-                    if (root.visibleRows.length > 0) {
+                    if (root.totalRows > 0) {
                         if (!root.keyboardFocus) {
                             root.keyboardFocus = true
-                            root.selectedRow = root.visibleRows.length - 1
+                            root.selectedRow = root.totalRows - 1
                         } else {
                             root.selectedRow = Math.max(0, root.selectedRow - 1)
                         }
@@ -434,8 +510,14 @@ PanelWindow {
                     else root.adjustSelected(1, shift)
                     event.accepted = true
                 } else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
-                    if (!root.keyboardFocus) root.keyboardFocus = true
-                    else root.adjustSelected(0, false)
+                    if (!root.keyboardFocus) {
+                        root.keyboardFocus = true
+                    } else if (root.selectedRow >= root.visibleRows.length) {
+                        if (!event.isAutoRepeat)
+                            root.adjustSelected(0, false)
+                    } else {
+                        root.adjustSelected(0, false)
+                    }
                     event.accepted = true
                 } else if (k === Qt.Key_R) {
                     if (root.keyboardFocus)
@@ -798,83 +880,107 @@ PanelWindow {
                     }
                 }
 
-                // Actions footer for Window Manager overrides (reset defaults / inspect override file)
-                Row {
+                // Focusable action rows for Window Manager overrides (reset defaults / open override file)
+                Rectangle {
+                    id: wmActionsBox
                     visible: root.group === "wm"
                     width: parent.width
-                    spacing: 8
+                    height: wmActionCol.implicitHeight
+                    radius: Theme.r(16)
+                    color: Theme.softSkin ? Theme.surfaceElevated : Qt.alpha(Theme.fg, 0.05)
+                    border.width: Theme.softSkin ? Theme.bw(1) : 0
+                    border.color: Theme.surfaceBorder
 
-                    Rectangle {
-                        height: 32
-                        width: resetRow.implicitWidth + 24
-                        radius: Theme.r(10)
-                        color: resetMa.containsMouse ? Qt.alpha(Theme.fg, 0.14) : Qt.alpha(Theme.fg, 0.08)
-                        border.width: Theme.softSkin ? Theme.bw(1) : 0
-                        border.color: Theme.surfaceBorder
-                        Behavior on color { ColorAnimation { duration: 120 } }
+                    Column {
+                        id: wmActionCol
+                        width: parent.width
 
-                        Row {
-                            id: resetRow
-                            anchors.centerIn: parent
-                            spacing: 6
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "󰑓"
-                                color: Theme.fg
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.iconSm
-                            }
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "Reset defaults"
-                                color: Theme.fg
-                                font.family: Theme.fontFamilySans
-                                font.pixelSize: Theme.fs(12)
-                            }
-                        }
-                        MouseArea {
-                            id: resetMa
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: HyprOverrides.resetDefaults()
-                        }
-                    }
+                        Repeater {
+                            id: wmActionRepeater
+                            model: root.wmActions
 
-                    Rectangle {
-                        height: 32
-                        width: openFileRow.implicitWidth + 24
-                        radius: Theme.r(10)
-                        color: openFileMa.containsMouse ? Qt.alpha(Theme.fg, 0.14) : Qt.alpha(Theme.fg, 0.08)
-                        border.width: Theme.softSkin ? Theme.bw(1) : 0
-                        border.color: Theme.surfaceBorder
-                        Behavior on color { ColorAnimation { duration: 120 } }
+                            Item {
+                                id: wmRow
+                                required property var modelData
+                                required property int index
+                                readonly property bool isFocused: root.selectedKey === modelData.key
+                                readonly property bool isArmed: modelData.key === "__wm_reset" && root.wmResetArmed
 
-                        Row {
-                            id: openFileRow
-                            anchors.centerIn: parent
-                            spacing: 6
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "󰏫"
-                                color: Theme.fg
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.iconSm
+                                width: wmActionCol.width
+                                height: 44
+
+                                Accessible.role: Accessible.Button
+                                Accessible.name: wmRow.isArmed ? "Confirm reset defaults" : wmRow.modelData.label
+
+                                Rectangle {
+                                    visible: wmRow.index > 0
+                                    x: 14
+                                    width: parent.width - 28
+                                    height: 1
+                                    color: Qt.alpha(Theme.fg, 0.06)
+                                }
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: Theme.r(10)
+                                    visible: wmRow.isFocused || wmRow.isArmed
+                                    color: wmRow.isArmed ? Qt.alpha(Theme.alert, 0.14) : Qt.alpha(Theme.accent, 0.10)
+
+                                    Rectangle {
+                                        x: 3
+                                        y: 8
+                                        width: 3
+                                        height: parent.height - 16
+                                        radius: Theme.full(width)
+                                        color: wmRow.isArmed ? Theme.alert : Theme.accent
+                                    }
+                                }
+
+                                Row {
+                                    x: 14
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 8
+
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: wmRow.modelData.glyph
+                                        color: wmRow.isArmed ? Theme.alert : Theme.fgMuted
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Theme.iconSm
+                                    }
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: wmRow.modelData.label
+                                        color: wmRow.isArmed ? Theme.alert : Theme.fg
+                                        font.family: Theme.fontFamilySans
+                                        font.pixelSize: Theme.fs(13)
+                                        font.weight: wmRow.isArmed ? Font.Medium : Font.Normal
+                                    }
+                                }
+
+                                Text {
+                                    visible: wmRow.isArmed
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 14
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "Press again to confirm"
+                                    color: Theme.alert
+                                    font.family: Theme.fontFamilySans
+                                    font.pixelSize: Theme.fs(11)
+                                    font.weight: Font.Medium
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        root.keyboardFocus = true
+                                        root.selectedRow = root.visibleRows.length + wmRow.index
+                                        root.triggerWmAction(wmRow.modelData.key)
+                                    }
+                                }
                             }
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "Open hypr-overrides.lua"
-                                color: Theme.fg
-                                font.family: Theme.fontFamilySans
-                                font.pixelSize: Theme.fs(12)
-                            }
-                        }
-                        MouseArea {
-                            id: openFileMa
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: HyprOverrides.openFile()
                         }
                     }
                 }
