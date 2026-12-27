@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "../../services"
+import "../../services/PreviewLru.js" as PreviewLru
 import "../common"
 import "../wallpaper/Fuzzy.js" as Fuzzy
 import "Colorschemes.js" as Schemes
@@ -69,41 +70,67 @@ PanelWindow {
     readonly property var shown: query === "" ? schemes : Fuzzy.rank(schemes, query, s => s.name)
     // an index into `shown`
     property int currentIndex: 0
-    property int _settledIndex: 0
-    property bool _lastMoveRepeat: false
     property bool _heldRepeat: false
-    onQueryChanged: {
-        _lastMoveRepeat = true
-        currentIndex = 0
-        _lastMoveRepeat = false
-    }
-    onCurrentIndexChanged: if (visible && !committed && !closing) previewSelected(_lastMoveRepeat)
-    onShownChanged: if (visible && !committed && !closing) previewSelected(true)
+    onQueryChanged: currentIndex = 0
+    onCurrentIndexChanged: if (visible && !committed && !closing) applyPreviewNow()
+    onShownChanged: if (visible && !committed && !closing) applyPreviewNow()
 
     // Live theme + wallpaper preview state: snapshot on open, restore on cancel, keep on apply.
-    // Taps preview immediately; held keys (90 ms < repeatGap) preview every step, and search typing debounces.
+    // Zero debounce on navigation (latest-wins + max-1 in-flight decode handled in `previewWin`),
+    // plus fixed-capacity LRU neighbor preloading once stepping settles.
     property var themeSnap: null
     property bool modeSnap: false
     property bool committed: false
     property bool closing: false
     property string _wpPreviewShown: ""
 
-    // Pre-warm full-res background preview wallpapers (±1, ±2 neighbors around settled index + opposite mode)
-    // at `decodeW`, plus all 11 schemes' 640px card thumbnails so scrolling and Ctrl+m hit cache in 0 ms.
-    readonly property var preloadPaths: {
-        if (!visible || committed || closing || shown.length === 0)
-            return []
-        const idx = Math.max(0, Math.min(shown.length - 1, _settledIndex))
-        const out = []
-        const pushUnique = p => { if (p && p !== "" && out.indexOf(p) < 0) out.push(p) }
-        const cur = shown[idx]
-        if (cur) pushUnique(imageFor(cur.id, !lightMode))
-        if (idx + 1 < shown.length) pushUnique(imageFor(shown[idx + 1].id))
-        if (idx - 1 >= 0) pushUnique(imageFor(shown[idx - 1].id))
-        if (idx + 2 < shown.length) pushUnique(imageFor(shown[idx + 2].id))
-        if (idx - 2 >= 0) pushUnique(imageFor(shown[idx - 2].id))
-        return out
+    // Fixed-slot LRU cache for neighbor & opposite-mode background preview preloading
+    // (never destroys/recreates Repeater delegates on stepping).
+    property var _previewLru: PreviewLru.create(PreviewLru.DEFAULT_CAPACITY)
+    property var preloadSlots: PreviewLru.slotKeys(_previewLru)
+    property bool _neighborWarmPending: false
+
+    Timer {
+        id: neighborWarmTimer
+        interval: 120
+        onTriggered: root.flushNeighborPreload()
     }
+
+    Connections {
+        target: WallpaperPreview
+        function onPreviewDecodingChanged() {
+            if (!WallpaperPreview.previewDecoding && root._neighborWarmPending)
+                root.flushNeighborPreload()
+        }
+    }
+
+    function scheduleNeighborPreload() {
+        if (!visible || committed || closing || shown.length === 0)
+            return
+        _neighborWarmPending = true
+        neighborWarmTimer.restart()
+    }
+
+    function flushNeighborPreload() {
+        if (!visible || committed || closing || shown.length === 0) {
+            _neighborWarmPending = false
+            return
+        }
+        // Never starve the single active preview decode or thrash during an active key hold.
+        if (WallpaperPreview.previewDecoding || _heldRepeat)
+            return
+        _neighborWarmPending = false
+        const paths = shown.map(s => imageFor(s.id))
+        PreviewLru.warmNeighbors(_previewLru, paths, currentIndex, 2)
+        const cur = shown[currentIndex]
+        if (cur) {
+            const opp = imageFor(cur.id, !lightMode)
+            if (opp !== "")
+                PreviewLru.touch(_previewLru, opp)
+        }
+        preloadSlots = PreviewLru.slotKeys(_previewLru)
+    }
+
     readonly property var cardThumbPreloadPaths: {
         if (!visible)
             return []
@@ -122,7 +149,7 @@ PanelWindow {
         const scheme = root.shown[root.currentIndex]
         if (!scheme)
             return
-        root._settledIndex = root.currentIndex
+        scheduleNeighborPreload()
         const v = Schemes.variantFor(scheme, root.lightMode)
         if (v)
             Theme.applyPreview(v.palette, Schemes.isLightVariant(scheme, root.lightMode))
@@ -132,26 +159,7 @@ PanelWindow {
         if (img === root.wallpaperPath && root._wpPreviewShown === "")
             return
         root._wpPreviewShown = img
-        WallpaperPreview.show(img)
-    }
-
-    Timer {
-        id: wpPreviewTimer
-        interval: 90
-        onTriggered: root.applyPreviewNow()
-    }
-
-    function previewSelected(coalesce) {
-        if (!visible || committed || closing)
-            return
-        if (shown.length === 0 || !shown[currentIndex])
-            return
-        if (coalesce) {
-            wpPreviewTimer.restart()
-        } else {
-            wpPreviewTimer.stop()
-            applyPreviewNow()
-        }
+        WallpaperPreview.show(img, root.currentIndex)
     }
 
     // the scheme in use, mode, and the wallpaper the script is given. Read from the
@@ -262,7 +270,8 @@ PanelWindow {
     function openPicker() {
         if (FocusMode.active)
             return
-        wpPreviewTimer.stop()
+        neighborWarmTimer.stop()
+        _neighborWarmPending = false
         _wpPreviewShown = ""
         _heldRepeat = false
         themeSnap = Theme.snapshot()
@@ -270,14 +279,13 @@ PanelWindow {
         committed = false
         closing = false
         focusCurrent()
-        _settledIndex = currentIndex
         if (!PillState.claim("colorschemes")) {
             themeSnap = null
             return
         }
         WallpaperPreview.beginSession(root.wallpaperPath !== ""
             ? root.wallpaperPath
-            : root.imageFor(root.activeSchemeId))
+            : root.imageFor(root.activeSchemeId), root.currentIndex)
         Sounds.play("open-colors")
         visible = true
         morph.stop()
@@ -290,7 +298,8 @@ PanelWindow {
         if (!visible || closing)
             return
         closing = true
-        wpPreviewTimer.stop()
+        neighborWarmTimer.stop()
+        _neighborWarmPending = false
         _wpPreviewShown = ""
         _heldRepeat = false
         if (!committed) {
@@ -327,7 +336,7 @@ PanelWindow {
             return
         root.lightMode = !root.lightMode
         Sounds.play("toggle")
-        root.previewSelected(false)
+        root.applyPreviewNow()
     }
 
     // Headless mode toggle (IPC / Control Drawer). When the picker is open, toggles
@@ -381,6 +390,8 @@ PanelWindow {
                 root.closing = false
                 if (PillState.owner === "colorschemes")
                     PillState.owner = ""
+            } else {
+                root.scheduleNeighborPreload()
             }
         }
     }
@@ -455,7 +466,8 @@ PanelWindow {
         const mode = isLight ? "--light" : "--dark"
         const modeName = isLight ? "light" : "dark"
 
-        wpPreviewTimer.stop()
+        neighborWarmTimer.stop()
+        _neighborWarmPending = false
         root.committed = true
         const prevSnap = root.themeSnap !== null ? root.themeSnap : Theme.snapshot()
         root.themeSnap = null
@@ -496,9 +508,7 @@ PanelWindow {
         if (repeat)
             _heldRepeat = true
         lastMove = now
-        _lastMoveRepeat = !!repeat
         currentIndex = next
-        _lastMoveRepeat = false
         Sounds.play("slide")
     }
 
@@ -563,10 +573,7 @@ PanelWindow {
                     || k === Qt.Key_P || k === Qt.Key_N || k === Qt.Key_K || k === Qt.Key_J
                     || k === Qt.Key_H || k === Qt.Key_L || k === Qt.Key_Control) {
                 root._heldRepeat = false
-                if (wpPreviewTimer.running) {
-                    wpPreviewTimer.stop()
-                    root.applyPreviewNow()
-                }
+                root.scheduleNeighborPreload()
             }
         }
     }
@@ -577,18 +584,21 @@ PanelWindow {
         onClicked: root.close()
     }
 
-    // Pre-decode ±2 neighbor & opposite-mode wallpapers at `WallpaperPreview.previewDecodeW`.
+    // Fixed-capacity LRU neighbor & opposite-mode preload slots (stable delegates, never
+    // destroyed/recreated on stepping) sharing `WallpaperPreview.previewDecodeW`.
     Repeater {
-        model: root.preloadPaths
+        model: PreviewLru.DEFAULT_CAPACITY
         Image {
-            required property string modelData
+            required property int index
+            readonly property string slotPath: root.preloadSlots[index] ?? ""
             width: 1
             height: 1
             opacity: 0
             asynchronous: true
             cache: true
             sourceSize.width: WallpaperPreview.previewDecodeW
-            source: modelData !== "" ? ("file://" + modelData) : ""
+            source: root.visible && !root.committed && !root.closing && slotPath !== ""
+                ? ("file://" + slotPath) : ""
         }
     }
 
@@ -828,6 +838,8 @@ PanelWindow {
                                     asynchronous: true
                                     cache: true
                                     smooth: true
+                                    visible: status === Image.Ready
+                                    onSourceChanged: _wasLoading = false
                                     onStatusChanged: {
                                         if (status === Image.Loading)
                                             _wasLoading = true
@@ -836,7 +848,7 @@ PanelWindow {
                                     }
                                     opacity: status === Image.Ready ? 0.88 : 0
                                     Behavior on opacity {
-                                        enabled: artImg._wasLoading
+                                        enabled: artImg._wasLoading && artImg.status === Image.Ready
                                         NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
                                     }
                                 }
