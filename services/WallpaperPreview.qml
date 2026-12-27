@@ -14,6 +14,13 @@ Singleton {
     property string previewPath: ""
     property string holdingPath: ""
     readonly property string activePath: holdingPath !== "" ? holdingPath : previewPath
+    // Monotonic latest-wins request token incremented after every target change so
+    // `previewWin` drops stale async decodes and never observes a torn (path, reqId) pair.
+    property int requestId: 0
+    // Active index reported by the foreground picker (-1 when unset/headless).
+    property int activeIndex: -1
+    // True while `previewWin` has an async decode in flight (used to defer neighbor preloading).
+    property bool previewDecoding: false
 
     // Lifecycle phase for the Background-layer preview backdrop:
     // - "idle":       hidden (no preview or hold active)
@@ -61,7 +68,7 @@ Singleton {
     // Starts a blurred picker session showing `initialPath` (the current wallpaper) immediately.
     // IMPORTANT: set `previewPath` and `phase` BEFORE clearing `holdingPath` so `activePath`
     // never dips to "" when re-opening a picker mid-deblur or mid-settle.
-    function beginSession(initialPath) {
+    function beginSession(initialPath, index) {
         queryTimer.stop()
         holdSettleTimer.stop()
         holdFallbackTimer.stop()
@@ -71,28 +78,40 @@ Singleton {
         _awwwSettled = false
         _blurOnSettle = true
         _originPath = initialPath ?? ""
+        activeIndex = (index !== undefined && index !== null) ? index : -1
         previewPath = _originPath
         phase = "open"
         holdingPath = ""
+        requestId += 1
     }
 
-    function show(path) {
+    function show(path, index) {
         const next = path ?? ""
         if (_originPath === "" && next !== "")
             _originPath = next
+        if (index !== undefined && index !== null)
+            activeIndex = index
         previewPath = next
         if (phase === "idle" && next !== "") {
             _blurOnSettle = true
             phase = "open"
         }
+        requestId += 1
+    }
+
+    function setPreviewDecoding(busy) {
+        previewDecoding = !!busy
     }
 
     function clearPreview() {
         previewPath = ""
+        activeIndex = -1
         if (holdingPath === "") {
             _readyPath = ""
+            previewDecoding = false
             phase = "idle"
         }
+        requestId += 1
     }
 
     // Cancels an open picker session: restores `_originPath` if the user browsed away,
@@ -102,6 +121,7 @@ Singleton {
         holdSettleTimer.stop()
         holdFallbackTimer.stop()
         queryProc.running = false
+        activeIndex = -1
         if (activePath === "") {
             deblurFallbackTimer.stop()
             previewPath = ""
@@ -110,7 +130,9 @@ Singleton {
             _blurOnSettle = false
             _awwwSettled = false
             _readyPath = ""
+            previewDecoding = false
             phase = "idle"
+            requestId += 1
             return
         }
         const restorePath = _originPath !== "" ? _originPath : activePath
@@ -126,11 +148,15 @@ Singleton {
             phase = "settling"
             deblurFallbackTimer.restart()
         }
+        requestId += 1
     }
 
     // Called by `previewWin` once `path` is Image.Ready (and faded in) or failed to load.
-    function notifyFrameReady(path) {
+    // Ignores stale completions whose `reqId` no longer matches the latest request.
+    function notifyFrameReady(path, reqId) {
         if (!path || path === "")
+            return
+        if (reqId !== undefined && reqId !== requestId && path !== activePath)
             return
         _readyPath = path
         _maybeStartDeblur()
@@ -146,7 +172,10 @@ Singleton {
         _blurOnSettle = false
         _awwwSettled = false
         _readyPath = ""
+        activeIndex = -1
+        previewDecoding = false
         phase = "idle"
+        requestId += 1
     }
 
     function _maybeStartDeblur() {
@@ -159,7 +188,10 @@ Singleton {
             _originPath = ""
             _awwwSettled = false
             _readyPath = ""
+            activeIndex = -1
+            previewDecoding = false
             phase = "idle"
+            requestId += 1
             return
         }
         if (_readyPath === holdingPath || holdingPath === "") {
@@ -182,7 +214,10 @@ Singleton {
         _awwwSettled = false
         _readyPath = ""
         _rollbackSnap = null
+        activeIndex = -1
+        previewDecoding = false
         phase = "idle"
+        requestId += 1
     }
 
     // Holds `imgPath` on the Background layer while running `wallpaper-theme`.
@@ -199,10 +234,12 @@ Singleton {
                 ? rollbackSnap : Theme.snapshot()
         _blurOnSettle = (phase === "open" || phase === "deblurring" || (phase === "settling" && _blurOnSettle))
         _awwwSettled = false
+        activeIndex = -1
         holdingPath = imgPath ?? ""
         previewPath = ""
         _originPath = ""
         phase = "settling"
+        requestId += 1
         _replacingProc = true
         applyProc.running = false
         _replacingProc = false
@@ -234,7 +271,10 @@ Singleton {
                     root._blurOnSettle = false
                     root._awwwSettled = false
                     root._readyPath = ""
+                    root.activeIndex = -1
+                    root.previewDecoding = false
                     root.phase = "idle"
+                    root.requestId += 1
                 }
                 return
             }
@@ -307,7 +347,10 @@ Singleton {
                 root._blurOnSettle = false
                 root._awwwSettled = false
                 root._readyPath = ""
+                root.activeIndex = -1
+                root.previewDecoding = false
                 root.phase = "idle"
+                root.requestId += 1
             }
         }
     }

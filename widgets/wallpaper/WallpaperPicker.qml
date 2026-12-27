@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "../../services"
+import "../../services/PreviewLru.js" as PreviewLru
 import "../../widgets/colorscheme/Colorschemes.js" as Schemes
 import "../common"
 import "Fuzzy.js" as Fuzzy
@@ -41,9 +42,21 @@ Scope {
             readonly property string targetPath: WallpaperPreview.activePath
             readonly property string targetUrl: targetPath !== ""
                 ? ("file://" + targetPath) : ""
+            readonly property int targetReqId: WallpaperPreview.requestId
             readonly property string targetBlurState: WallpaperPreview.blurState
 
             property real blurProgress: 0
+
+            // Single-slot decode pipeline: at most 1 in-flight async decode on `nextImg` at a time.
+            // Rapid stepping overwrites `_pending*` instead of reassigning `nextImg.source` while
+            // decoding, eliminating QQuickPixmapReader backlog and stale post-input cycling.
+            property bool _decoding: false
+            property string _decodingPath: ""
+            property string _decodingUrl: ""
+            property int _decodingReqId: 0
+            property string _pendingPath: ""
+            property string _pendingUrl: ""
+            property int _pendingReqId: 0
 
             NumberAnimation {
                 id: blurAnim
@@ -92,34 +105,120 @@ Scope {
                 }
             }
 
-            onVisibleChanged: syncBlur()
-            onTargetBlurStateChanged: syncBlur()
-
-            onTargetUrlChanged: {
-                if (targetUrl === "") {
-                    fadeIn.stop()
-                    prevImg.source = ""
-                    nextImg.source = ""
-                    nextImg.opacity = 0
-                    return
-                }
-                if (String(nextImg.source) === targetUrl && nextImg.status === Image.Ready) {
-                    nextImg.opacity = 1
-                    prevImg.source = targetUrl
-                    WallpaperPreview.notifyFrameReady(targetPath)
-                    return
-                }
+            function _startDecode(path, url, reqId) {
+                _pendingPath = ""
+                _pendingUrl = ""
+                _pendingReqId = 0
                 // Only promote `nextImg` into `prevImg` once it has mostly settled so rapid
                 // stepping never snaps a half-faded intermediate frame to full opacity.
                 if (nextImg.status === Image.Ready && String(nextImg.source) !== "" && nextImg.opacity >= 0.85)
                     prevImg.source = nextImg.source
                 fadeIn.stop()
                 nextImg.opacity = 0
-                nextImg.source = targetUrl
-                // Cache hits (e.g. neighbor preloaders or revisited wallpapers) stay Image.Ready
-                // synchronously without firing `onStatusChanged`, so start the crossfade directly.
-                if (nextImg.status === Image.Ready && !fadeIn.running)
-                    fadeIn.restart()
+                _decoding = true
+                _decodingPath = path
+                _decodingUrl = url
+                _decodingReqId = reqId
+                WallpaperPreview.setPreviewDecoding(true)
+                nextImg.source = url
+                // Synchronous QQuickPixmapCache hit: `status` stays Image.Ready without firing
+                // `onStatusChanged`, so settle immediately.
+                if (nextImg.status === Image.Ready)
+                    _onDecodeSettled(true)
+                else if (nextImg.status === Image.Error)
+                    _onDecodeSettled(false)
+            }
+
+            function _onDecodeSettled(ok) {
+                if (!_decoding)
+                    return
+                const donePath = _decodingPath
+                const doneUrl = _decodingUrl
+                const doneReqId = _decodingReqId
+                _decoding = false
+                _decodingPath = ""
+                _decodingUrl = ""
+                _decodingReqId = 0
+
+                const hasPending = _pendingUrl !== ""
+                const isStale = hasPending
+                    || previewWin.targetUrl === ""
+                    || doneUrl !== previewWin.targetUrl
+                    || doneReqId !== previewWin.targetReqId
+
+                if (isStale) {
+                    // Drop stale decode (never crossfade or promote `prevImg`); kick off the
+                    // single latest pending target if one is waiting.
+                    if (hasPending && previewWin.targetUrl !== "") {
+                        const pPath = _pendingPath
+                        const pUrl = _pendingUrl
+                        const pReqId = _pendingReqId
+                        _startDecode(pPath, pUrl, pReqId)
+                    } else {
+                        WallpaperPreview.setPreviewDecoding(false)
+                    }
+                    return
+                }
+
+                WallpaperPreview.setPreviewDecoding(false)
+                if (!ok) {
+                    WallpaperPreview.notifyFrameReady(donePath, doneReqId)
+                    return
+                }
+                fadeIn.restart()
+            }
+
+            function requestDisplay(path, url, reqId) {
+                if (url === "") {
+                    fadeIn.stop()
+                    _decoding = false
+                    _decodingPath = ""
+                    _decodingUrl = ""
+                    _decodingReqId = 0
+                    _pendingPath = ""
+                    _pendingUrl = ""
+                    _pendingReqId = 0
+                    prevImg.source = ""
+                    nextImg.source = ""
+                    nextImg.opacity = 0
+                    WallpaperPreview.setPreviewDecoding(false)
+                    return
+                }
+                if (!_decoding && String(nextImg.source) === url && nextImg.status === Image.Ready) {
+                    _pendingPath = ""
+                    _pendingUrl = ""
+                    _pendingReqId = 0
+                    nextImg.opacity = 1
+                    prevImg.source = url
+                    WallpaperPreview.notifyFrameReady(path, reqId)
+                    return
+                }
+                if (_decoding && nextImg.status === Image.Loading) {
+                    // Max 1 in-flight decode: overwrite the single pending slot without
+                    // reassigning `nextImg.source` (unless the target is already decoding).
+                    if (_decodingUrl === url) {
+                        _decodingPath = path
+                        _decodingReqId = reqId
+                        _pendingPath = ""
+                        _pendingUrl = ""
+                        _pendingReqId = 0
+                    } else {
+                        _pendingPath = path
+                        _pendingUrl = url
+                        _pendingReqId = reqId
+                    }
+                    return
+                }
+                _startDecode(path, url, reqId)
+            }
+
+            onVisibleChanged: syncBlur()
+            onTargetBlurStateChanged: syncBlur()
+            onTargetReqIdChanged: requestDisplay(targetPath, targetUrl, targetReqId)
+            Component.onCompleted: {
+                syncBlur()
+                if (targetUrl !== "")
+                    requestDisplay(targetPath, targetUrl, targetReqId)
             }
 
             Item {
@@ -163,12 +262,12 @@ Scope {
                     opacity: 0
                     source: ""
                     onStatusChanged: {
-                        if (previewWin.targetUrl === "")
+                        if (!previewWin._decoding)
                             return
                         if (status === Image.Ready)
-                            fadeIn.restart()
+                            previewWin._onDecodeSettled(true)
                         else if (status === Image.Error)
-                            WallpaperPreview.notifyFrameReady(previewWin.targetPath)
+                            previewWin._onDecodeSettled(false)
                     }
                     NumberAnimation {
                         id: fadeIn
@@ -179,9 +278,12 @@ Scope {
                         duration: 90
                         easing.type: Easing.OutCubic
                         onFinished: {
-                            if (previewWin.targetUrl !== "") {
+                            if (previewWin.targetUrl !== ""
+                                    && String(nextImg.source) === previewWin.targetUrl
+                                    && !previewWin._decoding
+                                    && previewWin._pendingUrl === "") {
                                 prevImg.source = nextImg.source
-                                WallpaperPreview.notifyFrameReady(previewWin.targetPath)
+                                WallpaperPreview.notifyFrameReady(previewWin.targetPath, previewWin.targetReqId)
                             }
                         }
                     }
@@ -347,63 +449,64 @@ Scope {
     // best first
     // an index into `shown`
     property int currentIndex: 0
-    property int _settledIndex: 0
-    property bool _lastMoveRepeat: false
     property bool _heldRepeat: false
     property bool _warmAllThumbs: false
     onQueryChanged: {
-        _lastMoveRepeat = true
         carousel.snapIndex(0)
-        _lastMoveRepeat = false
     }
     onCurrentIndexChanged: {
         if (visible && !committed && !closing)
-            schedulePreview(_lastMoveRepeat)
+            updatePreview()
         if (gridMode && currentIndex >= 0 && currentIndex < shown.length)
             gridView.positionViewAtIndex(currentIndex, GridView.Contain)
     }
-    onShownChanged: if (visible && !committed && !closing) schedulePreview(true)
+    onShownChanged: if (visible && !committed && !closing) updatePreview()
 
-    // Live preview state: immediate on taps/clicks/wheel; debounced (70 ms, < repeatGap)
-    // while holding keys so every held step previews, and flushed immediately on key release.
+    // Live preview state: zero debounce on navigation (latest-wins + max-1 in-flight decode
+    // handled in `previewWin`), plus fixed-capacity LRU neighbor preloading once stepping settles.
     property string _previewPath: ""
     property var themeSnap: null
     property bool modeSnap: false
     property bool committed: false
     property bool closing: false
 
-    // Neighbor preload paths (±1 and ±2 around the settled index) decoded into QQuickPixmapCache
-    // at `decodeW` so deliberate steps hit cache without queuing full-res decodes while holding a key.
-    readonly property var preloadPaths: {
-        if (!visible || committed || closing || shown.length === 0)
-            return []
-        const idx = Math.max(0, Math.min(shown.length - 1, _settledIndex))
-        const out = []
-        if (idx + 1 < shown.length) out.push(shown[idx + 1])
-        if (idx - 1 >= 0) out.push(shown[idx - 1])
-        if (idx + 2 < shown.length) out.push(shown[idx + 2])
-        if (idx - 2 >= 0) out.push(shown[idx - 2])
-        return out
-    }
+    // Fixed-slot LRU cache for neighbor preloading (never destroys/recreates Repeater delegates).
+    property var _previewLru: PreviewLru.create(PreviewLru.DEFAULT_CAPACITY)
+    property var preloadSlots: PreviewLru.slotKeys(_previewLru)
+    property bool _neighborWarmPending: false
 
     Timer {
-        id: previewTimer
-        interval: 70
-        onTriggered: root.updatePreview()
+        id: neighborWarmTimer
+        interval: 120
+        onTriggered: root.flushNeighborPreload()
     }
 
-    function schedulePreview(coalesce) {
-        if (!visible || committed || closing)
-            return
-        const path = shown[currentIndex] ?? ""
-        if (path === "")
-            return
-        if (coalesce) {
-            previewTimer.restart()
-        } else {
-            previewTimer.stop()
-            updatePreview()
+    Connections {
+        target: WallpaperPreview
+        function onPreviewDecodingChanged() {
+            if (!WallpaperPreview.previewDecoding && root._neighborWarmPending)
+                root.flushNeighborPreload()
         }
+    }
+
+    function scheduleNeighborPreload() {
+        if (!visible || committed || closing || shown.length === 0)
+            return
+        _neighborWarmPending = true
+        neighborWarmTimer.restart()
+    }
+
+    function flushNeighborPreload() {
+        if (!visible || committed || closing || shown.length === 0) {
+            _neighborWarmPending = false
+            return
+        }
+        // Never starve the single active preview decode or thrash during an active key hold.
+        if (WallpaperPreview.previewDecoding || _heldRepeat)
+            return
+        _neighborWarmPending = false
+        const res = PreviewLru.warmNeighbors(_previewLru, shown, currentIndex, 2)
+        preloadSlots = res.slotKeys
     }
 
     function updatePreview() {
@@ -412,12 +515,12 @@ Scope {
         const path = shown[currentIndex] ?? ""
         if (path === "")
             return
-        _settledIndex = currentIndex
-        // Avoid mapping the preview window before the user actually browses away from currentPath.
+        scheduleNeighborPreload()
+        // Avoid overwriting theme before the user browses away from currentPath.
         if (path === currentPath && _previewPath === "" && lightMode === modeSnap)
             return
         _previewPath = path
-        WallpaperPreview.show(path)
+        WallpaperPreview.show(path, currentIndex)
         previewColorsFor(path)
     }
 
@@ -555,11 +658,10 @@ Scope {
         const at = root.shown.indexOf(root.currentPath)
         const targetIdx = at >= 0 ? at : 0
         carousel.snapIndex(targetIdx)
-        _settledIndex = targetIdx
         if (gridMode && root.shown.length > 0)
             Qt.callLater(() => gridView.positionViewAtIndex(targetIdx, GridView.Contain))
         Sounds.play("toggle")
-        schedulePreview(false)
+        updatePreview()
     }
 
     function togglePool() {
@@ -570,7 +672,7 @@ Scope {
         const at = shown.indexOf(keep)
         const targetIdx = at >= 0 ? at : 0
         carousel.snapIndex(targetIdx)
-        _settledIndex = targetIdx
+        scheduleNeighborPreload()
         Sounds.play("toggle")
     }
 
@@ -629,7 +731,8 @@ Scope {
     function openPicker() {
         if (FocusMode.active)
             return
-        previewTimer.stop()
+        neighborWarmTimer.stop()
+        _neighborWarmPending = false
         _previewPath = ""
         _heldRepeat = false
         _warmAllThumbs = false
@@ -639,14 +742,13 @@ Scope {
         closing = false
         browseAllMode = false
         focusCurrent()
-        _settledIndex = currentIndex
         if (!PillState.claim("wallpapers")) {
             themeSnap = null
             return
         }
         WallpaperPreview.beginSession(root.currentPath !== ""
             ? root.currentPath
-            : (root.shown[root.currentIndex] ?? ""))
+            : (root.shown[root.currentIndex] ?? ""), root.currentIndex)
         Sounds.play("open")
         visible = true
         morph.stop()
@@ -659,7 +761,8 @@ Scope {
         if (!visible || closing)
             return
         closing = true
-        previewTimer.stop()
+        neighborWarmTimer.stop()
+        _neighborWarmPending = false
         _previewPath = ""
         _heldRepeat = false
         _warmAllThumbs = false
@@ -705,7 +808,8 @@ Scope {
 
         const isLight = Schemes.isLightVariant(scheme, root.lightMode)
         const modeName = isLight ? "light" : "dark"
-        previewTimer.stop()
+        neighborWarmTimer.stop()
+        _neighborWarmPending = false
         root.committed = true
         const prevSnap = root.themeSnap !== null ? root.themeSnap : Theme.snapshot()
         root.themeSnap = null
@@ -761,6 +865,7 @@ Scope {
                     PillState.owner = ""
             } else {
                 root._warmAllThumbs = true
+                root.scheduleNeighborPreload()
                 lister.running = true
             }
         }
@@ -817,9 +922,7 @@ Scope {
         if (repeat)
             _heldRepeat = true
         lastMove = now
-        _lastMoveRepeat = !!repeat
         currentIndex = next
-        _lastMoveRepeat = false
         Sounds.play("slide")
     }
 
@@ -848,9 +951,7 @@ Scope {
         if (repeat)
             _heldRepeat = true
         lastMove = now
-        _lastMoveRepeat = !!repeat
         currentIndex = next
-        _lastMoveRepeat = false
         Sounds.play("slide")
     }
 
@@ -938,10 +1039,7 @@ Scope {
                     || k === Qt.Key_H || k === Qt.Key_J || k === Qt.Key_K || k === Qt.Key_L
                     || k === Qt.Key_P || k === Qt.Key_N || k === Qt.Key_Control) {
                 root._heldRepeat = false
-                if (previewTimer.running) {
-                    previewTimer.stop()
-                    root.updatePreview()
-                }
+                root.scheduleNeighborPreload()
             }
         }
     }
@@ -952,19 +1050,21 @@ Scope {
         onClicked: root.close()
     }
 
-    // Invisible 1x1 neighbor preloaders (±2 each side) sharing `WallpaperPreview.previewDecodeW` so
-    // QQuickPixmapCache already holds nearby wallpapers decoded before the next arrow press.
+    // Fixed-capacity LRU neighbor preload slots (stable delegates, never destroyed/recreated
+    // on stepping) sharing `WallpaperPreview.previewDecodeW` for instant QQuickPixmapCache hits.
     Repeater {
-        model: root.preloadPaths
+        model: PreviewLru.DEFAULT_CAPACITY
         Image {
-            required property string modelData
+            required property int index
+            readonly property string slotPath: root.preloadSlots[index] ?? ""
             width: 1
             height: 1
             opacity: 0
             asynchronous: true
             cache: true
             sourceSize.width: WallpaperPreview.previewDecodeW
-            source: modelData !== "" ? ("file://" + modelData) : ""
+            source: root.visible && !root.committed && !root.closing && slotPath !== ""
+                ? ("file://" + slotPath) : ""
         }
     }
 
@@ -1340,13 +1440,14 @@ Scope {
                     readonly property real absD: Math.abs(d)
                     readonly property bool current: root.currentIndex === cell.index
                     readonly property real heroFactor: Math.max(0, 1 - absD * 1.4)
-                    // Preload a generous window around both `currentIndex` and `carousel.pos` (and all
-                    // thumbnails in folders ≤ 64 items once the open morph finishes) so rapid key-hold
-                    // in either direction stays cache-hot and visible cards never unload mid-scroll.
+                    // Keep thumbnail decodes tightly bounded to the visible window during rapid key
+                    // holds so they don't starve the active preview; widen once input settles.
                     readonly property bool thumbActive: root.visible && (
-                        (root._warmAllThumbs && root.shown.length <= 64)
-                        || Math.abs(cell.index - root.currentIndex) <= 16
-                        || Math.abs(cell.index - carousel.pos) <= 16
+                        root._heldRepeat
+                            ? (Math.abs(cell.index - root.currentIndex) <= 3 || Math.abs(cell.index - carousel.pos) <= 3)
+                            : ((root._warmAllThumbs && !WallpaperPreview.previewDecoding && root.shown.length <= 64)
+                                || Math.abs(cell.index - root.currentIndex) <= 8
+                                || Math.abs(cell.index - carousel.pos) <= 8)
                     )
                     // Subtle podium lift in horizontal mode: hero rises gently above tucked flanks.
                     readonly property real liftY: root.vertical ? 0 : (-5 + Math.min(1, absD) * 10)
@@ -1421,6 +1522,8 @@ Scope {
                             cache: true
                             smooth: true
                             mipmap: true
+                            visible: status === Image.Ready
+                            onSourceChanged: _wasLoading = false
                             onStatusChanged: {
                                 if (status === Image.Loading)
                                     _wasLoading = true
@@ -1429,7 +1532,7 @@ Scope {
                             }
                             opacity: status === Image.Ready ? 1 : 0
                             Behavior on opacity {
-                                enabled: thumbImg._wasLoading
+                                enabled: thumbImg._wasLoading && thumbImg.status === Image.Ready
                                 NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
                             }
                             layer.enabled: cell.visible && status === Image.Ready
@@ -1625,6 +1728,8 @@ Scope {
                             cache: true
                             smooth: true
                             mipmap: true
+                            visible: status === Image.Ready
+                            onSourceChanged: _wasLoading = false
                             onStatusChanged: {
                                 if (status === Image.Loading)
                                     _wasLoading = true
@@ -1633,7 +1738,7 @@ Scope {
                             }
                             opacity: status === Image.Ready ? 1 : 0
                             Behavior on opacity {
-                                enabled: gImg._wasLoading
+                                enabled: gImg._wasLoading && gImg.status === Image.Ready
                                 NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
                             }
                             layer.enabled: root.gridMode && status === Image.Ready
