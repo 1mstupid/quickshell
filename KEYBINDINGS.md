@@ -268,9 +268,10 @@ Inline directives in prompt: `@clip` · `@screen` · `@watch 8s` · `@run` · `@
 | `Enter` / `Space` | Toggle or activate focused control |
 | `→` / `l` / `e` / `o` | Expand sub-panel (Wi-Fi, Bluetooth, VPN, Focus, Per-app mixer) |
 | `m` | Mute / unmute audio |
-| `r` (Wi-Fi sub-panel) | Rescan nearby networks |
+| `r` / `p` (Wi-Fi sub-panel) | Rescan nearby networks / toggle Wi-Fi radio |
 | `s` / `p` (Bluetooth sub-panel) | Scan for new devices / toggle Bluetooth power |
-| `Backspace` / `←` / `h` / `Esc` | Leave sub-panel (bind-only for Wi-Fi, Bluetooth, VPN; `Backspace`/`Esc` for Focus), or close drawer |
+| `Enter` / `Space` (Focus sub-panel) | Arm & confirm 29m Focus lock or DNS Lock (second press), Break/Resume DNS shield, or toggle Mute/Backdrop (`b` Break, `r` Resume) |
+| `Backspace` / `←` / `h` / `Esc` | Leave sub-panel (bind-only for Wi-Fi, Bluetooth, VPN; `Backspace`/`Esc` disarms or leaves Focus), or close drawer |
 
 ---
 
