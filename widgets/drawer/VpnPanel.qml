@@ -38,6 +38,8 @@ Item {
             return true
         }
         if ((k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) && vpns.length > 0) {
+            if (event.isAutoRepeat)
+                return true
             const v = vpns[selectedIndex]
             if (v && !v.external) {
                 Net.run(["nmcli", "c", v.active ? "down" : "up", "id", v.name],

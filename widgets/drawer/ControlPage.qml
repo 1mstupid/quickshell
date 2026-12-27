@@ -280,6 +280,8 @@ Item {
                 return true
             const typingPw = view === "wifi" && subLoader.item && subLoader.item.pwFor !== ""
             if (!typingPw && (event.key === Qt.Key_Backspace || event.key === Qt.Key_Left || event.key === Qt.Key_H)) {
+                if (event.key === Qt.Key_Backspace && event.isAutoRepeat)
+                    return true
                 leaveView()
                 return true
             }
@@ -403,6 +405,8 @@ Item {
             return true
         }
         if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
+            if (event.isAutoRepeat)
+                return true
             if (!keyboardFocus) {
                 keyboardFocus = true
                 return true
@@ -411,6 +415,8 @@ Item {
             return true
         }
         if (k === Qt.Key_E || k === Qt.Key_O) {
+            if (event.isAutoRepeat)
+                return true
             if (!keyboardFocus) {
                 keyboardFocus = true
                 return true
@@ -418,6 +424,8 @@ Item {
             return expandFocused()
         }
         if (k === Qt.Key_M && Volume.audio) {
+            if (event.isAutoRepeat)
+                return true
             Sounds.play("toggle")
             Volume.audio.muted = !Volume.audio.muted
             return true

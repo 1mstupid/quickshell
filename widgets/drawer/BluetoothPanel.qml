@@ -42,6 +42,8 @@ Item {
             return true
         }
         if ((k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) && rows.length > 0) {
+            if (event.isAutoRepeat)
+                return true
             const d = rows[selectedIndex]
             if (d) {
                 if (!d.paired) btPairNew(d)
@@ -50,10 +52,14 @@ Item {
             return true
         }
         if (k === Qt.Key_S && btPresent && btOn) {
+            if (event.isAutoRepeat)
+                return true
             btScan()
             return true
         }
         if (k === Qt.Key_P && btPresent) {
+            if (event.isAutoRepeat)
+                return true
             Net.run(["bluetoothctl", "power", btOn ? "off" : "on"], btOn ? "bluetooth off" : "bluetooth on")
             return true
         }

@@ -118,7 +118,11 @@ PanelWindow {
                 if (page.handleKey(event))
                     event.accepted = true
             }
-            Keys.onEscapePressed: {
+            Keys.onEscapePressed: event => {
+                if (event.isAutoRepeat) {
+                    event.accepted = true
+                    return
+                }
                 if (!page.leaveView())
                     DrawerState.hide()
             }
