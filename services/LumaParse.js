@@ -614,6 +614,8 @@ function defaultCommandPolicyText() {
         "+ git status",
         "+ git log",
         "+ git diff",
+        "+ herdr-task report",
+        "+ /home/waltz/.local/bin/herdr-task report",
         "",
         "# ── Blacklist (always require confirmation) ──────────────────────────",
         "- rm",
@@ -850,7 +852,9 @@ function buildPrompt(userPrompt, ctx) {
         '6. "action": user wants to toggle a built-in Lumin shell control. Put items in `actions` using ONLY these targets: {"target":"nightLight","value":true|false}, {"target":"caffeine","value":true|false}, {"target":"dnd","value":true|false}, {"target":"pomodoro","value":"start"|"pause"|"resume"|"stop"|"toggle"}, {"target":"powerProfile","value":"performance"|"balanced"|"power-saver"}.',
         "Schema:",
         '{"kind":"answer|command|run|planner|workspaces|action","summary":"<=60 char title","answer":"short text","command":"","planner":{"projects":[],"goals":[],"habits":[],"tasks":[],"events":[]},"moves":[],"actions":[]}',
-        "Rules: match the user's language; never invent window addresses; keep `summary` punchy for a desktop notification."
+        "Rules: match the user's language; never invent window addresses; keep `summary` punchy for a desktop notification.",
+        "Desktop workflow: this machine uses a Herdr (`hc`) Lead + warm-worker workflow backed by `~/Projects/tasks/<repo>/` (`herdr-task`).",
+        'To report a bug, regression, or visual audit finding to the Lead Agent (e.g. after `@watch` or `@screen`), use `"kind":"run"` with `/home/waltz/.local/bin/herdr-task report --repo quickshell --from luma "<concise title + repro/timestamps>"` (logs to the board and pings the live `role=lead` terminal via `hc send`).'
     ]
     if (cmdDirective === "run")
         lines.push('Directive `@run` is present: if a shell command fulfills the request, use `"kind":"run"` (Luma will enforce the user\'s command policy before running).')
