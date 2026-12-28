@@ -13,6 +13,7 @@ Complete keyboard shortcut and `qs ipc call` reference for every panel and widge
 | `qs ipc call tray toggle` | Toggle Tray Panel |
 | `qs ipc call music toggle` \| `crate` \| `queue` \| `rescan` | Toggle Music Panel (or jump to Crate / Queue, or update & rescan MPD DB) |
 | `qs ipc call planner toggle` \| `openTab <tab>` \| `openProject <id>` \| `openTask <id>` \| `quickAdd <text>` | Toggle Planner Panel, jump to tab/project/task, or quick-add a task |
+| `qs ipc call rss toggle` \| `openView <today\|readLater\|annotated\|timeline>` \| `refresh` | Toggle RSS Reader Panel, jump to a view, or refresh Miniflux feeds |
 | `qs ipc call luma toggle` \| `toggleWindow` | Toggle Luma overlay panel / floating window |
 | `qs ipc call screenshot capture` | Start frozen Screenshot & Study Lens overlay |
 | `qs ipc call wallpapers toggle` \| `random` | Toggle Wallpaper Picker / apply random wallpaper |
@@ -339,3 +340,32 @@ Trigger via `qs ipc call quota inspect` (toggle) or `qs ipc call quota next` (op
 | `1`–`9` | Jump directly to ring #1–#9 |
 | `r` | Refresh quota snapshot |
 | `Esc` / `Enter` / `q` | Dismiss callout |
+
+---
+
+## RSS Reader Panel (`Today`, `Read Later`, `Annotated`, `Timeline`)
+
+Trigger via `qs ipc call rss toggle`, `qs ipc call rss openView <view>`, or `qs ipc call rss refresh`.
+
+| Key | Action |
+|---|---|
+| `1`–`4` | Jump to `Today`, `Read Later`, `Annotated`, or `Timeline` |
+| `j` / `k` or `↑` / `↓` | Navigate feeds/articles, or scroll open article in reader |
+| `g` / `G` | Jump to top / bottom of article list |
+| `h` / `l` or `←` / `→`, `Tab` / `Shift+Tab` | Switch focus between Feeds sidebar and article list (`h`/`←`/`Backspace` closes open reader) |
+| `b` | Toggle collapsible Feeds sidebar |
+| `v` | Toggle `Cards` ↔ `Timeline` view |
+| `d` / `w` / `m` (Timeline) | Switch Timeline range (`Day` / `Week` / `Month`) |
+| `u` | Toggle Unread-only filter |
+| `Enter` | Open focused article in in-panel reader (or select category/feed in sidebar) |
+| `Space` | Mark focused/open article read/unread (or collapse/expand category in sidebar) |
+| `s` | Toggle Read Later bookmark |
+| `n` | Open inline annotation editor (`Ctrl+Enter` saves, `Esc` cancels) |
+| `o` | Open focused/open article in browser (`xdg-open`) |
+| `p` | Play focused/open YouTube entry in `mpv` |
+| `y` | Copy article URL to clipboard |
+| `r` / `Shift+R` | Sync entries from Miniflux / trigger Miniflux server feed refresh |
+| `Shift+M` | Mark focused/active feed as all read |
+| `a` | Open Add Feed popover (RSS/Atom URL or YouTube `@handle`; `Tab` cycles category) |
+| `/` or `Ctrl+f` | Focus live search bar |
+| `Esc` | Exit input, close popover/reader, clear search, return from sidebar, or close panel |
