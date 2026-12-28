@@ -6,10 +6,10 @@ import Quickshell.Io
 import "../../services"
 import "../common"
 
-// Standalone keyboard-first, Feedly-inspired RSS reader overlay panel backed by Miniflux.
+// Compact, keyboard-first, Feedly-inspired RSS reader overlay panel backed by Miniflux.
 // Features a thin icon rail, Today / Read Later / Annotated / Timeline views, collapsible
-// grouped feeds sidebar with unread counts & favicons, rich article cards, a vertical
-// Timeline view (Day / Week / Month), an in-panel Reader & Annotation drawer, and Add Feed popover.
+// grouped feeds sidebar with unread counts & favicons, compact article cards, a vertical
+// Timeline view (Day / Week / Month), an in-panel Reader & Annotation drawer, and multi-feed Add popover.
 PanelWindow {
     id: root
 
@@ -32,8 +32,8 @@ PanelWindow {
     readonly property int screenW: root.width > 0 ? root.width : (root.screen ? root.screen.width : 1920)
     readonly property int screenH: root.height > 0 ? root.height : (root.screen ? root.screen.height : 1080)
     readonly property bool isSideEdge: UserSettings.rssPos === "left" || UserSettings.rssPos === "right"
-    readonly property real panelW: Math.min(screenW - 40, isSideEdge ? 600 : 980)
-    readonly property real panelH: Math.min(screenH - 88, isSideEdge ? 740 : 620)
+    readonly property real panelW: Math.min(screenW - 40, isSideEdge ? 520 : 840)
+    readonly property real panelH: Math.min(screenH - 88, isSideEdge ? 660 : 530)
 
     // 0 = closed, 1 = open
     property real t: 0
@@ -82,6 +82,7 @@ PanelWindow {
     }
 
     function reclaimFocus() {
+        keyHost.forceActiveFocus()
         Qt.callLater(() => keyHost.forceActiveFocus())
     }
 
@@ -237,6 +238,18 @@ PanelWindow {
     }
 
     Connections {
+        target: RssService
+        function onOpenRequested(view) {
+            if (view)
+                root.selectNavView(view)
+            if (!root.visible || root.t < 0.5)
+                root.openPanel()
+            else
+                root.reclaimFocus()
+        }
+    }
+
+    Connections {
         target: PillState
         function onOwnerChanged() {
             if (PillState.owner !== "rss" && root.visible)
@@ -256,7 +269,6 @@ PanelWindow {
         }
     }
 
-    // Click outside closes the overlay.
     MouseArea {
         anchors.fill: parent
         onClicked: root.closePanel()
@@ -313,7 +325,6 @@ PanelWindow {
                 const shift = (event.modifiers & Qt.ShiftModifier) !== 0
                 const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
 
-                // Global view switches (1-4).
                 if (!shift && !ctrl) {
                     if (k === Qt.Key_1) { root.selectNavView("today"); event.accepted = true; return }
                     if (k === Qt.Key_2) { root.selectNavView("readLater"); event.accepted = true; return }
@@ -321,7 +332,6 @@ PanelWindow {
                     if (k === Qt.Key_4) { root.selectNavView("timeline"); event.accepted = true; return }
                 }
 
-                // Search focus.
                 if (k === Qt.Key_Slash || (ctrl && k === Qt.Key_F)) {
                     root.readerEntryId = 0
                     searchInput.forceActiveFocus()
@@ -329,14 +339,12 @@ PanelWindow {
                     return
                 }
 
-                // Add Feed popover.
                 if (k === Qt.Key_A && !ctrl) {
                     addFeedPopover.open()
                     event.accepted = true
                     return
                 }
 
-                // Refresh (r = sync entries/feeds, Shift+R = trigger Miniflux feed refresh).
                 if (k === Qt.Key_R && !ctrl) {
                     if (shift)
                         RssService.refreshFeeds()
@@ -347,7 +355,6 @@ PanelWindow {
                     return
                 }
 
-                // Toggle sidebar.
                 if (k === Qt.Key_B && !ctrl && !shift) {
                     root.sidebarOpen = !root.sidebarOpen
                     if (!root.sidebarOpen && root.focusedPane === "sidebar")
@@ -357,7 +364,6 @@ PanelWindow {
                     return
                 }
 
-                // Toggle Cards <-> Timeline display mode.
                 if (k === Qt.Key_V && !ctrl && !shift) {
                     root.readerEntryId = 0
                     root.displayMode = root.displayMode === "timeline" ? "cards" : "timeline"
@@ -367,7 +373,6 @@ PanelWindow {
                     return
                 }
 
-                // Toggle Unread-only filter.
                 if (k === Qt.Key_U && !ctrl && !shift) {
                     root.unreadOnly = !root.unreadOnly
                     root.selectedIndex = 0
@@ -376,14 +381,12 @@ PanelWindow {
                     return
                 }
 
-                // Timeline range shortcuts (d / w / m).
                 if (root.displayMode === "timeline" && root.readerEntryId === 0 && !ctrl && !shift) {
                     if (k === Qt.Key_D) { root.timelineRange = "day"; root.selectedIndex = 0; Sounds.play("slide"); event.accepted = true; return }
                     if (k === Qt.Key_W) { root.timelineRange = "week"; root.selectedIndex = 0; Sounds.play("slide"); event.accepted = true; return }
                     if (k === Qt.Key_M) { root.timelineRange = "month"; root.selectedIndex = 0; Sounds.play("slide"); event.accepted = true; return }
                 }
 
-                // Mark active/focused feed as read (Shift+M).
                 if (k === Qt.Key_M && shift && !ctrl) {
                     const targetFid = root.focusedPane === "sidebar"
                         ? sidebar.focusedFeedId()
@@ -396,7 +399,6 @@ PanelWindow {
                     return
                 }
 
-                // Actions on current/open entry (Space, s, n, o, p, y).
                 const cur = root.currentEntry()
                 if (k === Qt.Key_S && !ctrl && !shift && cur) {
                     RssService.toggleStarred(cur.id)
@@ -431,12 +433,11 @@ PanelWindow {
                     return
                 }
 
-                // Reader-open scrolling & Backspace close.
                 if (root.readerEntryId > 0) {
-                    if (k === Qt.Key_J || k === Qt.Key_Down) { readerDrawer.scrollBy(64); event.accepted = true; return }
-                    if (k === Qt.Key_K || k === Qt.Key_Up) { readerDrawer.scrollBy(-64); event.accepted = true; return }
-                    if (k === Qt.Key_PageDown) { readerDrawer.scrollBy(260); event.accepted = true; return }
-                    if (k === Qt.Key_PageUp) { readerDrawer.scrollBy(-260); event.accepted = true; return }
+                    if (k === Qt.Key_J || k === Qt.Key_Down) { readerDrawer.scrollBy(60); event.accepted = true; return }
+                    if (k === Qt.Key_K || k === Qt.Key_Up) { readerDrawer.scrollBy(-60); event.accepted = true; return }
+                    if (k === Qt.Key_PageDown) { readerDrawer.scrollBy(220); event.accepted = true; return }
+                    if (k === Qt.Key_PageUp) { readerDrawer.scrollBy(-220); event.accepted = true; return }
                     if (k === Qt.Key_Space && cur) { RssService.toggleEntryRead(cur.id); Sounds.play("toggle"); event.accepted = true; return }
                     if (k === Qt.Key_Backspace || k === Qt.Key_H || k === Qt.Key_Left) {
                         root.readerEntryId = 0
@@ -447,7 +448,6 @@ PanelWindow {
                     return
                 }
 
-                // Pane switching between sidebar and main list (h/l, Left/Right, Tab/Shift+Tab).
                 if (k === Qt.Key_Tab || k === Qt.Key_Backtab) {
                     if (!root.sidebarOpen)
                         root.sidebarOpen = true
@@ -471,7 +471,6 @@ PanelWindow {
                     return
                 }
 
-                // Sidebar navigation.
                 if (root.focusedPane === "sidebar") {
                     if (k === Qt.Key_J || k === Qt.Key_Down) { sidebar.moveCursor(1); event.accepted = true; return }
                     if (k === Qt.Key_K || k === Qt.Key_Up) { sidebar.moveCursor(-1); event.accepted = true; return }
@@ -480,7 +479,6 @@ PanelWindow {
                     return
                 }
 
-                // Main list navigation.
                 if (k === Qt.Key_J || k === Qt.Key_Down) { root.moveListCursor(1); event.accepted = true; return }
                 if (k === Qt.Key_K || k === Qt.Key_Up) { root.moveListCursor(-1); event.accepted = true; return }
                 if (k === Qt.Key_G && !shift) { root.selectedIndex = 0; root.moveListCursor(0); event.accepted = true; return }
@@ -505,42 +503,42 @@ PanelWindow {
 
             RowLayout {
                 anchors.fill: parent
-                anchors.margins: 12
-                spacing: 10
+                anchors.margins: 8
+                spacing: 8
 
-                // ── Left Thin Icon Rail (~44px) ─────────────────────────────
+                // ── Left Thin Icon Rail (36px) ──────────────────────────────
                 Rectangle {
-                    Layout.preferredWidth: 44
+                    Layout.preferredWidth: 36
                     Layout.fillHeight: true
-                    radius: Theme.r(12)
+                    radius: Theme.r(10)
                     color: Theme.softSkin ? Theme.surfaceRecessed : Qt.alpha(Theme.fg, 0.05)
                     border.width: Theme.outlined ? Theme.outlineWidth : Theme.bw(1)
                     border.color: Theme.outlined ? Theme.outlineColor : Theme.surfaceBorder
 
                     ColumnLayout {
                         anchors.fill: parent
-                        anchors.topMargin: 8
-                        anchors.bottomMargin: 8
-                        spacing: 6
+                        anchors.topMargin: 5
+                        anchors.bottomMargin: 5
+                        spacing: 4
 
                         Repeater {
                             model: [
-                                { key: "today",     glyph: "󰃭", label: "Today" },
-                                { key: "readLater", glyph: "󰃀", label: "Read Later" },
-                                { key: "annotated", glyph: "󰠮", label: "Annotated" },
-                                { key: "timeline",  glyph: "󰔚", label: "Timeline" }
+                                { key: "today",     glyph: "󰃭" },
+                                { key: "readLater", glyph: "󰃀" },
+                                { key: "annotated", glyph: "󰠮" },
+                                { key: "timeline",  glyph: "󰔚" }
                             ]
 
                             Item {
                                 required property var modelData
                                 readonly property bool active: root.activeView === modelData.key
                                 Layout.alignment: Qt.AlignHCenter
-                                width: 34
-                                height: 34
+                                width: 28
+                                height: 28
 
                                 Rectangle {
                                     anchors.fill: parent
-                                    radius: Theme.r(9)
+                                    radius: Theme.r(7)
                                     color: active ? Theme.accent : (railMa.containsMouse ? Theme.surfaceHover : "transparent")
                                 }
 
@@ -548,7 +546,7 @@ PanelWindow {
                                     anchors.centerIn: parent
                                     text: modelData.glyph
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fs(16)
+                                    font.pixelSize: Theme.fs(14)
                                     color: active ? Theme.onAccent : (railMa.containsMouse ? Theme.fg : Theme.fgMuted)
                                 }
 
@@ -564,71 +562,19 @@ PanelWindow {
 
                         Item { Layout.fillHeight: true }
 
-                        // Toggle sidebar visibility.
+                        // Add Feed (+).
                         Rectangle {
                             Layout.alignment: Qt.AlignHCenter
-                            width: 34
-                            height: 34
-                            radius: Theme.r(9)
-                            color: root.sidebarOpen
-                                ? Qt.alpha(Theme.accent, 0.14)
-                                : (sbToggleMa.containsMouse ? Theme.surfaceHover : "transparent")
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: "󰙀"
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(15)
-                                color: root.sidebarOpen ? Theme.accent : Theme.fgMuted
-                            }
-
-                            MouseArea {
-                                id: sbToggleMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.sidebarOpen = !root.sidebarOpen
-                            }
-                        }
-
-                        // Refresh feeds.
-                        Rectangle {
-                            Layout.alignment: Qt.AlignHCenter
-                            width: 34
-                            height: 34
-                            radius: Theme.r(9)
-                            color: refMa.containsMouse ? Theme.surfaceHover : "transparent"
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: "󰑐"
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(15)
-                                color: RssService.loading || RssService.refreshingFeeds ? Theme.accent : Theme.fgMuted
-                            }
-
-                            MouseArea {
-                                id: refMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: RssService.refresh()
-                            }
-                        }
-
-                        // Add Feed.
-                        Rectangle {
-                            Layout.alignment: Qt.AlignHCenter
-                            width: 34
-                            height: 34
-                            radius: Theme.r(9)
+                            width: 28
+                            height: 28
+                            radius: Theme.r(7)
                             color: addMa.containsMouse ? Qt.alpha(Theme.accent, 0.18) : Theme.surfaceElevated
 
                             Text {
                                 anchors.centerIn: parent
                                 text: "󰐕"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(16)
+                                font.pixelSize: Theme.fs(14)
                                 color: Theme.accent
                             }
 
@@ -643,11 +589,11 @@ PanelWindow {
                     }
                 }
 
-                // ── Collapsible Grouped Feeds Sidebar (~210px) ──────────────
+                // ── Collapsible Grouped Feeds Sidebar (182px) ───────────────
                 RssSidebar {
                     id: sidebar
                     visible: root.sidebarOpen
-                    Layout.preferredWidth: 210
+                    Layout.preferredWidth: 182
                     Layout.fillHeight: true
                     focusedPane: root.focusedPane === "sidebar" && root.readerEntryId === 0
                     activeView: root.activeView
@@ -669,48 +615,39 @@ PanelWindow {
 
                     ColumnLayout {
                         anchors.fill: parent
-                        spacing: 10
+                        spacing: 7
 
-                        // Header bar: Title + count + Unread pill + Cards/Timeline switcher + Search input.
+                        // Compact Header bar: Title + count + Unread pill + Cards/Timeline switcher + Search.
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 8
+                            spacing: 6
 
                             Text {
                                 text: root.activeTitle
                                 elide: Text.ElideRight
-                                Layout.maximumWidth: 210
+                                Layout.maximumWidth: 170
                                 font.family: Theme.fontFamilySans
-                                font.pixelSize: Theme.fs(15)
+                                font.pixelSize: Theme.fs(13)
                                 font.weight: Font.Bold
                                 color: Theme.fg
                             }
 
-                            Rectangle {
-                                implicitWidth: Math.max(22, hdrCount.implicitWidth + 10)
-                                height: 19
-                                radius: Theme.full(19)
-                                color: Theme.softSkin ? Theme.surfaceRecessed : Qt.alpha(Theme.fg, 0.08)
-
-                                Text {
-                                    id: hdrCount
-                                    anchors.centerIn: parent
-                                    text: String(root.navigableEntries.length)
-                                    font.family: Theme.fontFamilyNum
-                                    font.features: ({ "tnum": 1 })
-                                    font.pixelSize: Theme.fs(10)
-                                    font.weight: Font.DemiBold
-                                    color: Theme.fgMuted
-                                }
+                            Text {
+                                text: String(root.navigableEntries.length)
+                                font.family: Theme.fontFamilyNum
+                                font.features: ({ "tnum": 1 })
+                                font.pixelSize: Theme.fs(10)
+                                font.weight: Font.Medium
+                                color: Theme.fgFaint
                             }
 
                             Item { Layout.fillWidth: true }
 
                             // Unread filter pill.
                             Rectangle {
-                                width: unreadLbl.implicitWidth + 18
-                                height: 28
-                                radius: Theme.r(8)
+                                width: unreadLbl.implicitWidth + 14
+                                height: 24
+                                radius: Theme.r(7)
                                 color: root.unreadOnly
                                     ? Qt.alpha(Theme.accent, 0.18)
                                     : (unreadMa.containsMouse ? Theme.surfaceHover : Theme.surfaceRecessed)
@@ -722,7 +659,7 @@ PanelWindow {
                                     anchors.centerIn: parent
                                     text: "Unread"
                                     font.family: Theme.fontFamilySans
-                                    font.pixelSize: Theme.fs(11)
+                                    font.pixelSize: Theme.fs(10)
                                     font.weight: root.unreadOnly ? Font.DemiBold : Font.Medium
                                     color: root.unreadOnly ? Theme.accent : Theme.fgMuted
                                 }
@@ -739,11 +676,11 @@ PanelWindow {
                                 }
                             }
 
-                            // Cards / Timeline segmented switcher.
+                            // Cards / Timeline switcher.
                             Rectangle {
-                                width: modeRow.implicitWidth + 6
-                                height: 28
-                                radius: Theme.r(8)
+                                width: modeRow.implicitWidth + 4
+                                height: 24
+                                radius: Theme.r(7)
                                 color: Theme.softSkin ? Theme.surfaceRecessed : Qt.alpha(Theme.fg, 0.08)
                                 border.width: Theme.outlined ? Theme.bw(1) : 0
                                 border.color: Theme.outlineColor
@@ -762,9 +699,9 @@ PanelWindow {
                                         Rectangle {
                                             required property var modelData
                                             readonly property bool active: root.displayMode === modelData.key
-                                            width: mLbl.implicitWidth + 16
-                                            height: 22
-                                            radius: Theme.r(6)
+                                            width: mLbl.implicitWidth + 12
+                                            height: 20
+                                            radius: Theme.r(5)
                                             color: active ? Theme.accent : (mMa.containsMouse ? Theme.surfaceHover : "transparent")
 
                                             Text {
@@ -772,7 +709,7 @@ PanelWindow {
                                                 anchors.centerIn: parent
                                                 text: modelData.label
                                                 font.family: Theme.fontFamilySans
-                                                font.pixelSize: Theme.fs(11)
+                                                font.pixelSize: Theme.fs(10)
                                                 font.weight: active ? Font.DemiBold : Font.Medium
                                                 color: active ? Theme.onAccent : Theme.fgMuted
                                             }
@@ -792,25 +729,25 @@ PanelWindow {
                                 }
                             }
 
-                            // Live search box.
+                            // Compact search box.
                             Rectangle {
-                                Layout.preferredWidth: root.isSideEdge ? 120 : 170
-                                height: 28
-                                radius: Theme.r(8)
+                                Layout.preferredWidth: root.isSideEdge ? 100 : 136
+                                height: 24
+                                radius: Theme.r(7)
                                 color: Theme.softSkin ? Theme.surfaceRecessed : Qt.alpha(Theme.fg, 0.08)
                                 border.width: Theme.bw(1)
                                 border.color: searchInput.activeFocus ? Theme.accent : Theme.surfaceBorder
 
                                 RowLayout {
                                     anchors.fill: parent
-                                    anchors.leftMargin: 8
-                                    anchors.rightMargin: 8
-                                    spacing: 5
+                                    anchors.leftMargin: 6
+                                    anchors.rightMargin: 6
+                                    spacing: 4
 
                                     Text {
                                         text: "󰍉"
                                         font.family: Theme.fontFamily
-                                        font.pixelSize: Theme.fs(12)
+                                        font.pixelSize: Theme.fs(11)
                                         color: searchInput.activeFocus ? Theme.accent : Theme.fgFaint
                                     }
 
@@ -823,7 +760,7 @@ PanelWindow {
                                             anchors.fill: parent
                                             verticalAlignment: TextInput.AlignVCenter
                                             font.family: Theme.fontFamilySans
-                                            font.pixelSize: Theme.fs(11)
+                                            font.pixelSize: Theme.fs(10)
                                             color: Theme.fg
                                             selectionColor: Qt.alpha(Theme.accent, 0.35)
                                             selectedTextColor: Theme.fg
@@ -857,7 +794,7 @@ PanelWindow {
                                             anchors.verticalCenter: parent.verticalCenter
                                             text: "Search…"
                                             font.family: Theme.fontFamilySans
-                                            font.pixelSize: Theme.fs(11)
+                                            font.pixelSize: Theme.fs(10)
                                             color: Theme.fgFaint
                                         }
                                     }
@@ -865,7 +802,7 @@ PanelWindow {
                             }
                         }
 
-                        // Main Content Area (Cards, Timeline, or calm offline/empty state).
+                        // Main Content Area.
                         Item {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
@@ -875,14 +812,14 @@ PanelWindow {
                                 visible: (!RssService.configured)
                                     || (!RssService.online && RssService.entries.length === 0 && !RssService.loading)
                                 anchors.centerIn: parent
-                                width: Math.min(parent.width - 40, 380)
-                                spacing: 10
+                                width: Math.min(parent.width - 32, 340)
+                                spacing: 8
 
                                 Text {
                                     Layout.alignment: Qt.AlignHCenter
                                     text: RssService.configured ? "󰖪" : "󰑫"
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fs(32)
+                                    font.pixelSize: Theme.fs(26)
                                     color: Theme.fgFaint
                                 }
 
@@ -890,7 +827,7 @@ PanelWindow {
                                     Layout.alignment: Qt.AlignHCenter
                                     text: RssService.configured ? "Miniflux Offline" : "Connect Miniflux"
                                     font.family: Theme.fontFamilySans
-                                    font.pixelSize: Theme.fs(15)
+                                    font.pixelSize: Theme.fs(13)
                                     font.weight: Font.DemiBold
                                     color: Theme.fg
                                 }
@@ -903,16 +840,16 @@ PanelWindow {
                                         ? (RssService.error || ("Unable to reach " + RssService.baseUrl))
                                         : "Add your Miniflux API token to ~/.local/state/lumin/miniflux.json to start reading feeds."
                                     font.family: Theme.fontFamilySans
-                                    font.pixelSize: Theme.fs(12)
+                                    font.pixelSize: Theme.fs(11)
                                     color: Theme.fgMuted
                                 }
 
                                 Rectangle {
                                     visible: RssService.configured
                                     Layout.alignment: Qt.AlignHCenter
-                                    width: retryTxt.implicitWidth + 24
-                                    height: 30
-                                    radius: Theme.r(8)
+                                    width: retryTxt.implicitWidth + 20
+                                    height: 26
+                                    radius: Theme.r(7)
                                     color: Theme.accent
 
                                     Text {
@@ -920,7 +857,7 @@ PanelWindow {
                                         anchors.centerIn: parent
                                         text: "Retry"
                                         font.family: Theme.fontFamilySans
-                                        font.pixelSize: Theme.fs(12)
+                                        font.pixelSize: Theme.fs(11)
                                         font.weight: Font.DemiBold
                                         color: Theme.onAccent
                                     }
@@ -933,19 +870,19 @@ PanelWindow {
                                 }
                             }
 
-                            // Empty filtered view state (when connected).
+                            // Empty filtered view state.
                             ColumnLayout {
                                 visible: RssService.configured
                                     && (RssService.online || RssService.entries.length > 0)
                                     && root.navigableEntries.length === 0
                                 anchors.centerIn: parent
-                                spacing: 6
+                                spacing: 4
 
                                 Text {
                                     Layout.alignment: Qt.AlignHCenter
                                     text: RssService.loading ? "󰑐" : "󰄬"
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fs(26)
+                                    font.pixelSize: Theme.fs(22)
                                     color: Theme.fgFaint
                                 }
 
@@ -953,13 +890,13 @@ PanelWindow {
                                     Layout.alignment: Qt.AlignHCenter
                                     text: RssService.loading ? "Syncing feeds…" : "All caught up"
                                     font.family: Theme.fontFamilySans
-                                    font.pixelSize: Theme.fs(13)
+                                    font.pixelSize: Theme.fs(12)
                                     font.weight: Font.Medium
                                     color: Theme.fgMuted
                                 }
                             }
 
-                            // Feedly-inspired Cards view.
+                            // Compact Feedly-inspired Cards view.
                             RssCardList {
                                 id: cardList
                                 visible: root.displayMode === "cards" && root.visibleEntries.length > 0
@@ -972,11 +909,10 @@ PanelWindow {
                                     root.selectedIndex = idx
                                 }
                                 onActivateEntry: entry => root.openEntryReader(entry, false)
-                                onToggleStar: entry => RssService.toggleStarred(entry.id)
                                 onToggleRead: entry => RssService.toggleEntryRead(entry.id)
                             }
 
-                            // Clean vertical Timeline view.
+                            // Compact vertical Timeline view.
                             RssTimelineView {
                                 id: timelineView
                                 visible: root.displayMode === "timeline" && RssService.configured
@@ -995,13 +931,12 @@ PanelWindow {
                                     root.selectedIndex = idx
                                 }
                                 onActivateEntry: entry => root.openEntryReader(entry, false)
-                                onToggleStar: entry => RssService.toggleStarred(entry.id)
                                 onToggleRead: entry => RssService.toggleEntryRead(entry.id)
                             }
                         }
                     }
 
-                    // In-panel Reader & Annotation drawer.
+                    // Compact in-panel Reader & Annotation drawer.
                     RssReaderDrawer {
                         id: readerDrawer
                         visible: root.readerEntry !== null
@@ -1021,10 +956,10 @@ PanelWindow {
                 visible: RssService.toastMessage !== ""
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
-                anchors.margins: 18
-                width: toastLbl.implicitWidth + 22
-                height: 28
-                radius: Theme.full(28)
+                anchors.margins: 14
+                width: toastLbl.implicitWidth + 18
+                height: 24
+                radius: Theme.full(24)
                 color: Theme.accent
 
                 Text {
@@ -1032,13 +967,13 @@ PanelWindow {
                     anchors.centerIn: parent
                     text: RssService.toastMessage
                     font.family: Theme.fontFamilySans
-                    font.pixelSize: Theme.fs(11)
+                    font.pixelSize: Theme.fs(10)
                     font.weight: Font.DemiBold
                     color: Theme.onAccent
                 }
             }
 
-            // Add Feed modal popover.
+            // Multi-feed Add popover.
             RssAddFeedPopover {
                 id: addFeedPopover
                 onReclaimFocus: root.reclaimFocus()

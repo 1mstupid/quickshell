@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import "../../services"
 
-// In-panel article reader and inline annotation editor drawer.
+// Compact in-panel article reader and inline annotation editor drawer.
 Rectangle {
     id: root
 
@@ -57,44 +57,32 @@ Rectangle {
     }
 
     color: Theme.softSkin ? Theme.surfaceBg : Theme.bg
-    radius: Theme.r(12)
+    radius: Theme.r(10)
     border.width: Theme.outlined ? Theme.outlineWidth : Theme.bw(1)
     border.color: Theme.outlined ? Theme.outlineColor : Theme.surfaceBorder
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 14
-        spacing: 10
+        anchors.margins: 10
+        spacing: 8
 
-        // Top action toolbar (clean icons, no inline keybind hints).
+        // Minimal top toolbar: back chevron + source + essential actions (star, mpv, browser).
         RowLayout {
             Layout.fillWidth: true
-            spacing: 6
+            spacing: 5
 
             Rectangle {
-                width: backRow.implicitWidth + 14
-                height: 28
-                radius: Theme.r(8)
+                width: 24
+                height: 24
+                radius: Theme.r(6)
                 color: backMa.containsMouse ? Theme.surfaceHover : Theme.surfaceRecessed
 
-                Row {
-                    id: backRow
+                Text {
                     anchors.centerIn: parent
-                    spacing: 5
-
-                    Text {
-                        text: "󰁍"
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fs(12)
-                        color: Theme.fg
-                    }
-                    Text {
-                        text: "Back"
-                        font.family: Theme.fontFamilySans
-                        font.pixelSize: Theme.fs(11)
-                        font.weight: Font.Medium
-                        color: Theme.fg
-                    }
+                    text: "󰁍"
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fs(12)
+                    color: Theme.fg
                 }
 
                 MouseArea {
@@ -116,42 +104,18 @@ Rectangle {
                 color: Theme.accent
             }
 
-            // Mark Read / Unread.
-            Rectangle {
-                width: 28
-                height: 28
-                radius: Theme.r(8)
-                color: readMa.containsMouse ? Theme.surfaceHover : Theme.surfaceRecessed
-
-                Text {
-                    anchors.centerIn: parent
-                    text: root.entry && root.entry.status === "read" ? "󰄲" : "󰄱"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fs(14)
-                    color: root.entry && root.entry.status === "read" ? Theme.accent : Theme.fgMuted
-                }
-
-                MouseArea {
-                    id: readMa
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: if (root.entry) RssService.toggleEntryRead(root.entry.id)
-                }
-            }
-
             // Read Later star.
             Rectangle {
-                width: 28
-                height: 28
-                radius: Theme.r(8)
+                width: 24
+                height: 24
+                radius: Theme.r(6)
                 color: starBtnMa.containsMouse ? Theme.surfaceHover : Theme.surfaceRecessed
 
                 Text {
                     anchors.centerIn: parent
                     text: root.entry && root.entry.starred ? "󰃀" : "󰃃"
                     font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fs(14)
+                    font.pixelSize: Theme.fs(13)
                     color: root.entry && root.entry.starred ? Theme.accent : Theme.fgMuted
                 }
 
@@ -164,45 +128,19 @@ Rectangle {
                 }
             }
 
-            // Annotate.
-            Rectangle {
-                width: 28
-                height: 28
-                radius: Theme.r(8)
-                color: root.editingNote || root.savedNote !== ""
-                    ? Qt.alpha(Theme.accent, 0.18)
-                    : (noteBtnMa.containsMouse ? Theme.surfaceHover : Theme.surfaceRecessed)
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "󰠮"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fs(14)
-                    color: root.editingNote || root.savedNote !== "" ? Theme.accent : Theme.fgMuted
-                }
-
-                MouseArea {
-                    id: noteBtnMa
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.openNoteEditor()
-                }
-            }
-
             // Play in MPV (YouTube entries only).
             Rectangle {
                 visible: root.entry !== null && root.entry.isYouTube
-                width: 28
-                height: 28
-                radius: Theme.r(8)
+                width: 24
+                height: 24
+                radius: Theme.r(6)
                 color: mpvMa.containsMouse ? Qt.alpha(Theme.alert, 0.22) : Theme.surfaceRecessed
 
                 Text {
                     anchors.centerIn: parent
                     text: "󰐊"
                     font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fs(14)
+                    font.pixelSize: Theme.fs(13)
                     color: Theme.alert
                 }
 
@@ -217,16 +155,16 @@ Rectangle {
 
             // Open in browser.
             Rectangle {
-                width: 28
-                height: 28
-                radius: Theme.r(8)
+                width: 24
+                height: 24
+                radius: Theme.r(6)
                 color: openMa.containsMouse ? Theme.surfaceHover : Theme.surfaceRecessed
 
                 Text {
                     anchors.centerIn: parent
                     text: "󰏌"
                     font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fs(14)
+                    font.pixelSize: Theme.fs(13)
                     color: Theme.fg
                 }
 
@@ -240,43 +178,41 @@ Rectangle {
             }
         }
 
-        // Scrollable article content + annotation box.
+        // Scrollable article content + annotation card.
         Flickable {
             id: bodyFlick
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
             contentWidth: width
-            contentHeight: contentCol.implicitHeight + 16
+            contentHeight: contentCol.implicitHeight + 12
             boundsBehavior: Flickable.StopAtBounds
 
             ColumnLayout {
                 id: contentCol
                 width: bodyFlick.width
-                spacing: 12
+                spacing: 9
 
-                // Article title.
                 Text {
                     Layout.fillWidth: true
                     text: root.entry ? root.entry.title : ""
                     wrapMode: Text.WordWrap
                     font.family: Theme.fontFamilySans
-                    font.pixelSize: Theme.fs(17)
+                    font.pixelSize: Theme.fs(15)
                     font.weight: Font.Bold
                     lineHeight: 1.2
                     color: Theme.fg
                 }
 
-                // Subtitle meta.
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 8
+                    spacing: 6
 
                     Text {
                         visible: root.entry && root.entry.author !== ""
                         text: root.entry ? root.entry.author : ""
                         font.family: Theme.fontFamilySans
-                        font.pixelSize: Theme.fs(11)
+                        font.pixelSize: Theme.fs(10)
                         color: Theme.fgMuted
                     }
 
@@ -287,16 +223,16 @@ Rectangle {
                         }
                         font.family: Theme.fontFamilyNum
                         font.features: ({ "tnum": 1 })
-                        font.pixelSize: Theme.fs(11)
+                        font.pixelSize: Theme.fs(10)
                         color: Theme.fgFaint
                     }
 
                     Text {
                         visible: root.entry && root.entry.readingTime > 0
-                        text: root.entry ? ("· " + root.entry.readingTime + " min read") : ""
+                        text: root.entry ? ("· " + root.entry.readingTime + "m") : ""
                         font.family: Theme.fontFamilyNum
                         font.features: ({ "tnum": 1 })
-                        font.pixelSize: Theme.fs(11)
+                        font.pixelSize: Theme.fs(10)
                         color: Theme.fgFaint
                     }
 
@@ -307,8 +243,8 @@ Rectangle {
                 Rectangle {
                     visible: root.editingNote || root.savedNote !== ""
                     Layout.fillWidth: true
-                    implicitHeight: noteCol.implicitHeight + 18
-                    radius: Theme.r(10)
+                    implicitHeight: noteCol.implicitHeight + 14
+                    radius: Theme.r(8)
                     color: Qt.alpha(Theme.accent, 0.09)
                     border.width: Theme.bw(1)
                     border.color: Qt.alpha(Theme.accent, 0.35)
@@ -316,23 +252,23 @@ Rectangle {
                     ColumnLayout {
                         id: noteCol
                         anchors.fill: parent
-                        anchors.margins: 9
-                        spacing: 6
+                        anchors.margins: 7
+                        spacing: 5
 
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 6
+                            spacing: 5
 
                             Text {
                                 text: "󰠮"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(12)
+                                font.pixelSize: Theme.fs(11)
                                 color: Theme.accent
                             }
                             Text {
                                 text: "Annotation"
                                 font.family: Theme.fontFamilySans
-                                font.pixelSize: Theme.fs(11)
+                                font.pixelSize: Theme.fs(10)
                                 font.weight: Font.DemiBold
                                 color: Theme.accent
                                 Layout.fillWidth: true
@@ -340,9 +276,9 @@ Rectangle {
 
                             Rectangle {
                                 visible: root.editingNote
-                                width: saveTxt.implicitWidth + 14
-                                height: 22
-                                radius: Theme.r(6)
+                                width: saveTxt.implicitWidth + 12
+                                height: 20
+                                radius: Theme.r(5)
                                 color: Theme.accent
 
                                 Text {
@@ -369,7 +305,7 @@ Rectangle {
                             text: root.savedNote
                             wrapMode: Text.WordWrap
                             font.family: Theme.fontFamilySans
-                            font.pixelSize: Theme.fs(12)
+                            font.pixelSize: Theme.fs(11)
                             color: Theme.fg
 
                             MouseArea {
@@ -382,8 +318,8 @@ Rectangle {
                         Rectangle {
                             visible: root.editingNote
                             Layout.fillWidth: true
-                            implicitHeight: Math.max(54, noteInput.contentHeight + 12)
-                            radius: Theme.r(8)
+                            implicitHeight: Math.max(46, noteInput.contentHeight + 10)
+                            radius: Theme.r(7)
                             color: Theme.softSkin ? Theme.surfaceRecessed : Qt.alpha(Theme.bg, 0.6)
                             border.width: Theme.bw(1)
                             border.color: noteInput.activeFocus ? Theme.accent : Theme.surfaceBorder
@@ -391,10 +327,10 @@ Rectangle {
                             TextEdit {
                                 id: noteInput
                                 anchors.fill: parent
-                                anchors.margins: 6
+                                anchors.margins: 5
                                 wrapMode: TextEdit.Wrap
                                 font.family: Theme.fontFamilySans
-                                font.pixelSize: Theme.fs(12)
+                                font.pixelSize: Theme.fs(11)
                                 color: Theme.fg
                                 selectionColor: Qt.alpha(Theme.accent, 0.35)
                                 selectedTextColor: Theme.fg
@@ -417,22 +353,22 @@ Rectangle {
                                 visible: noteInput.text === ""
                                 anchors.left: parent.left
                                 anchors.top: parent.top
-                                anchors.margins: 6
+                                anchors.margins: 5
                                 text: "Write a note for this article…"
                                 font.family: Theme.fontFamilySans
-                                font.pixelSize: Theme.fs(12)
+                                font.pixelSize: Theme.fs(11)
                                 color: Theme.fgFaint
                             }
                         }
                     }
                 }
 
-                // Hero thumbnail if present.
+                // Compact hero thumbnail if present.
                 Rectangle {
                     visible: heroImg.status === Image.Ready
                     Layout.fillWidth: true
-                    height: heroImg.status === Image.Ready ? 190 : 0
-                    radius: Theme.r(10)
+                    height: heroImg.status === Image.Ready ? 148 : 0
+                    radius: Theme.r(8)
                     clip: true
                     color: Theme.surfaceRecessed
 
@@ -446,7 +382,6 @@ Rectangle {
                     }
                 }
 
-                // Full readable article text.
                 Text {
                     Layout.fillWidth: true
                     text: root.entry && root.entry.plainContent !== ""
@@ -454,8 +389,8 @@ Rectangle {
                         : (root.entry ? root.entry.excerpt : "")
                     wrapMode: Text.WordWrap
                     font.family: Theme.fontFamilySans
-                    font.pixelSize: Theme.fs(13)
-                    lineHeight: 1.48
+                    font.pixelSize: Theme.fs(12)
+                    lineHeight: 1.42
                     color: Theme.fg
                 }
             }

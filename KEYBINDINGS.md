@@ -366,6 +366,6 @@ Trigger via `qs ipc call rss toggle`, `qs ipc call rss openView <view>`, or `qs 
 | `y` | Copy article URL to clipboard |
 | `r` / `Shift+R` | Sync entries from Miniflux / trigger Miniflux server feed refresh |
 | `Shift+M` | Mark focused/active feed as all read |
-| `a` | Open Add Feed popover (RSS/Atom URL or YouTube `@handle`; `Tab` cycles category) |
+| `a` | Open Add Feeds popover (one RSS/Atom URL or YouTube `@handle` per line; single-line `Enter` or `Ctrl+Enter` submits, `Tab` cycles category) |
 | `/` or `Ctrl+f` | Focus live search bar |
 | `Esc` | Exit input, close popover/reader, clear search, return from sidebar, or close panel |

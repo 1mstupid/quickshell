@@ -128,6 +128,22 @@ function isYouTubeInput(input) {
     return isYouTubeUrl(s)
 }
 
+function parseFeedTargets(rawText) {
+    const lines = String(rawText || "").split(/\r?\n/)
+    const seen = {}
+    const out = []
+    for (let i = 0; i < lines.length; i++) {
+        const t = lines[i].trim()
+        if (t === "" || t.charAt(0) === "#")
+            continue
+        if (seen[t])
+            continue
+        seen[t] = true
+        out.push(t)
+    }
+    return out
+}
+
 function isImageUrl(url) {
     if (!url)
         return false

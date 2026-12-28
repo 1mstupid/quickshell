@@ -183,4 +183,23 @@ test("buildTimelineGroups buckets into Today, Yesterday, and formatted dates acr
     assert.equal(flat[1].isLastInGroup, true)
 })
 
+test("parseFeedTargets trims lines, skips blanks and comments, and deduplicates", () => {
+    const raw = [
+        "",
+        "  # YouTube channels",
+        "  @veritasium  ",
+        "https://nixos.org/blog/announcements-rss.xml",
+        "# duplicate below",
+        "@veritasium",
+        "   ",
+        "https://www.youtube.com/@3blue1brown"
+    ].join("\n")
+    assert.deepEqual(Array.from(RssCore.parseFeedTargets(raw)), [
+        "@veritasium",
+        "https://nixos.org/blog/announcements-rss.xml",
+        "https://www.youtube.com/@3blue1brown"
+    ])
+    assert.deepEqual(Array.from(RssCore.parseFeedTargets("  \n# only comment\n")), [])
+})
+
 console.log(`All ${passed} RssCore tests passed.`)

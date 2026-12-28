@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import "../../services"
 
-// Collapsible grouped feeds sidebar with category unread rollups and feed favicons.
+// Compact collapsible grouped feeds sidebar with category unread rollups and feed favicons.
 Rectangle {
     id: root
 
@@ -19,7 +19,6 @@ Rectangle {
     signal markFeedReadRequested(int feedId)
     signal paneActivated()
 
-    // Flat navigable model of category headers and visible child feeds.
     readonly property var flatRows: {
         RssService.revision
         const groups = RssService.feedGroups || []
@@ -95,26 +94,26 @@ Rectangle {
     }
 
     color: Theme.softSkin ? Theme.surfaceRecessed : Qt.alpha(Theme.fg, 0.04)
-    radius: Theme.r(12)
-    border.width: Theme.outlined ? Theme.outlineWidth : (focusedPane ? Theme.bw(1) : Theme.bw(1))
+    radius: Theme.r(10)
+    border.width: Theme.outlined ? Theme.outlineWidth : Theme.bw(1)
     border.color: focusedPane ? Qt.alpha(Theme.accent, 0.65)
         : (Theme.outlined ? Theme.outlineColor : Theme.surfaceBorder)
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 10
-        spacing: 8
+        anchors.margins: 7
+        spacing: 5
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 6
+            spacing: 4
 
             Text {
                 text: "FEEDS"
                 font.family: Theme.fontFamilySans
-                font.pixelSize: Theme.fs(10)
+                font.pixelSize: Theme.fs(9)
                 font.weight: Font.DemiBold
-                font.letterSpacing: 1.1
+                font.letterSpacing: 1.0
                 color: root.focusedPane ? Theme.accent : Theme.fgFaint
                 Layout.fillWidth: true
             }
@@ -124,7 +123,7 @@ Rectangle {
                 text: String(RssService.totalUnread)
                 font.family: Theme.fontFamilyNum
                 font.features: ({ "tnum": 1 })
-                font.pixelSize: Theme.fs(10)
+                font.pixelSize: Theme.fs(9)
                 font.weight: Font.DemiBold
                 color: Theme.fgMuted
             }
@@ -135,7 +134,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            spacing: 2
+            spacing: 1
             model: root.flatRows
 
             delegate: Rectangle {
@@ -153,8 +152,8 @@ Rectangle {
                 }
 
                 width: sidebarList.width
-                height: isCategory ? 28 : 30
-                radius: Theme.r(8)
+                height: isCategory ? 24 : 25
+                radius: Theme.r(6)
                 color: isSelected
                     ? Qt.alpha(Theme.accent, 0.16)
                     : (isFocused
@@ -165,14 +164,13 @@ Rectangle {
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: isCategory ? 6 : 14
-                    anchors.rightMargin: 8
-                    spacing: 6
+                    anchors.leftMargin: isCategory ? 5 : 12
+                    anchors.rightMargin: 6
+                    spacing: 5
 
-                    // Category chevron or feed favicon / fallback glyph.
                     Item {
-                        width: 16
-                        height: 16
+                        width: 14
+                        height: 14
                         Layout.alignment: Qt.AlignVCenter
 
                         Text {
@@ -180,12 +178,12 @@ Rectangle {
                             anchors.centerIn: parent
                             text: modelData.collapsed ? "󰅂" : "󰅀"
                             font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fs(12)
+                            font.pixelSize: Theme.fs(11)
                             color: isSelected ? Theme.accent : Theme.fgFaint
 
                             MouseArea {
                                 anchors.fill: parent
-                                anchors.margins: -4
+                                anchors.margins: -3
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
                                     root.paneActivated()
@@ -199,8 +197,8 @@ Rectangle {
                             id: favImg
                             visible: !isCategory && feedIconUri !== "" && status === Image.Ready
                             anchors.centerIn: parent
-                            width: 14
-                            height: 14
+                            width: 12
+                            height: 12
                             source: feedIconUri
                             fillMode: Image.PreserveAspectFit
                             smooth: true
@@ -212,7 +210,7 @@ Rectangle {
                             anchors.centerIn: parent
                             text: modelData.isYouTube ? "󰗃" : "󰑫"
                             font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fs(12)
+                            font.pixelSize: Theme.fs(11)
                             color: isSelected ? Theme.accent : (modelData.isYouTube ? Theme.alert : Theme.fgMuted)
                         }
                     }
@@ -222,7 +220,7 @@ Rectangle {
                         text: modelData.title
                         elide: Text.ElideRight
                         font.family: Theme.fontFamilySans
-                        font.pixelSize: isCategory ? Theme.fs(11) : Theme.fs(12)
+                        font.pixelSize: isCategory ? Theme.fs(10) : Theme.fs(11)
                         font.weight: isCategory ? Font.DemiBold : (modelData.unreadCount > 0 ? Font.Medium : Font.Normal)
                         color: isSelected
                             ? Theme.accent
@@ -231,9 +229,9 @@ Rectangle {
 
                     Rectangle {
                         visible: modelData.unreadCount > 0
-                        implicitWidth: Math.max(20, countTxt.implicitWidth + 8)
-                        height: 16
-                        radius: Theme.full(16)
+                        implicitWidth: Math.max(17, countTxt.implicitWidth + 6)
+                        height: 14
+                        radius: Theme.full(14)
                         color: isSelected ? Theme.accent : Qt.alpha(Theme.fg, 0.08)
 
                         Text {
@@ -242,7 +240,7 @@ Rectangle {
                             text: modelData.unreadCount > 99 ? "99+" : String(modelData.unreadCount)
                             font.family: Theme.fontFamilyNum
                             font.features: ({ "tnum": 1 })
-                            font.pixelSize: Theme.fs(10)
+                            font.pixelSize: Theme.fs(9)
                             font.weight: Font.DemiBold
                             color: isSelected ? Theme.onAccent : Theme.fgMuted
                         }
@@ -273,16 +271,15 @@ Rectangle {
                 }
             }
 
-            // Calm empty state when no feeds exist yet.
             Text {
                 visible: root.flatRows.length === 0
                 anchors.centerIn: parent
-                width: parent.width - 12
+                width: parent.width - 10
                 text: RssService.configured ? "No feeds yet" : "Not connected"
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 font.family: Theme.fontFamilySans
-                font.pixelSize: Theme.fs(11)
+                font.pixelSize: Theme.fs(10)
                 color: Theme.fgFaint
             }
         }

@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import "../../services"
 
-// Clean vertical Timeline view with Day / Week / Month toggle, Today / Yesterday / date group headers,
+// Compact vertical Timeline view with Day / Week / Month toggle, Today / Yesterday / date group headers,
 // continuous vertical line with circular nodes, tabular timestamps, and highlighted hover/focused rows.
 ColumnLayout {
     id: root
@@ -15,7 +15,6 @@ ColumnLayout {
     signal rangeSelected(string newRange)
     signal activateEntry(var entry)
     signal selectEntryIndex(int entryIdx)
-    signal toggleStar(var entry)
     signal toggleRead(var entry)
 
     readonly property var flatRows: {
@@ -23,7 +22,6 @@ ColumnLayout {
         return RssService.flatTimeline(root.entries, root.range)
     }
 
-    // Flat list of entry objects in timeline order for keyboard indexing.
     readonly property var timelineEntries: {
         const out = []
         for (let i = 0; i < flatRows.length; i++) {
@@ -60,17 +58,17 @@ ColumnLayout {
             tlList.positionViewAtIndex(r, ListView.Contain)
     }
 
-    spacing: 10
+    spacing: 6
 
-    // Top bar: Day / Week / Month segmented control + range count.
+    // Compact Day / Week / Month segmented toggle.
     RowLayout {
         Layout.fillWidth: true
-        spacing: 10
+        spacing: 8
 
         Rectangle {
-            width: rangeRow.implicitWidth + 6
-            height: 28
-            radius: Theme.r(9)
+            width: rangeRow.implicitWidth + 4
+            height: 24
+            radius: Theme.r(7)
             color: Theme.softSkin ? Theme.surfaceRecessed : Qt.alpha(Theme.fg, 0.08)
             border.width: Theme.outlined ? Theme.bw(1) : 0
             border.color: Theme.outlineColor
@@ -90,9 +88,9 @@ ColumnLayout {
                     Rectangle {
                         required property var modelData
                         readonly property bool active: root.range === modelData.key
-                        width: rLbl.implicitWidth + 20
-                        height: 22
-                        radius: Theme.r(7)
+                        width: rLbl.implicitWidth + 16
+                        height: 20
+                        radius: Theme.r(5)
                         color: active ? Theme.accent : (rMa.containsMouse ? Theme.surfaceHover : "transparent")
 
                         Text {
@@ -100,7 +98,7 @@ ColumnLayout {
                             anchors.centerIn: parent
                             text: modelData.label
                             font.family: Theme.fontFamilySans
-                            font.pixelSize: Theme.fs(11)
+                            font.pixelSize: Theme.fs(10)
                             font.weight: active ? Font.DemiBold : Font.Medium
                             color: active ? Theme.onAccent : Theme.fgMuted
                         }
@@ -115,14 +113,6 @@ ColumnLayout {
                     }
                 }
             }
-        }
-
-        Text {
-            text: root.timelineEntries.length + (root.timelineEntries.length === 1 ? " item" : " items")
-            font.family: Theme.fontFamilyNum
-            font.features: ({ "tnum": 1 })
-            font.pixelSize: Theme.fs(11)
-            color: Theme.fgFaint
         }
 
         Item { Layout.fillWidth: true }
@@ -151,39 +141,29 @@ ColumnLayout {
             }
 
             width: tlList.width
-            height: isHeader ? 34 : 58
+            height: isHeader ? 26 : 44
 
             // Date group header ("Today", "Yesterday", "Dec 26").
             RowLayout {
                 visible: isHeader
                 anchors.fill: parent
-                anchors.topMargin: index === 0 ? 0 : 8
-                spacing: 8
+                anchors.topMargin: index === 0 ? 0 : 5
+                spacing: 6
 
                 Text {
                     text: isHeader ? modelData.label : ""
                     font.family: Theme.fontFamilySans
-                    font.pixelSize: Theme.fs(12)
+                    font.pixelSize: Theme.fs(11)
                     font.weight: Font.DemiBold
                     color: Theme.fg
                 }
 
-                Rectangle {
-                    implicitWidth: Math.max(20, grpCount.implicitWidth + 10)
-                    height: 17
-                    radius: Theme.full(17)
-                    color: Theme.softSkin ? Theme.surfaceRecessed : Qt.alpha(Theme.fg, 0.08)
-
-                    Text {
-                        id: grpCount
-                        anchors.centerIn: parent
-                        text: isHeader ? String(modelData.count) : ""
-                        font.family: Theme.fontFamilyNum
-                        font.features: ({ "tnum": 1 })
-                        font.pixelSize: Theme.fs(10)
-                        font.weight: Font.Medium
-                        color: Theme.fgMuted
-                    }
+                Text {
+                    text: isHeader ? String(modelData.count) : ""
+                    font.family: Theme.fontFamilyNum
+                    font.features: ({ "tnum": 1 })
+                    font.pixelSize: Theme.fs(10)
+                    color: Theme.fgFaint
                 }
 
                 Rectangle {
@@ -193,35 +173,32 @@ ColumnLayout {
                 }
             }
 
-            // Timeline entry row: [timestamp] [vertical line + circular node] [highlighted card row].
+            // Timeline entry row: [timestamp] [vertical line + node] [highlighted row].
             Item {
                 visible: !isHeader
                 anchors.fill: parent
 
-                // Time column (tabular figures).
                 Text {
                     id: timeTxt
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
-                    width: UserSettings.clock24 ? 44 : 62
+                    width: UserSettings.clock24 ? 38 : 54
                     text: !isHeader ? modelData.timeLabel : ""
                     horizontalAlignment: Text.AlignRight
                     font.family: Theme.fontFamilyNum
                     font.features: ({ "tnum": 1 })
-                    font.pixelSize: Theme.fs(11)
+                    font.pixelSize: Theme.fs(10)
                     color: isFocused ? Theme.accent : (isUnread ? Theme.fgMuted : Theme.fgFaint)
                 }
 
-                // Vertical timeline rail + node marker.
                 Item {
                     id: railCol
                     anchors.left: timeTxt.right
-                    anchors.leftMargin: 10
+                    anchors.leftMargin: 8
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
-                    width: 18
+                    width: 14
 
-                    // Top half of vertical line.
                     Rectangle {
                         visible: !isHeader && !modelData.isFirstInGroup
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -231,7 +208,6 @@ ColumnLayout {
                         color: Theme.surfaceBorderStrong
                     }
 
-                    // Bottom half of vertical line.
                     Rectangle {
                         visible: !isHeader && !modelData.isLastInGroup
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -241,37 +217,34 @@ ColumnLayout {
                         color: Theme.surfaceBorderStrong
                     }
 
-                    // Subtle focus halo.
                     Rectangle {
                         visible: isFocused || rowMa.containsMouse
                         anchors.centerIn: nodeDot
-                        width: 16
-                        height: 16
-                        radius: Theme.full(16)
+                        width: 13
+                        height: 13
+                        radius: Theme.full(13)
                         color: Qt.alpha(Theme.accent, 0.22)
                     }
 
-                    // Circular node marker.
                     Rectangle {
                         id: nodeDot
                         anchors.centerIn: parent
-                        width: 9
-                        height: 9
-                        radius: Theme.full(9)
+                        width: 7
+                        height: 7
+                        radius: Theme.full(7)
                         color: isUnread || isFocused ? Theme.accent : Theme.surfaceBg
                         border.width: Theme.bw(1.5)
                         border.color: isUnread || isFocused ? Theme.accent : Theme.fgFaint
                     }
                 }
 
-                // Highlighted hover/focused content row.
                 Rectangle {
                     anchors.left: railCol.right
-                    anchors.leftMargin: 8
+                    anchors.leftMargin: 6
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    height: 50
-                    radius: Theme.r(10)
+                    height: 38
+                    radius: Theme.r(8)
                     color: isFocused
                         ? (Theme.softSkin ? Theme.surfaceElevated : Qt.alpha(Theme.fg, 0.11))
                         : (rowMa.containsMouse ? Theme.surfaceHover : "transparent")
@@ -280,22 +253,22 @@ ColumnLayout {
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        spacing: 10
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 8
+                        spacing: 8
 
                         ColumnLayout {
                             Layout.fillWidth: true
-                            spacing: 2
+                            spacing: 1
 
                             RowLayout {
                                 Layout.fillWidth: true
-                                spacing: 6
+                                spacing: 5
 
                                 Text {
                                     text: !isHeader ? modelData.entry.feedTitle : ""
                                     elide: Text.ElideRight
-                                    Layout.maximumWidth: 160
+                                    Layout.maximumWidth: 140
                                     font.family: Theme.fontFamilySans
                                     font.pixelSize: Theme.fs(10)
                                     font.weight: Font.Medium
@@ -306,7 +279,7 @@ ColumnLayout {
                                     visible: !isHeader && modelData.entry.isYouTube
                                     text: "󰗃"
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fs(11)
+                                    font.pixelSize: Theme.fs(10)
                                     color: Theme.alert
                                 }
 
@@ -315,7 +288,7 @@ ColumnLayout {
                                     text: !isHeader ? modelData.entry.title : ""
                                     elide: Text.ElideRight
                                     font.family: Theme.fontFamilySans
-                                    font.pixelSize: Theme.fs(12)
+                                    font.pixelSize: Theme.fs(11)
                                     font.weight: isUnread ? Font.DemiBold : Font.Normal
                                     color: isUnread ? Theme.fg : Theme.fgMuted
                                 }
@@ -326,30 +299,29 @@ ColumnLayout {
                                 text: !isHeader ? (modelData.entry.excerpt || modelData.entry.url) : ""
                                 elide: Text.ElideRight
                                 font.family: Theme.fontFamilySans
-                                font.pixelSize: Theme.fs(11)
+                                font.pixelSize: Theme.fs(10)
                                 color: Theme.fgFaint
                             }
                         }
 
-                        // Subtle indicators.
                         Row {
-                            spacing: 6
+                            spacing: 5
                             Layout.alignment: Qt.AlignVCenter
 
                             Text {
                                 visible: hasNote
                                 text: "󰠮"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(12)
+                                font.pixelSize: Theme.fs(11)
                                 color: Theme.accent
                             }
 
                             Text {
-                                visible: !isHeader && (modelData.entry.starred || rowMa.containsMouse || isFocused)
-                                text: !isHeader && modelData.entry.starred ? "󰃀" : "󰃃"
+                                visible: !isHeader && modelData.entry.starred
+                                text: "󰃀"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(12)
-                                color: !isHeader && modelData.entry.starred ? Theme.accent : Theme.fgFaint
+                                font.pixelSize: Theme.fs(11)
+                                color: Theme.accent
                             }
                         }
                     }

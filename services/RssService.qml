@@ -43,8 +43,25 @@ Singleton {
     property var _iconQueue: []
     property int _currentIconFeedId: 0
     property bool _configLoaded: false
+    property var _addQueue: []
+    property string _addCategory: ""
+    property int _addOk: 0
+    property int _addFail: 0
+    property int _addTotal: 0
+    property string _addLastErr: ""
+    property int addProgressDone: 0
+    property int addProgressTotal: 0
 
+    signal openRequested(string view)
     signal feedAdded(bool ok, string message)
+
+    function show(view) {
+        openRequested(view || "today")
+    }
+
+    function parseFeedTargets(rawText) {
+        return RssCore.parseFeedTargets(rawText)
+    }
 
     function showToast(msg) {
         toastMessage = String(msg || "")
@@ -335,31 +352,34 @@ Singleton {
     }
 
     function addFeed(input, categoryTitle) {
-        const trimmed = String(input || "").trim()
-        if (trimmed === "" || addingFeed)
+        addFeeds(input, categoryTitle)
+    }
+
+    function addFeeds(rawText, categoryTitle) {
+        if (addingFeed)
             return
+        const targets = RssCore.parseFeedTargets(rawText)
+        if (targets.length === 0) {
+            feedAdded(false, "Enter at least one feed URL or YouTube @handle")
+            return
+        }
         if (!configured) {
             feedAdded(false, "Miniflux is not configured")
             return
         }
+        _addQueue = targets.slice()
+        _addCategory = String(categoryTitle || "")
+        _addOk = 0
+        _addFail = 0
+        _addTotal = targets.length
+        _addLastErr = ""
+        addProgressDone = 0
+        addProgressTotal = targets.length
         addingFeed = true
-        addFeedProc._out = ""
-        addFeedProc._err = ""
+        _pumpAddQueue()
+    }
 
-        if (RssCore.isYouTubeInput(trimmed)) {
-            addFeedProc.command = [
-                "sh", "-c",
-                'if command -v miniflux-yt >/dev/null 2>&1; then ' +
-                    'miniflux-yt add "$1"; ' +
-                'else ' +
-                    'echo "miniflux-yt not found on PATH" >&2; exit 127; ' +
-                'fi',
-                "sh", trimmed
-            ]
-            addFeedProc.running = true
-            return
-        }
-
+    function _resolveCategoryId(categoryTitle) {
         let catId = 0
         const wanted = String(categoryTitle || "").trim().toLowerCase()
         if (wanted !== "") {
@@ -372,10 +392,61 @@ Singleton {
         }
         if (catId === 0 && categories.length > 0)
             catId = Number(categories[0].id)
+        return catId
+    }
 
+    function _pumpAddQueue() {
+        if (_addQueue.length === 0) {
+            const ok = _addOk
+            const fail = _addFail
+            const total = _addTotal
+            const lastErr = _addLastErr
+            addingFeed = false
+            addProgressDone = 0
+            addProgressTotal = 0
+            if (total === 1 && fail === 1) {
+                feedAdded(false, lastErr || "Failed to add feed")
+                return
+            }
+            if (fail === 0) {
+                const msg = ok === 1 ? "Feed added" : ("Added " + ok + " feeds")
+                showToast(msg)
+                feedAdded(true, msg)
+                refresh()
+            } else if (ok > 0) {
+                const msg = "Added " + ok + ", " + fail + " failed"
+                showToast(msg)
+                feedAdded(true, msg)
+                refresh()
+            } else {
+                const msg = "Failed to add " + fail + " feeds"
+                feedAdded(false, lastErr !== "" ? (msg + " (" + lastErr + ")") : msg)
+            }
+            return
+        }
+
+        const nextTarget = _addQueue.shift()
+        addFeedProc._out = ""
+        addFeedProc._err = ""
+
+        if (RssCore.isYouTubeInput(nextTarget)) {
+            addFeedProc.command = [
+                "sh", "-c",
+                'if command -v miniflux-yt >/dev/null 2>&1; then ' +
+                    'miniflux-yt add "$1"; ' +
+                'else ' +
+                    'echo "miniflux-yt not found on PATH" >&2; exit 127; ' +
+                'fi',
+                "sh", nextTarget
+            ]
+            addFeedProc.running = true
+            return
+        }
+
+        const catId = _resolveCategoryId(_addCategory)
         const body = catId > 0
-            ? JSON.stringify({ feed_url: trimmed, category_id: catId })
-            : JSON.stringify({ feed_url: trimmed })
+            ? JSON.stringify({ feed_url: nextTarget, category_id: catId })
+            : JSON.stringify({ feed_url: nextTarget })
 
         addFeedProc.command = [
             "curl", "-sS", "--max-time", "15",
@@ -531,33 +602,38 @@ Singleton {
             onStreamFinished: addFeedProc._err = text
         }
         onExited: (code, status) => {
-            root.addingFeed = false
             const outText = addFeedProc._out.trim()
             const errText = addFeedProc._err.trim()
+            let failed = false
+            let errMsg = ""
             if (code !== 0) {
-                const msg = errText !== "" ? errText : (outText !== "" ? outText : "Failed to add feed")
-                root.feedAdded(false, msg)
-                return
-            }
-            // For curl POST /v1/feeds, last line is HTTP status code.
-            const lines = outText.split("\n")
-            const lastLine = lines.length > 0 ? lines[lines.length - 1].trim() : ""
-            if (/^\d{3}$/.test(lastLine)) {
-                const httpCode = parseInt(lastLine, 10)
-                if (httpCode >= 400) {
-                    let msg = "HTTP " + httpCode
-                    try {
-                        const body = JSON.parse(lines.slice(0, -1).join("\n"))
-                        if (body && body.error_message)
-                            msg = String(body.error_message)
-                    } catch (e) {}
-                    root.feedAdded(false, msg)
-                    return
+                failed = true
+                errMsg = errText !== "" ? errText : (outText !== "" ? outText : "Failed to add feed")
+            } else {
+                // For curl POST /v1/feeds, last line is HTTP status code.
+                const lines = outText.split("\n")
+                const lastLine = lines.length > 0 ? lines[lines.length - 1].trim() : ""
+                if (/^\d{3}$/.test(lastLine)) {
+                    const httpCode = parseInt(lastLine, 10)
+                    if (httpCode >= 400) {
+                        failed = true
+                        errMsg = "HTTP " + httpCode
+                        try {
+                            const body = JSON.parse(lines.slice(0, -1).join("\n"))
+                            if (body && body.error_message)
+                                errMsg = String(body.error_message)
+                        } catch (e) {}
+                    }
                 }
             }
-            root.showToast("Feed added")
-            root.feedAdded(true, "Feed added")
-            root.refresh()
+            if (failed) {
+                root._addFail += 1
+                root._addLastErr = errMsg
+            } else {
+                root._addOk += 1
+            }
+            root.addProgressDone += 1
+            root._pumpAddQueue()
         }
     }
 }
