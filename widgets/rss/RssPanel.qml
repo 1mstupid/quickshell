@@ -420,7 +420,7 @@ PanelWindow {
                     event.accepted = true
                     return
                 }
-                if (k === Qt.Key_P && !ctrl && !shift && cur && cur.isYouTube) {
+                if (k === Qt.Key_P && !ctrl && !shift && cur && cur.url) {
                     RssService.playInMpv(cur.url)
                     Sounds.play("launch")
                     event.accepted = true

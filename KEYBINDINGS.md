@@ -362,7 +362,7 @@ Trigger via `qs ipc call rss toggle`, `qs ipc call rss openView <view>`, or `qs 
 | `s` | Toggle Read Later bookmark |
 | `n` | Open inline annotation editor (`Ctrl+Enter` saves, `Esc` cancels) |
 | `o` | Open focused/open article in browser (`xdg-open`) |
-| `p` | Play focused/open YouTube entry in `mpv` |
+| `p` | Play focused/open entry/video URL in `mpv` |
 | `y` | Copy article URL to clipboard |
 | `r` / `Shift+R` | Sync entries from Miniflux / trigger Miniflux server feed refresh |
 | `Shift+M` | Mark focused/active feed as all read |
