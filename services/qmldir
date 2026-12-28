@@ -28,3 +28,4 @@ singleton HyprOverrides HyprOverrides.qml
 singleton WallpaperPreview WallpaperPreview.qml
 singleton TrayService TrayService.qml
 singleton MusicService MusicService.qml
+singleton RssService RssService.qml

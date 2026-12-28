@@ -137,6 +137,8 @@ Singleton {
     property string trayPos: Schema.defaultOf("trayPos")
     property string musicPos: Schema.defaultOf("musicPos")
     property string plannerPos: Schema.defaultOf("plannerPos")
+    property string rssPos: Schema.defaultOf("rssPos")
+    property string rssUrl: Schema.defaultOf("rssUrl")
     // Launcher preferences (see the Launcher settings page)
     property bool launcherApps: Schema.defaultOf("launcherApps")
     property bool launcherWindows: Schema.defaultOf("launcherWindows")

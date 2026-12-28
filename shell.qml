@@ -31,6 +31,7 @@ import "./widgets/share"
 import "./widgets/tray"
 import "./widgets/music"
 import "./widgets/planner"
+import "./widgets/rss"
 import "./widgets/osd"
 import "./widgets/screenshot"
 
@@ -57,6 +58,8 @@ ShellRoot {
     MusicPanel {}
 
     PlannerPanel {}
+
+    RssPanel {}
 
     NotifyStack {}
 

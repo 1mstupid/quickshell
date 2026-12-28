@@ -352,6 +352,7 @@ const SHELL_ACTIONS = [
     { id: "colors",      title: "Colorscheme Picker",        subtitle: "Browse & preview color palettes", glyph: "󰏘", keywords: "palette theme scheme" },
     { id: "tray",        title: "Open Tray Panel",           subtitle: "Pinned folders, Recent & Drops", glyph: "󰆓", keywords: "files drops shelf stash" },
     { id: "planner",     title: "Open Planner",              subtitle: "Today, Schedule, Projects & Inbox", glyph: "󰸗", keywords: "todo tasks projects plan schedule inbox" },
+    { id: "rss",         title: "Open RSS Reader",           subtitle: "Miniflux feeds, Read Later & Timeline", glyph: "󰑫", keywords: "rss feed miniflux reader news youtube timeline" },
     { id: "music",       title: "Open Music Crate",          subtitle: "MPD library, crate roll & queue", glyph: "󰎆", keywords: "mpd songs playlist audio" },
     { id: "musicqueue",  title: "Open Music Queue",          subtitle: "Live MPD playback queue",        glyph: "󰲸", keywords: "mpd playlist songs" },
     { id: "clipboard",   title: "Clipboard History",         subtitle: "Text, images, colors & files",   glyph: "󰅍", keywords: "paste copy history" },

@@ -705,6 +705,8 @@ PanelWindow {
             TrayService.show()
         } else if (id === "planner") {
             Planner.show("today", "")
+        } else if (id === "rss") {
+            RssService.show("today")
         } else if (id === "music") {
             MusicService.show("crate")
         } else if (id === "musicqueue") {

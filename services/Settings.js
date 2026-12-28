@@ -124,6 +124,8 @@ const SETTINGS = [
     panelPosSetting("trayPos", "Tray panel", "right"),
     panelPosSetting("musicPos", "Music crate", "right"),
     panelPosSetting("plannerPos", "Planner", "center"),
+    panelPosSetting("rssPos", "RSS reader", "center"),
+    { key: "rssUrl", type: "text", def: "http://127.0.0.1:8085", group: "panels", label: "Miniflux URL" },
 
     // Launcher: providers, ranking, file search tuning, layout, and web bangs (every source toggleable)
     { key: "launcherApps", type: "bool", def: true, group: "launcher", label: "Applications" },
