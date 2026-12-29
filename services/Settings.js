@@ -131,6 +131,7 @@ const SETTINGS = [
     // Launcher: providers, ranking, file search tuning, layout, and web bangs (every source toggleable)
     { key: "launcherApps", type: "bool", def: true, group: "launcher", label: "Applications" },
     { key: "launcherWindows", type: "bool", def: true, group: "launcher", label: "Open windows" },
+    { key: "launcherTabs", type: "bool", def: true, group: "launcher", label: "Helium browser tabs (t )" },
     { key: "launcherFiles", type: "bool", def: true, group: "launcher", label: "File search" },
     { key: "launcherCalc", type: "bool", def: true, group: "launcher", label: "Calculator (qalc)" },
     { key: "launcherMusic", type: "bool", def: true, group: "launcher", label: "MPD music (#)" },

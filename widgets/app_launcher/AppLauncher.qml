@@ -103,21 +103,31 @@ PanelWindow {
     readonly property bool isTaskCapture: !browsing && UserSettings.launcherPlanner && query.startsWith("+") && !/^\+\d/.test(query)
     readonly property bool isActionMode: !browsing && UserSettings.launcherActions && query.startsWith("!")
     readonly property bool isWindowMode: !browsing && UserSettings.launcherWindows && query.startsWith("@")
+    readonly property bool isTabMode: !browsing && UserSettings.launcherTabs && /^\s*t\s/i.test(searchQuery)
     readonly property bool isMusicMode: !browsing && UserSettings.launcherMusic && query.startsWith("#")
     readonly property bool isClipMode: !browsing && UserSettings.launcherClipboard && query.startsWith("%")
-    readonly property bool isFileMode: !browsing && UserSettings.launcherFiles && /^f\s+/i.test(query)
+    readonly property bool isFileMode: !browsing && UserSettings.launcherFiles && /^\s*f\s/i.test(searchQuery)
     readonly property bool isPathQuery: !browsing && UserSettings.launcherFiles
         && (query === "~" || query.startsWith("~/") || query.startsWith("/"))
+    readonly property var pathSplit: isPathQuery ? FileSearch.splitPathQuery(query, Files.home) : ({ dir: "", filter: "", trailingSlash: false })
     readonly property bool isExclusiveMode: isEmoji || isRun || isOphelia || isTaskCapture || isActionMode
-        || isWindowMode || isMusicMode || isClipMode || isFileMode || isPathQuery
+        || isWindowMode || isTabMode || isMusicMode || isClipMode || isFileMode || isPathQuery
 
-    readonly property string fileQueryText: isFileMode ? query.replace(/^f\s+/i, "").trim() : query
+    readonly property string fileQueryText: isFileMode ? searchQuery.replace(/^\s*f\s+/i, "").trim() : query
+    readonly property string tabQueryText: isTabMode ? searchQuery.replace(/^\s*t\s+/i, "").trim() : query
     readonly property bool isMath: !browsing && !isExclusiveMode && UserSettings.launcherCalc && Query.looksLikeMath(query)
 
     readonly property var emojis: Query.parseEmoji(EmojiData.lines)
     readonly property var webParsed: (!browsing && !isExclusiveMode && !isMath && UserSettings.launcherWeb && hasQuery)
-        ? Query.webResults(query, AppLauncherState.userBangs, UserSettings.launcherWebEngine, UserSettings.launcherWebFallback)
+        ? Query.webResults(searchQuery, AppLauncherState.userBangs, UserSettings.launcherWebEngine, UserSettings.launcherWebFallback)
         : ({ direct: [], fallback: [], bang: null })
+
+    onPathSplitChanged: {
+        if (isPathQuery && pathSplit.dir !== "")
+            Files.ensurePathDir(pathSplit.dir)
+        else
+            Files.ensurePathDir("")
+    }
 
     // Active mode badge text shown inside the right side of the search well
     readonly property string modeBadge: {
@@ -128,6 +138,7 @@ PanelWindow {
         if (isEmoji) return "Emoji"
         if (isActionMode) return "Actions"
         if (isWindowMode) return "Windows"
+        if (isTabMode) return "Tabs"
         if (isMusicMode) return "Music"
         if (isClipMode) return "Clips"
         if (isFileMode || isPathQuery) return "Files"
@@ -144,6 +155,7 @@ PanelWindow {
         if (isEmoji) return "󰇵"
         if (isActionMode) return "󰘮"
         if (isWindowMode) return "󰖯"
+        if (isTabMode) return "󰖟"
         if (isMusicMode) return "󰎆"
         if (isClipMode) return "󰅍"
         if (isMath) return "󰃬"
@@ -172,16 +184,22 @@ PanelWindow {
         if (isEmoji) return emojiResults(query)
         if (isActionMode)
             return Query.rankActions(query.slice(1), AppLauncherState.userAliases, AppLauncherState.frecency, nowSec, fuzzy, frec, true)
-        if (isWindowMode)
-            return windowResults(query.slice(1), fuzzy)
+        if (isWindowMode) {
+            let winOut = windowResults(query.slice(1), fuzzy)
+            if (UserSettings.launcherTabs && HeliumTabs.tabs.length > 0)
+                winOut = winOut.concat(Query.rankTabs(HeliumTabs.tabs, query.slice(1), AppLauncherState.frecency, nowSec, fuzzy, frec, 24, true))
+            return Query.withSections(winOut, UserSettings.launcherHeaders)
+        }
+        if (isTabMode)
+            return Query.withSections(Query.rankTabs(HeliumTabs.tabs, tabQueryText, AppLauncherState.frecency, nowSec, fuzzy, frec, 40, true), UserSettings.launcherHeaders)
         if (isMusicMode)
             return musicResults(query.slice(1), nowSec, fuzzy, frec, 40)
         if (isClipMode)
             return clipboardResults(query.slice(1), fuzzy, 25)
         if (isPathQuery)
-            return pathJumpResults(query)
+            return Query.withSections(pathJumpResults(fuzzy), UserSettings.launcherHeaders)
         if (isFileMode)
-            return fileResults(fileQueryText, fuzzy)
+            return Query.withSections(fileModeResults(fileQueryText, nowSec, fuzzy, frec), UserSettings.launcherHeaders)
 
         let out = []
         if (webParsed.direct.length > 0)
@@ -192,13 +210,22 @@ PanelWindow {
             out = out.concat(windowResults(query, fuzzy))
         if (UserSettings.launcherApps)
             out = out.concat(appResults(query, nowSec, fuzzy, frec))
+        if (UserSettings.launcherTabs && query.length >= 2 && HeliumTabs.tabs.length > 0)
+            out = out.concat(Query.rankTabs(HeliumTabs.tabs, query, AppLauncherState.frecency, nowSec, fuzzy, frec, 5, false))
+        if (UserSettings.launcherWeb && query.length >= 2) {
+            const directUrls = {}
+            for (const d of webParsed.direct) if (d.url) directUrls[d.url] = true
+            const links = Query.rankLinks(AppLauncherState.bookmarks, AppLauncherState.recentUrls, query,
+                AppLauncherState.frecency, nowSec, fuzzy, frec, 5).filter(l => !directUrls[l.url])
+            out = out.concat(links)
+        }
         if (UserSettings.launcherTray)
             out = out.concat(Query.rankTray(TrayService.folders, TrayService.shelves, TrayService.folderMeta,
                 TrayService.shelfMeta, query, AppLauncherState.frecency, nowSec, fuzzy, frec, 4))
         if (UserSettings.launcherActions)
             out = out.concat(Query.rankActions(query, AppLauncherState.userAliases, AppLauncherState.frecency, nowSec, fuzzy, frec, false))
         if (UserSettings.launcherFiles && query.length >= Math.round(UserSettings.launcherFileMinChars))
-            out = out.concat(fileResults(query, fuzzy))
+            out = out.concat(fileResults(query, nowSec, fuzzy, frec, Math.min(10, Math.round(UserSettings.launcherFileMaxResults))))
         if (UserSettings.launcherMusic && query.length >= 2)
             out = out.concat(musicResults(query, nowSec, fuzzy, frec, 6))
         if (UserSettings.launcherClipboard && query.length >= 2)
@@ -226,6 +253,8 @@ PanelWindow {
                 ClipboardHistory.syncAndReload()
             if (UserSettings.launcherTray && TrayService.folders.length === 0 && !TrayService.scanning)
                 TrayService.scanAll()
+            if (UserSettings.launcherTabs)
+                HeliumTabs.refresh()
         } else {
             Files.clearPreview()
             if (pendingFocus !== "" && PillState.owner === "applauncher")
@@ -441,17 +470,67 @@ PanelWindow {
         }))
     }
 
-    function pathJumpResults(q) {
-        return [{
-            kind: "pathJump",
-            section: "Browse Path",
-            key: "path:" + q,
-            title: q,
-            subtitle: "Browse directory in launcher",
-            icon: "",
-            glyph: "󰉋",
-            value: q
-        }]
+    function pathJumpResults(useFuzzy) {
+        const split = pathSplit
+        const dir = split.dir || Files.home
+        const filter = split.filter || ""
+        const rows = Files.pathListing || []
+        const matched = filter === ""
+            ? rows
+            : FileSearch.rankFiles(rows, filter, useFuzzy, Query.scoreText, null, 60)
+        const out = matched.map(fileRow)
+        if (out.length === 0 && !Files.pathBusy) {
+            out.push({
+                kind: "pathJump",
+                section: "Browse Path",
+                key: "path:" + dir,
+                title: FileSearch.tilde(dir, Files.home),
+                subtitle: filter !== "" ? ('No match for "' + filter + '" — Enter to browse folder') : "Browse folder in launcher",
+                icon: "",
+                glyph: "󰉋",
+                value: dir
+            })
+        }
+        return out
+    }
+
+    function fileHomeResults() {
+        const out = []
+        const seen = {}
+        const addDir = (path, label, sec) => {
+            if (!path || seen[path]) return
+            seen[path] = true
+            out.push({
+                kind: "file",
+                section: sec,
+                key: "file:" + path,
+                title: label,
+                subtitle: "Folder  ·  " + FileSearch.tilde(path, Files.home),
+                icon: "",
+                glyph: FileSearch.FOLDER_GLYPH,
+                value: path,
+                media: false,
+                clip: false,
+                dir: true
+            })
+        }
+        for (const f of (TrayService.folders || []))
+            addDir(f.path, f.name, "Pinned Folders")
+        const h = Files.home
+        addDir(h + "/Downloads", "Downloads", "Places")
+        addDir(h + "/Documents", "Documents", "Places")
+        addDir(h + "/Projects", "Projects", "Places")
+        addDir(h + "/Pictures", "Pictures", "Places")
+        addDir(h + "/Videos", "Videos", "Places")
+        addDir(h + "/.config", ".config", "Places")
+        addDir(h, "Home (~)", "Places")
+        return out
+    }
+
+    function fileModeResults(q, nowSec, useFuzzy, useFrec) {
+        if (q === "")
+            return fileHomeResults()
+        return fileResults(q, nowSec, useFuzzy, useFrec, Math.round(UserSettings.launcherFileMaxResults))
     }
 
     function placed(toplevels) { return toplevels.filter(t => t.workspace) }
@@ -518,16 +597,24 @@ PanelWindow {
         })
     }
 
-    function fileResults(q, useFuzzy) {
+    function fileResults(q, nowSec, useFuzzy, useFrec, limit) {
         if (q.length < Math.round(UserSettings.launcherFileMinChars)) return []
-        return Files.entries.filter(e => Query.scoreText(e.name, q, useFuzzy) !== null).map(fileRow)
+        const ranked = FileSearch.rankFiles(
+            Files.entries,
+            q,
+            useFuzzy,
+            Query.scoreText,
+            (key, term) => Query.frecencyBonus(AppLauncherState.frecency, key, term, nowSec, useFrec),
+            limit || Math.round(UserSettings.launcherFileMaxResults)
+        )
+        return ranked.map(fileRow)
     }
 
     function browseResults(q, useFuzzy) {
         const t = q.trim()
         if (t === "")
             return Files.listing.map(fileRow)
-        return Files.listing.filter(e => Query.scoreText(e.name, t, useFuzzy) !== null).map(fileRow)
+        return FileSearch.rankFiles(Files.listing, t, useFuzzy, Query.scoreText, null, 200).map(fileRow)
     }
 
     function fileRow(e) {
@@ -584,8 +671,10 @@ PanelWindow {
     }
 
     readonly property string emptyText: isRun ? "Type a shell command"
+        : isTabMode ? (HeliumTabs.busy ? "" : !HeliumTabs.available ? "Helium CDP unavailable (rebuild & restart Helium)" : "No open Helium tabs")
         : isMusicMode && MusicService.loading ? "Indexing MPD library…"
         : isMusicMode && MusicService.error !== "" ? MusicService.error
+        : isPathQuery && Files.pathBusy ? ""
         : browsing ? (Files.listBusy ? "" : hasQuery ? "Nothing found" : "Empty folder")
         : Files.busy || Calc.busy ? "" : "Nothing found"
 
@@ -723,6 +812,8 @@ PanelWindow {
             Recorder.openPanel()
         } else if (id === "notifications") {
             Notifications.showPanel()
+        } else if (id === "overview") {
+            Overview.show()
         } else if (id === "layout") {
             Quickshell.execDetached(qs.concat(["layout", "toggle"]))
         } else if (id === "focusmode") {
@@ -759,7 +850,9 @@ PanelWindow {
             return
         }
 
-        if (browsing && r.kind === "file" && r.dir && !shiftPressed) {
+        // Pressing Enter on any folder (search, `f `, path query, or browse) drills right in.
+        // Shift+Enter opens in terminal; Ctrl+Enter opens in the external file manager.
+        if (r.kind === "file" && r.dir && !shiftPressed && !ctrlPressed) {
             browse(r.value, "")
             return
         }
@@ -776,6 +869,11 @@ PanelWindow {
             } else if (r.window) {
                 pendingFocus = r.window.address
             }
+        } else if (r.kind === "tab") {
+            Sounds.play("launch")
+            AppLauncherState.recordPick("tab:" + r.url, root.query)
+            HeliumTabs.activateTab(r.tabId)
+            focusHeliumWindow(r.title)
         } else if (r.kind === "calc" || r.kind === "emoji") {
             if (r.value === "") return
             Sounds.play("done")
@@ -783,8 +881,15 @@ PanelWindow {
             PillState.flash("Copied")
         } else if (r.kind === "web") {
             Sounds.play("launch")
-            AppLauncherState.recordPick(r.key, root.query)
-            Quickshell.execDetached(["xdg-open", r.url])
+            if (shiftPressed && r.rawQuery) {
+                const eng = Query.WEB_ENGINES[UserSettings.launcherWebEngine] || Query.WEB_ENGINES.google
+                openUrl(Query.formatBangUrl(eng.url, r.rawQuery))
+            } else {
+                AppLauncherState.recordPick(r.key, root.query)
+                if (r.bangName === "Open URL" || r.bangName === "Bookmark" || r.bangName === "Recent URL")
+                    AppLauncherState.recordUrl(r.url, r.title)
+                openUrl(r.url)
+            }
         } else if (r.kind === "action") {
             Sounds.play("launch")
             AppLauncherState.recordPick(r.key, root.query)
@@ -858,12 +963,51 @@ PanelWindow {
         AppLauncherState.hide()
     }
 
+    // Opens a URL via xdg-open and hands Hyprland focus to an open Helium window for http(s) links.
+    function openUrl(url) {
+        const clean = String(url ?? "").trim()
+        if (clean === "")
+            return
+        Quickshell.execDetached(["xdg-open", clean])
+        focusHeliumForUrl(clean)
+    }
+
+    // Finds an open Helium toplevel (preferring one whose window title matches `hintTitle`,
+    // then most recently focused) and queues focus right after Launcher closes.
+    function focusHeliumWindow(hintTitle) {
+        if (typeof Hyprland === "undefined" || !Hyprland.toplevels)
+            return
+        const toplevels = placed(Hyprland.toplevels.values || [])
+        const matches = toplevels.filter(t => {
+            const cls = (t.wayland?.appId || t.lastIpcObject?.class || "").toLowerCase()
+            return cls === "helium" || cls === "net.imput.helium" || cls.indexOf("helium") >= 0
+        })
+        if (matches.length === 0)
+            return
+        const needle = String(hintTitle ?? "").trim().toLowerCase()
+        matches.sort((a, b) => {
+            const aHit = needle !== "" && String(a.title || "").toLowerCase().indexOf(needle) >= 0 ? 0 : 1
+            const bHit = needle !== "" && String(b.title || "").toLowerCase().indexOf(needle) >= 0 ? 0 : 1
+            if (aHit !== bHit) return aHit - bHit
+            const ai = recentWindowAddresses.indexOf(a.address)
+            const bi = recentWindowAddresses.indexOf(b.address)
+            return (ai === -1 ? Infinity : ai) - (bi === -1 ? Infinity : bi)
+        })
+        pendingFocus = String(matches[0].address).replace(/^0x/i, "")
+    }
+
+    function focusHeliumForUrl(url) {
+        if (!/^https?:\/\//i.test(String(url ?? "").trim()))
+            return
+        focusHeliumWindow("")
+    }
+
     function openClipExternal(entry) {
         if (!entry) return
         if (entry.kind === "image" && entry.imagePath)
             Quickshell.execDetached(["xdg-open", entry.imagePath])
         else if (entry.kind === "link")
-            Quickshell.execDetached(["xdg-open", (entry.snippet || entry.preview || "").trim()])
+            openUrl((entry.snippet || entry.preview || "").trim())
         else if (entry.kind === "files" && entry.paths && entry.paths.length > 0)
             TrayService.openFiles(entry.paths)
     }
@@ -889,7 +1033,7 @@ PanelWindow {
             ClipboardHistory.copy(r.entry, !!asPlainPath)
             PillState.flash(asPlainPath ? "Copied plain" : "Copied")
             AppLauncherState.hide()
-        } else if (r.kind === "web" && r.url) {
+        } else if ((r.kind === "web" || r.kind === "tab") && r.url) {
             Sounds.play("done")
             Quickshell.execDetached(["wl-copy", "--", r.url])
             PillState.flash("Copied URL")
@@ -1122,8 +1266,14 @@ PanelWindow {
                         } else if (ctrl && event.key === Qt.Key_C && searchInput.selectedText === ""
                                 && root.current !== null
                                 && (root.current.kind === "file" || root.current.kind === "web"
-                                    || root.current.kind === "calc" || root.current.kind === "emoji")) {
+                                    || root.current.kind === "tab" || root.current.kind === "calc"
+                                    || root.current.kind === "emoji")) {
                             root.copyItem(root.current, false)
+                        } else if (ctrl && event.key === Qt.Key_X && root.current?.kind === "tab") {
+                            if (!event.isAutoRepeat) {
+                                Sounds.play("close")
+                                HeliumTabs.closeTab(root.current.tabId)
+                            }
                         } else if (ctrl && event.key === Qt.Key_E && root.current?.kind === "file" && !root.current.dir) {
                             root.openInEditor(root.current)
                         } else if (ctrl && event.key === Qt.Key_O && root.current?.kind === "file") {
@@ -1134,10 +1284,17 @@ PanelWindow {
                             root.navigate(-root.results.length)
                         } else if (event.key === Qt.Key_End && (ctrl || searchInput.text === "")) {
                             root.navigate(root.results.length)
+                        } else if (ctrl && event.key === Qt.Key_L && root.current !== null
+                                && (root.current.kind === "file" || root.current.kind === "tray")) {
+                            root.browseFrom(root.current)
+                        } else if (ctrl && event.key === Qt.Key_H && root.browsing) {
+                            root.browseUp()
                         } else if (event.key === Qt.Key_Backspace && root.browsing && searchInput.text === "") {
                             root.browseUp()
                         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                            if (ctrl && (root.current?.kind === "file" || root.current?.kind === "tray"))
+                            if (ctrl && root.current?.kind === "file" && !root.current.dir)
+                                root.browseFrom(root.current)
+                            else if (ctrl && root.current?.kind === "tray")
                                 root.browseFrom(root.current)
                             else
                                 root.activate(root.current, shift, ctrl)

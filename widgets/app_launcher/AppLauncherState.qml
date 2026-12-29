@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "../../services"
+import "Query.js" as Query
 
 // Shared App Launcher state: visibility, persistent frecency & command history
 // (~/.local/state/lumin/launcher-state.json), and live-watched custom web bangs
@@ -16,6 +17,10 @@ Singleton {
     property var frecency: ({})
     // Recent `>` shell commands, newest first (max 16).
     property var cmdHistory: []
+    // Recently opened direct URLs (`{ url, title, domain, last }`), newest first (max 64).
+    property var recentUrls: []
+    // Browser bookmarks parsed live from Helium/Chromium Bookmarks JSON.
+    property var bookmarks: []
     // Per-session query -> desktop entry id map (legacy compatibility).
     property var queryPicks: ({})
     // Pre-filled query applied the next time the launcher opens (e.g. "?" from Ophelia).
@@ -33,6 +38,7 @@ Singleton {
     readonly property string legacyRecentsPath: stateDir + "/app-launcher-recents"
     readonly property string configDir: Quickshell.env("HOME") + "/.local/xdg/config"
     readonly property string bangsPath: configDir + "/launcher-bangs.json"
+    readonly property string heliumBookmarksPath: Quickshell.env("HOME") + "/.config/net.imput.helium/Default/Bookmarks"
 
     property bool _stateLoaded: false
 
@@ -69,7 +75,8 @@ Singleton {
             version: 1,
             recentIds: recentIds,
             frecency: pruned,
-            cmdHistory: cmdHistory
+            cmdHistory: cmdHistory,
+            recentUrls: recentUrls
         }, null, 2) + "\n")
     }
 
@@ -85,10 +92,12 @@ Singleton {
                 root.frecency = (doc.frecency && typeof doc.frecency === "object" && !Array.isArray(doc.frecency))
                     ? doc.frecency : ({})
                 root.cmdHistory = Array.isArray(doc.cmdHistory) ? doc.cmdHistory : []
+                root.recentUrls = Array.isArray(doc.recentUrls) ? doc.recentUrls : []
             } catch (e) {
                 root.recentIds = []
                 root.frecency = ({})
                 root.cmdHistory = []
+                root.recentUrls = []
             }
         }
         onLoadFailed: {
@@ -134,6 +143,15 @@ Singleton {
             root.userBangs = []
             root.userAliases = []
         }
+    }
+
+    FileView {
+        id: bookmarksFile
+        path: root.heliumBookmarksPath
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: root.bookmarks = Query.parseChromiumBookmarks(text())
+        onLoadFailed: root.bookmarks = []
     }
 
     Component.onCompleted: {
@@ -224,10 +242,29 @@ Singleton {
         _saveState()
     }
 
+    function recordUrl(url, title) {
+        const clean = String(url ?? "").trim()
+        if (clean === "" || !/^https?:\/\//i.test(clean))
+            return
+        const domain = Query.domainOf(clean)
+        const nowSec = Math.floor(Date.now() / 1000)
+        const list = (recentUrls || []).filter(u => u && u.url !== clean)
+        list.unshift({
+            url: clean,
+            title: String(title || domain),
+            domain: domain,
+            last: nowSec
+        })
+        if (list.length > 64) list.length = 64
+        recentUrls = list
+        _saveState()
+    }
+
     function clearRecents() {
         recentIds = []
         frecency = ({})
         cmdHistory = []
+        recentUrls = []
         queryPicks = ({})
         _saveState()
     }

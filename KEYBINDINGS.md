@@ -27,7 +27,7 @@ Complete keyboard shortcut and `qs ipc call` reference for every panel and widge
 | `qs ipc call quota inspect` \| `next` \| `toggle` \| `refresh` | Inspect AI Quota callout / cycle rings / show-hide / refresh |
 | `qs ipc call bar toggle` | Show or hide the bar |
 | `qs ipc call pill toggle` | Switch bar style between `notch` and `pill` |
-| `qs ipc call overview toggle` | Toggle Hyprland overview (`hyprexpo`) |
+| `qs ipc call overview toggle` \| `show` \| `hide` | Toggle native Workspace Overview (`Super+O`) |
 | `qs ipc call focusmode toggle` \| `on` \| `off` | Control distraction-free Focus Mode |
 | `qs ipc call power brightnessUp` \| `brightnessDown` | Step screen brightness up / down and show vertical edge OSD |
 | `qs ipc call osd volume` \| `brightness` \| `hide` | Show or hide the vertical edge OSD |
@@ -39,18 +39,20 @@ Complete keyboard shortcut and `qs ipc call` reference for every panel and widge
 
 Prefixes (every provider is toggleable in **Settings → Launcher**):
 - `:` emoji · `>` shell command (+ history) · `?` Ophelia AI · `+` Planner quick-capture · `!` shell actions & custom aliases
-- `@` open windows · `#` MPD music · `%` clipboard history · `f ` files only · `~/` or `/` browse folder
-- `<bang> <query>` web search (`g`, `ddg`, `k`, `br`, `yt`, `gh`, `nix`, `no`, `hm`, `aw`, `w`, `r`, `mdn`, `cr`, `npm`, `maps`, `tr`, plus `~/.local/xdg/config/launcher-bangs.json`) · direct URLs · math (`qalc`)
+- `@` open windows & Helium tabs · `t ` Helium tabs only · `#` MPD music · `%` clipboard history · `f ` file picker & search · `~/` or `/` live path browse
+- `<bang> <query>` web search (`g`, `ddg`, `k`, `br`, `yt`, `gh`, `nix`, `no`, `hm`, `aw`, `w`, `r`, `mdn`, `cr`, `npm`, `maps`, `tr`, plus `~/.local/xdg/config/launcher-bangs.json`) · direct URLs (`github.com`, `100.x.x.x:8085`, `r/sub`, `gh/user/repo`) · Helium bookmarks & recent links · math (`qalc`)
 
 | Key | Action |
 |---|---|
 | `↑` / `↓`, `Tab` / `Shift+Tab`, `Ctrl+j/k`, `Ctrl+n/p` | Move selection |
 | `PgUp` / `PgDn`, `Ctrl+d`, `Ctrl+u` (empty input) | Jump a page (`Ctrl+u` with text clears before cursor) |
 | `Home` / `End` (empty or with `Ctrl`) | Jump to top / bottom |
-| `Enter` | Primary action (launch app / focus window / open file or browse dir / play music / copy clip, calc or emoji / run action or command / open URL / ask Ophelia / quick-add task) |
-| `Shift+Enter` | Secondary action (new app instance on window / queue next on music / copy plain on clipboard / open in terminal on file / ask Ophelia in background / add task & open Planner) |
-| `Ctrl+Enter` | Browse file's parent folder or Tray folder / append track to music queue / open clipboard item externally |
-| `Ctrl+y` / `Ctrl+c` (no text selected) | Copy file URI (`text/uri-list`), clipboard item, Tray shelf files, URL, calc, or emoji |
+| `Enter` | Primary action (launch app / focus window / browse into folder or open file / play music / copy clip, calc or emoji / run action or command / open URL or bookmark / ask Ophelia / quick-add task) |
+| `Shift+Enter` | Secondary action (new app instance on window / queue next on music / copy plain on clipboard / open in terminal on file or folder / search text instead of opening URL / ask Ophelia in background / add task & open Planner) |
+| `Ctrl+Enter` | Open folder in external file manager / browse file's parent folder or Tray folder / append track to music queue / open clipboard item externally |
+| `Ctrl+l` / `Ctrl+h` | Drill into selected folder (or file's parent) / go up one directory in browse mode |
+| `Ctrl+x` (on browser tab) | Close selected Helium tab directly (stays in launcher) |
+| `Ctrl+y` / `Ctrl+c` (no text selected) | Copy file URI (`text/uri-list`), clipboard item, Tray shelf files, URL/tab URL, calc, or emoji |
 | `Ctrl+Shift+Y` | Copy plain file path or plain text |
 | `Ctrl+t` | Stage file or clipboard image/files in Tray `Drops` |
 | `Ctrl+e` (on file) | Open file in `nvim` (via default terminal) |
@@ -169,7 +171,7 @@ Inline task tokens (in Quick-Add, Inbox, and Launcher `+`):
 | `f` (`Shift+F`) | Start / pause `TaskFocus` on selected task (`Shift+F` opens active focused task's page) |
 | **In Task Focus page:** `j/k`, `Shift+J/K`, `Space`/`Enter` | Navigate subtasks, reorder subtasks, toggle subtask (or task/timer when empty) |
 | **In Task Focus page:** `+`/`-` or `l`/`h` | Step counted subtask (`4x8`, `0/10`) ±1, or step manual task progress ±10% (`Shift` = ±25%) |
-| **In Task Focus page:** `a`/`/`, `e`/`Shift+E`, `n`, `s`, `f`/`Shift+F`, `g` | Rapid-add steps, edit task/subtask, edit note, time-block, toggle/stop focus timer, jump to parent Project |
+| **In Task Focus page:** `a`/`/`, `e`/`Shift+E`, `n`/`Shift+N`, `Ctrl+d`/`Ctrl+u`, `s`, `f`/`Shift+F`, `g` | Rapid-add steps, edit task/subtask, edit note (`Ctrl+Enter` save) / expand Notes full-width, scroll notes, time-block, toggle/stop focus timer, jump to parent Project |
 | **In Task Focus page:** `Backspace` / `Esc` | Return to parent tab |
 | `l` / `→` (`h` / `←`) | Expand / collapse subtasks (or enter / exit Project, Goal, or Habit detail pane) |
 | **In expanded subtasks:** `j/k`, `Shift+J/K`, `Space`, `+`/`-`, `d`/`x` | Navigate, reorder, toggle, step set/count counters, remove step |
@@ -211,6 +213,23 @@ Inline directives in prompt: `@clip` · `@screen` · `@watch 8s` · `@run` · `@
 | `Ctrl+l` (twice) | Arm & confirm Clear conversation |
 | `Ctrl+x` (while active or waiting) | Stop active task |
 | `Esc` | Close context drawer, or hide overlay panel (task keeps running) |
+
+---
+
+## Workspace Overview (`Super+O`)
+
+| Key / Pointer | Action |
+|---|---|
+| `a` `s` `d` `f` `g` `h` `j` `k` `l` (then `q`–`p`, `z`–`m`) | Instant jump to the window with that home-row-first shortcut badge |
+| `1`–`9` | Jump directly to workspace 1–9 |
+| `Ctrl+1`–`9` / `Shift+1`–`9` | Move selected window to workspace 1–9 (stays in Overview) |
+| `Ctrl+h/j/k/l` or `←` / `→` / `↑` / `↓` | 2D spatial navigation across windows & workspace cards |
+| `Ctrl+Shift+h/l` or `Ctrl+←` / `Ctrl+→` | Move selected window to previous / next workspace card |
+| `Tab` / `Shift+Tab` | Cycle through all open windows across workspaces |
+| `Enter` / `Space` | Focus selected window or switch to selected workspace |
+| `Ctrl+x` / `Delete` / `Backspace` / Middle-click | Close selected window (stays in Overview) |
+| Drag window → workspace card | Move window to target workspace live |
+| `Esc` / Click backdrop | Close Overview |
 
 ---
 

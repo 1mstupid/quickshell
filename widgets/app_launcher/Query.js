@@ -210,28 +210,168 @@ const DEFAULT_BANGS = [
     { key: "tr",   name: "Translate",    glyph: "󰗊", url: "https://translate.google.com/?text=%s" }
 ]
 
-const URL_EXPLICIT = /^https?:\/\/\S+$/i
+const URL_EXPLICIT = /^(?:https?|file):\/\/\S+$/i
+const URL_SCHEME = /^(?:magnet:\?\S+|mailto:\S+@\S+\.\S+)$/i
 const URL_LOCAL = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?(?:\/\S*)?$/i
-const URL_DOMAIN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+\.(?:com|org|net|io|dev|app|ai|gg|co|edu|gov|rs|sh|tv|me|xyz|uk|de|fr|jp|br|ca|au|nl|se|ch|info|wiki|cloud|site|page)(?::\d{1,5})?(?:\/\S*)?$/i
+const URL_IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?::\d{1,5})?(?:\/\S*)?$/
+const URL_DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|org|net|io|dev|app|ai|gg|co|edu|gov|rs|sh|tv|me|xyz|cc|to|moe|so|fm|is|it|es|pt|pl|uk|de|fr|jp|br|ca|au|nl|se|ch|eu|in|kr|cn|nz|be|at|dk|no|fi|cz|info|wiki|cloud|site|page|pro|tech|club|live|news|blog|stream|watch|art|design|studio|lol|wtf|fun|ink|space|online|store|shop|cat|one|pub|ly|vc|la|ac|gl|cx|sx|local|lan)(?::\d{1,5})?(?:\/\S*)?$/i
+const URL_TSNET = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9-]+)*\.ts\.net(?::\d{1,5})?(?:\/\S*)?$/i
+const SHORT_REDDIT = /^r\/([a-z0-9_]{2,}(?:\/\S*)?)$/i
+const SHORT_GITHUB = /^gh\/([a-z0-9_.-]+\/[a-z0-9_.-]+(?:\/\S*)?)$/i
 
 function looksLikeUrl(text) {
     const t = String(text ?? "").trim()
     if (t === "" || /\s/.test(t))
         return false
-    return URL_EXPLICIT.test(t) || URL_LOCAL.test(t) || URL_DOMAIN.test(t)
+    return URL_EXPLICIT.test(t) || URL_SCHEME.test(t) || URL_LOCAL.test(t)
+        || URL_IPV4.test(t) || URL_DOMAIN.test(t) || URL_TSNET.test(t)
+        || SHORT_REDDIT.test(t) || SHORT_GITHUB.test(t)
 }
 
 function normalizeUrl(text) {
     const t = String(text ?? "").trim()
-    if (/^https?:\/\//i.test(t))
+    if (URL_EXPLICIT.test(t) || URL_SCHEME.test(t))
         return t
-    if (URL_LOCAL.test(t))
+    const rm = t.match(SHORT_REDDIT)
+    if (rm) return "https://www.reddit.com/r/" + rm[1]
+    const gm = t.match(SHORT_GITHUB)
+    if (gm) return "https://github.com/" + gm[1]
+    if (URL_LOCAL.test(t) || URL_IPV4.test(t))
         return "http://" + t
     return "https://" + t
 }
 
 function domainOf(url) {
-    return String(url ?? "").replace(/^https?:\/\//i, "").split("/")[0]
+    const s = String(url ?? "")
+    if (/^magnet:/i.test(s)) return "Magnet Link"
+    if (/^mailto:/i.test(s)) return s.replace(/^mailto:/i, "")
+    return s.replace(/^[a-z]+:\/\//i, "").split("/")[0]
+}
+
+// Recursively extracts `{ title, url, folder }` entries from Chromium/Helium Bookmarks JSON.
+function parseChromiumBookmarks(jsonText) {
+    if (typeof jsonText !== "string" || jsonText.trim() === "")
+        return []
+    try {
+        const doc = JSON.parse(jsonText)
+        const roots = doc && doc.roots ? doc.roots : {}
+        const out = []
+        const seen = {}
+        const walk = (node, folder) => {
+            if (!node || typeof node !== "object") return
+            if (node.type === "url" && typeof node.url === "string" && /^https?:\/\//i.test(node.url)) {
+                if (!seen[node.url]) {
+                    seen[node.url] = true
+                    out.push({
+                        title: String(node.name || domainOf(node.url)),
+                        url: node.url,
+                        domain: domainOf(node.url),
+                        folder: folder || ""
+                    })
+                }
+                return
+            }
+            const nextFolder = (node.type === "folder" && node.name && node.name !== "Bookmarks Bar" && node.name !== "Other Bookmarks")
+                ? String(node.name) : folder
+            if (Array.isArray(node.children)) {
+                for (let i = 0; i < node.children.length; i++)
+                    walk(node.children[i], nextFolder)
+            }
+        }
+        const keys = Object.keys(roots)
+        for (let i = 0; i < keys.length; i++)
+            walk(roots[keys[i]], "")
+        return out
+    } catch (e) {
+        return []
+    }
+}
+
+// Ranks browser bookmarks and recently opened direct URLs by match quality + frecency.
+function rankLinks(bookmarks, recentUrls, q, frecency, nowSec, useFuzzy, useFrecency, limit) {
+    const term = String(q ?? "").trim().toLowerCase()
+    const merged = []
+    const seen = {}
+
+    for (const b of (bookmarks || [])) {
+        if (!b || !b.url || seen[b.url]) continue
+        seen[b.url] = true
+        merged.push({
+            title: b.title || domainOf(b.url),
+            url: b.url,
+            domain: b.domain || domainOf(b.url),
+            folder: b.folder || "",
+            isBookmark: true,
+            last: 0
+        })
+    }
+    for (const r of (recentUrls || [])) {
+        if (!r || !r.url || seen[r.url]) continue
+        seen[r.url] = true
+        merged.push({
+            title: r.title || domainOf(r.url),
+            url: r.url,
+            domain: r.domain || domainOf(r.url),
+            folder: "",
+            isBookmark: false,
+            last: r.last || 0
+        })
+    }
+
+    if (merged.length === 0)
+        return []
+
+    if (term === "") {
+        return merged.slice(0, limit || 12).map(it => ({
+            kind: "web",
+            section: it.isBookmark ? "Bookmarks" : "Recent Links",
+            key: "url:" + it.url,
+            title: it.title,
+            subtitle: it.folder ? (it.folder + "  ·  " + it.url) : it.url,
+            icon: "",
+            glyph: it.isBookmark ? "󰃀" : "󰖟",
+            url: it.url,
+            bangName: it.isBookmark ? "Bookmark" : "Recent URL",
+            value: it.url
+        }))
+    }
+
+    const scored = []
+    for (let i = 0; i < merged.length; i++) {
+        const it = merged[i]
+        const tm = scoreText(it.title, term, useFuzzy)
+        const dm = scoreText(it.domain, term, useFuzzy)
+        const um = scoreText(it.url.replace(/^https?:\/\//i, ""), term, false)
+        const fm = it.folder ? scoreText(it.folder, term, false) : null
+        const best = Math.max(
+            tm ? tm.score : -1,
+            dm ? dm.score * 0.96 : -1,
+            um ? um.score * 0.84 : -1,
+            fm ? fm.score * 0.65 : -1
+        )
+        if (best < 340)
+            continue
+        const frec = frecencyBonus(frecency, "url:" + it.url, term, nowSec, useFrecency)
+        const bmBoost = it.isBookmark ? 30 : 0
+        scored.push({ item: it, score: best + frec + bmBoost })
+    }
+
+    scored.sort((a, b) => b.score - a.score || (b.item.last - a.item.last))
+    return scored.slice(0, limit || 6).map(x => {
+        const it = x.item
+        return {
+            kind: "web",
+            section: "Links",
+            key: "url:" + it.url,
+            title: it.title,
+            subtitle: it.folder ? (it.folder + "  ·  " + it.url) : it.url,
+            icon: "",
+            glyph: it.isBookmark ? "󰃀" : "󰖟",
+            url: it.url,
+            bangName: it.isBookmark ? "Bookmark" : "Recent URL",
+            value: it.url
+        }
+    })
 }
 
 function mergedBangs(userBangs) {
@@ -270,9 +410,11 @@ function formatBangUrl(template, term) {
     return template.indexOf("%s") >= 0 ? template.replace(/%s/g, enc) : (template + enc)
 }
 
-// Parses direct URLs, `<bang> <term>`, and optional fallback web search.
+// Parses direct URLs, shorthand links (`r/sub`, `gh/owner/repo`), `<bang> <term>`,
+// and optional fallback web search.
 function webResults(rawQuery, userBangs, defaultEngine, allowFallback) {
-    const q = String(rawQuery ?? "").trim()
+    const raw = String(rawQuery ?? "")
+    const q = raw.trim()
     if (q === "")
         return { direct: [], fallback: [], bang: null }
 
@@ -282,42 +424,81 @@ function webResults(rawQuery, userBangs, defaultEngine, allowFallback) {
 
     if (looksLikeUrl(q)) {
         const url = normalizeUrl(q)
+        const isReddit = SHORT_REDDIT.test(q)
+        const isGithub = SHORT_GITHUB.test(q)
+        const title = isReddit ? q
+            : isGithub ? q.replace(/^gh\//i, "")
+            : domainOf(url)
+        const glyph = isReddit ? "󰑍" : isGithub ? "󰊤" : (/^magnet:/i.test(url) ? "󰁝" : "󰖟")
         direct.push({
             kind: "web",
-            section: "Web",
+            section: "Open Link",
             key: "url:" + url,
-            title: domainOf(url),
+            title: title,
             subtitle: url,
             icon: "",
-            glyph: "󰖟",
+            glyph: glyph,
             url: url,
             bangName: "Open URL",
+            rawQuery: q,
             value: url
         })
+        if (allowFallback) {
+            const eng = WEB_ENGINES[defaultEngine] || WEB_ENGINES.google
+            fallback.push({
+                kind: "web",
+                section: "Web",
+                key: "web:" + defaultEngine + ":" + q,
+                title: q,
+                subtitle: "Search " + eng.name,
+                icon: "",
+                glyph: eng.glyph,
+                url: formatBangUrl(eng.url, q),
+                bangName: eng.name,
+                value: formatBangUrl(eng.url, q)
+            })
+        }
         return { direct: direct, fallback: fallback, bang: null }
     }
 
-    const sp = q.indexOf(" ")
+    const sp = raw.indexOf(" ")
     if (sp > 0) {
-        const prefix = q.slice(0, sp).toLowerCase()
-        const rest = q.slice(sp + 1).trim()
+        const prefix = raw.slice(0, sp).trim().toLowerCase()
+        const rest = raw.slice(sp + 1).trim()
         const bangs = mergedBangs(userBangs)
         const b = bangs.map[prefix]
-        if (b && rest !== "") {
+        if (b) {
             matchedBang = b
-            const url = formatBangUrl(b.url, rest)
-            direct.push({
-                kind: "web",
-                section: "Web",
-                key: "bang:" + b.key + ":" + rest,
-                title: rest,
-                subtitle: "Search " + b.name,
-                icon: "",
-                glyph: b.glyph,
-                url: url,
-                bangName: b.name,
-                value: url
-            })
+            if (rest !== "") {
+                const url = formatBangUrl(b.url, rest)
+                direct.push({
+                    kind: "web",
+                    section: "Web",
+                    key: "bang:" + b.key + ":" + rest,
+                    title: rest,
+                    subtitle: "Search " + b.name,
+                    icon: "",
+                    glyph: b.glyph,
+                    url: url,
+                    bangName: b.name,
+                    value: url
+                })
+            } else {
+                // Bang prefix typed with trailing space (`yt `): confirm active bang before query arrives
+                const baseOrigin = b.url.replace(/^(https?:\/\/[^\/]+).*$/i, "$1")
+                direct.push({
+                    kind: "web",
+                    section: "Web",
+                    key: "bang:home:" + b.key,
+                    title: b.name,
+                    subtitle: "Type query to search, or Enter to open " + domainOf(baseOrigin),
+                    icon: "",
+                    glyph: b.glyph,
+                    url: baseOrigin,
+                    bangName: b.name,
+                    value: baseOrigin
+                })
+            }
             return { direct: direct, fallback: fallback, bang: matchedBang }
         }
     }
@@ -361,6 +542,7 @@ const SHELL_ACTIONS = [
     { id: "record",      title: "Toggle Screen Recording",   subtitle: "Start or stop gpu-screen-recorder", glyph: "󰑊", keywords: "video capture gsr" },
     { id: "recordpanel", title: "Open Screen Recorder",      subtitle: "Targets, audio & recent clips",  glyph: "󰑊", keywords: "record video capture clips gsr" },
     { id: "notifications", title: "Open Notifications",      subtitle: "Notification history & DND mute", glyph: "󰂚", keywords: "notifications alerts history dnd" },
+    { id: "overview",    title: "Workspace Overview",        subtitle: "Live workspaces & hotkey window jump", glyph: "󰕮", keywords: "windows expose mission control umbriel workspaces" },
     { id: "layout",      title: "Edit Widget Layout",        subtitle: "Move desktop & edge widgets",    glyph: "󰕮", keywords: "widgets arrange position" },
     { id: "focusmode",   title: "Toggle Focus Mode",         subtitle: "Distraction-free lock & backdrop", glyph: "󰤄", keywords: "dnd zen deep work" },
     { id: "nightlight",  title: "Toggle Night Light",        subtitle: "Warm screen color temperature",  glyph: "󰖔", keywords: "wlsunset redshift warm" },
@@ -664,6 +846,95 @@ function rankTray(folders, shelves, folderMeta, shelfMeta, q, frecency, nowSec, 
     }
     scored.sort((a, b) => b.score - a.score || a.item.title.localeCompare(b.item.title))
     return scored.slice(0, limit).map(x => x.item)
+}
+
+// Decodes the small set of HTML entities Chromium's CDP `/json/list` returns in tab titles.
+function decodeHtmlEntities(s) {
+    return String(s ?? "")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&amp;/g, "&")
+}
+
+// Parses Chromium/Helium CDP `/json/list` JSON into clean page tab entries.
+function parseHeliumTabs(jsonText) {
+    if (typeof jsonText !== "string" || jsonText.trim() === "")
+        return []
+    try {
+        const arr = JSON.parse(jsonText)
+        if (!Array.isArray(arr))
+            return []
+        const out = []
+        for (let i = 0; i < arr.length; i++) {
+            const t = arr[i]
+            if (!t || t.type !== "page" || !t.id || typeof t.url !== "string")
+                continue
+            if (/^(?:devtools|chrome-extension|chrome-untrusted):\/\//i.test(t.url))
+                continue
+            const title = decodeHtmlEntities(t.title || "").trim() || domainOf(t.url) || t.url
+            out.push({
+                id: String(t.id),
+                title: title,
+                url: t.url,
+                domain: domainOf(t.url),
+                faviconUrl: typeof t.faviconUrl === "string" ? t.faviconUrl : ""
+            })
+        }
+        return out
+    } catch (e) {
+        return []
+    }
+}
+
+// Ranks open Helium browser tabs by title/domain/url match + frecency.
+// When `allowEmpty` is true (`t ` or `@` mode) and `q` is empty, returns all tabs in order.
+function rankTabs(tabs, q, frecency, nowSec, useFuzzy, useFrecency, limit, allowEmpty) {
+    const list = Array.isArray(tabs) ? tabs : []
+    if (list.length === 0)
+        return []
+    const term = String(q ?? "").trim().toLowerCase()
+    const cap = limit && limit > 0 ? limit : 20
+
+    const toRow = t => ({
+        kind: "tab",
+        section: "Browser Tabs",
+        key: "tab:" + t.id,
+        tabId: t.id,
+        title: t.title,
+        subtitle: t.domain !== "" ? (t.domain + "  ·  " + t.url) : t.url,
+        icon: "",
+        glyph: "󰖟",
+        url: t.url,
+        domain: t.domain,
+        value: t.url
+    })
+
+    if (term === "")
+        return allowEmpty ? list.slice(0, cap).map(toRow) : []
+
+    const scored = []
+    for (let i = 0; i < list.length; i++) {
+        const t = list[i]
+        const tm = scoreText(t.title, term, useFuzzy)
+        const dm = scoreText(t.domain, term, useFuzzy)
+        const um = scoreText(t.url.replace(/^https?:\/\//i, ""), term, false)
+        const best = Math.max(
+            tm ? tm.score : -1,
+            dm ? dm.score * 0.96 : -1,
+            um ? um.score * 0.82 : -1
+        )
+        if (!allowEmpty && best < 340)
+            continue
+        if (best < 0)
+            continue
+        const frec = frecencyBonus(frecency, "tab:" + t.url, term, nowSec, useFrecency)
+        scored.push({ tab: t, score: best + frec, idx: i })
+    }
+
+    scored.sort((a, b) => b.score - a.score || a.idx - b.idx)
+    return scored.slice(0, cap).map(x => toRow(x.tab))
 }
 
 // ── Section Labeling Helper ──────────────────────────────────────────────────

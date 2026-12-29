@@ -139,6 +139,7 @@ Singleton {
     // Launcher preferences (see the Launcher settings page)
     property bool launcherApps: Schema.defaultOf("launcherApps")
     property bool launcherWindows: Schema.defaultOf("launcherWindows")
+    property bool launcherTabs: Schema.defaultOf("launcherTabs")
     property bool launcherFiles: Schema.defaultOf("launcherFiles")
     property bool launcherCalc: Schema.defaultOf("launcherCalc")
     property bool launcherMusic: Schema.defaultOf("launcherMusic")
