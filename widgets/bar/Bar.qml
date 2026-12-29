@@ -33,12 +33,12 @@ Scope {
         implicitHeight: 1
         color: "transparent"
         exclusionMode: ExclusionMode.Normal
-        exclusiveZone: root.showBar ? root.topGap + Theme.barClearHeight : 0
+        exclusiveZone: root.reserveBar ? root.topGap + Theme.barClearHeight : 0
         WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.namespace: "qs-bar-spacer"
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
         mask: Region {}
-        visible: Theme.barStateReady && root.showBar
+        visible: Theme.barStateReady && root.reserveBar
     }
 
     PanelWindow {
@@ -76,7 +76,9 @@ Scope {
         ? (modelData ? modelData.height : 0)
         : topGap + Math.max(pill.height, leftEnd.height, rightEnd.height) + hoverPad
 
-    // hidden bar (overview or Focus Mode) gives its space back to windows (reserved by `barSpacer`)
+    // Visual bar hides during Overview and Focus Mode; `barSpacer` stays reserved during Overview
+    // so tiled windows do not jump/relayout underneath live ScreencopyView previews.
+    readonly property bool reserveBar: shown && !FocusMode.active
     readonly property bool showBar: shown && !Overview.open && !FocusMode.active
 
     color: "transparent"

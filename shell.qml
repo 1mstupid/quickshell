@@ -33,6 +33,7 @@ import "./widgets/music"
 import "./widgets/planner"
 import "./widgets/rss"
 import "./widgets/osd"
+import "./widgets/overview"
 import "./widgets/screenshot"
 
 ShellRoot {
@@ -100,6 +101,8 @@ ShellRoot {
     Screenshot {}
 
     OpheliaPanel {}
+
+    OverviewPanel {}
 
     Lock {}
 
