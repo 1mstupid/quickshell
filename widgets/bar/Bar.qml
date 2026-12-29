@@ -7,7 +7,6 @@ import "../../services"
 import "./media"
 import "../notch"
 import "../../services/data"
-import "../focus_notch"
 import "../common"
 import "../border"
 import "../../services/BarLayout.js" as BarLayout
@@ -57,7 +56,7 @@ Scope {
     WlrLayershell.layer: WlrLayer.Top
     // its own name, so a compositor blur rule can target the bar and the strip in it alone
     WlrLayershell.namespace: "qs-bar"
-    WlrLayershell.keyboardFocus: openBand !== null ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
     // notch: the bar sits flush with the top edge; pill: it floats a little below it; bar: the
     // notch sits in a filled strip across the top. Every panel grows from the center one,
@@ -72,7 +71,7 @@ Scope {
     // the pointer area of the pill also takes a margin below and around it (hoverZone)
     readonly property int hoverPad: 10
     // the origin bar (and any screen in notch style for ScreenBorder) spans the screen;
-    // its input is masked strictly to the pill, ends, or open FocusNotch so the rest passes through
+    // its input is masked strictly to the pill and ends so the rest passes through
     implicitHeight: (root.isOrigin || UserSettings.barStyle === "notch")
         ? (modelData ? modelData.height : 0)
         : topGap + Math.max(pill.height, leftEnd.height, rightEnd.height) + hoverPad
@@ -122,7 +121,7 @@ Scope {
         waveArt: sideFor("wave", UserSettings.waveSide),
         recording: sideFor("recording", UserSettings.recordingSide),
         pomo: sideFor("pomo", UserSettings.pomoSide),
-        luma: sideFor("luma", UserSettings.lumaSide),
+        ophelia: sideFor("ophelia", UserSettings.opheliaSide),
         tray: sideFor("tray", UserSettings.traySide),
         network: sideFor("network", UserSettings.networkSide),
         bluetooth: sideFor("bluetooth", UserSettings.bluetoothSide),
@@ -139,9 +138,9 @@ Scope {
         waveArt: UserSettings.wave && !root.useMediaPill && UserSettings.mediaArt && waveArt.opacity > 0,
         recording: UserSettings.recording && recording.opacity > 0,
         pomo: UserSettings.pomo && pomo.opacity > 0,
-        // In notch/pill styles when centered, Luma takes over the whole center island instead
+        // In notch/pill styles when centered, Ophelia takes over the whole center island instead
         // of crowding next to the other center modules.
-        luma: UserSettings.lumaModule && luma.opacity > 0 && !pill.lumaTakeover,
+        ophelia: UserSettings.opheliaModule && ophelia.opacity > 0 && !pill.opheliaTakeover,
         tray: tray.shown,
         network: UserSettings.network,
         bluetooth: UserSettings.bluetoothModule && Net.btPresent,
@@ -156,7 +155,7 @@ Scope {
         waveArt: has.waveArt ? waveArt.width : 0,
         recording: has.recording ? recording.width : 0,
         pomo: has.pomo ? pomo.width : 0,
-        luma: has.luma ? luma.width : 0,
+        ophelia: has.ophelia ? ophelia.width : 0,
         tray: has.tray ? tray.width : 0,
         network: has.network ? network.width : 0,
         bluetooth: has.bluetooth ? bluetooth.width : 0,
@@ -199,10 +198,8 @@ Scope {
         return sides[name] === "left" ? leftEnd : sides[name] === "right" ? rightEnd : middle
     }
 
-    // Only the focus notch still lives in the bar window; all other panels are standalone overlays.
-    readonly property Item openBand: focusLoader.item?.visible ? focusLoader.item.maskItem : null
     mask: Region {
-        item: root.openBand ? root.openBand : (PillState.active && !root.isOrigin ? null : hoverZone)
+        item: PillState.active && !root.isOrigin ? null : hoverZone
         // the corners and what is in them; nothing in the pill style, where the ends are
         // beside the center. By numbers, as an item's region does not follow its parent moving
         Region {
@@ -286,7 +283,7 @@ Scope {
         when: root.isOrigin
     }
 
-    // Desktop screen border painted strictly behind the bar, islands, and FocusNotch
+    // Desktop screen border painted strictly behind the bar and islands
     // inside the same PanelWindow so Hyprland can never stack it above the notch.
     ScreenBorder {
         anchors.fill: parent
@@ -438,15 +435,15 @@ Scope {
         readonly property bool lockOn: Locks.shown && !panelOwns
         // transient confirmation flash (e.g. "Copied" for 1 s after launcher/clipboard copy)
         readonly property bool flashOn: PillState.flashShown && !panelOwns && !Locks.shown
-        // Luma takes over the whole center island in notch/pill styles while thinking or unread
-        // in the background (hidden when LumaPanel is already open so animations never duplicate).
-        readonly property bool lumaTakeover: UserSettings.lumaModule
+        // Ophelia takes over the whole center island in notch/pill styles while thinking or unread
+        // in the background (hidden when OpheliaPanel is already open so animations never duplicate).
+        readonly property bool opheliaTakeover: UserSettings.opheliaModule
             && !UserSettings.filledBar
-            && root.sides.luma === "center"
-            && (Luma.busy || Luma.unread)
-            && !Luma.panelOpen
+            && root.sides.ophelia === "center"
+            && (Ophelia.busy || Ophelia.waitingForUser || Ophelia.unread)
+            && !Ophelia.panelOpen
             && !panelOwns && !Locks.shown && !PillState.flashShown
-        readonly property bool contentHidden: panelOwns || Locks.shown || PillState.flashShown || lumaTakeover
+        readonly property bool contentHidden: panelOwns || Locks.shown || PillState.flashShown || opheliaTakeover
 
         // the pill style as islands: this one holds the center, and the two ends sit beside
         // it, each as wide as its modules (0 with none to show)
@@ -478,9 +475,12 @@ Scope {
         anchors.horizontalCenter: parent.horizontalCenter
         width: lockOn ? lockRow.implicitWidth + 4 * pad
              : flashOn ? flashRow.implicitWidth + 4 * pad
-             : lumaTakeover ? Math.max(minW, lumaOverlay.implicitWidth + 4 * pad)
+             : opheliaTakeover ? Math.max(minW, opheliaOverlay.implicitWidth + 4 * pad + opheliaOverlay.outlineInset)
              : root.plan.pill
-        height: lumaTakeover ? Math.round(48 * Theme.barScale / 0.95)
+        height: opheliaTakeover ? Math.max(
+                Math.round(48 * Theme.barScale / 0.95),
+                opheliaOverlay.implicitHeight + Math.round(12 * Theme.barScale / 0.95) + opheliaOverlay.outlineInset
+            )
             : (root.clockStacked && root.sides.clock === "center") ? Theme.stackedBarHeight
             : Theme.effectiveBarHeight
 
@@ -583,12 +583,12 @@ Scope {
                 y: root.moduleY(parent, height)
                 visible: root.has.pomo
             }
-            LumaModule {
-                id: luma
-                parent: root.hostOf("luma")
-                x: Math.round(root.spots.luma ?? 0)
+            OpheliaModule {
+                id: ophelia
+                parent: root.hostOf("ophelia")
+                x: Math.round(root.spots.ophelia ?? 0)
                 y: root.moduleY(parent, height)
-                visible: root.has.luma
+                visible: root.has.ophelia
             }
             Tray {
                 id: tray
@@ -687,34 +687,47 @@ Scope {
             }
         }
 
-        // Luma center-island takeover (notch & pill styles): shows the active prompt/summary
+        // Ophelia center-island takeover (notch & pill styles): shows the active prompt/summary
         // above the glowing 3x3 pixel mosaic and status label. Left-click opens `?`, right-click cancels.
         Item {
-            id: lumaOverlay
+            id: opheliaOverlay
             anchors.centerIn: parent
-            implicitWidth: Math.min(260, Math.max(lumaTopLine.implicitWidth, lumaStatusRow.implicitWidth))
-            implicitHeight: lumaTakeoverCol.implicitHeight
-            width: implicitWidth
-            height: implicitHeight
+            readonly property int outlineInset: Theme.outlined ? Math.ceil(2 * Theme.outlineWidth) : 0
+            readonly property int scaledMaxW: Math.round(260 * Theme.barScale / 0.95)
+            readonly property int maxW: root.width > 0
+                ? Math.max(80, Math.min(scaledMaxW, root.width - 2 * root.topGap - 4 * pill.pad - outlineInset))
+                : scaledMaxW
+            implicitWidth: Math.min(
+                maxW,
+                Math.max(opheliaTopLine.implicitWidth, opheliaSpark.width + opheliaStatusRow.spacing + opheliaStatusText.implicitWidth)
+            )
+            implicitHeight: opheliaTakeoverCol.implicitHeight
+            width: Math.min(implicitWidth, Math.max(0, pill.width - 4 * pill.pad - outlineInset))
+            height: Math.min(implicitHeight, Math.max(0, pill.height - outlineInset))
+            clip: true
 
-            opacity: pill.lumaTakeover ? 1 : 0
+            opacity: pill.opheliaTakeover ? 1 : 0
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutQuad } }
 
             Column {
-                id: lumaTakeoverCol
+                id: opheliaTakeoverCol
                 anchors.centerIn: parent
+                width: parent.width
                 spacing: 3
 
                 Text {
-                    id: lumaTopLine
+                    id: opheliaTopLine
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.min(260, implicitWidth)
+                    width: Math.min(parent.width, implicitWidth)
                     horizontalAlignment: Text.AlignHCenter
-                    text: Luma.watching ? "Click to send · right-click cancel"
-                        : Luma.busy ? Luma.prompt
-                        : (Luma.error !== "" ? Luma.error : (Luma.result?.summary || Luma.prompt))
+                    text: String((Ophelia.watching ? "Click to send · right-click cancel"
+                        : Ophelia.waitingForUser ? (Ophelia.activeStepReason || Ophelia.prompt)
+                        : Ophelia.busy ? (Ophelia.activeStepReason || Ophelia.prompt)
+                        : (Ophelia.error !== "" ? Ophelia.error : (Ophelia.result?.summary || Ophelia.prompt))) || "")
+                        .replace(/\s+/g, " ").trim()
                     textFormat: Text.PlainText
+                    maximumLineCount: 1
                     elide: Text.ElideRight
                     font.family: Theme.fontFamilySans
                     font.pixelSize: Theme.fs(Math.round(10 * Theme.barScale / 0.95))
@@ -722,30 +735,39 @@ Scope {
                 }
 
                 Row {
-                    id: lumaStatusRow
+                    id: opheliaStatusRow
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 7
 
-                    LumaSpark {
+                    OpheliaSpark {
+                        id: opheliaSpark
                         anchors.verticalCenter: parent.verticalCenter
-                        size: Math.round(12 * Theme.barScale / 0.95)
-                        watching: Luma.watching
-                        thinking: Luma.busy && !Luma.watching
-                        ready: !Luma.busy && Luma.unread && Luma.error === ""
-                        errored: !Luma.busy && Luma.error !== ""
+                        size: Math.round(15 * Theme.barScale / 0.95)
+                        watching: Ophelia.watching
+                        runningStep: Ophelia.runningStep && !Ophelia.watching
+                        thinking: Ophelia.busy && !Ophelia.watching && !Ophelia.runningStep
+                        waiting: Ophelia.waitingForUser
+                        ready: !Ophelia.busy && !Ophelia.waitingForUser && Ophelia.unread && Ophelia.error === ""
+                        errored: !Ophelia.busy && !Ophelia.waitingForUser && Ophelia.error !== ""
                     }
 
-                    Text {
+                    ShimmerText {
+                        id: opheliaStatusText
                         anchors.verticalCenter: parent.verticalCenter
-                        text: Luma.watching ? ("Watching · " + Luma.watchLeftSec + "s")
-                            : Luma.busy ? "Thinking"
-                            : (Luma.error !== "" ? "Error" : "Ready")
-                        font.family: Theme.fontFamilySans
-                        font.pixelSize: Theme.fs(Math.round(13 * Theme.barScale / 0.95))
-                        font.weight: Font.Medium
-                        color: Luma.watching ? Theme.alert
-                            : Luma.busy ? Theme.fg
-                            : (Luma.error !== "" ? Theme.alert : Theme.primary)
+                        width: Math.min(Math.max(0, opheliaTakeoverCol.width - opheliaSpark.width - opheliaStatusRow.spacing), implicitWidth)
+                        text: Ophelia.watching ? ("Watching · " + Ophelia.watchLeftSec + "s")
+                            : Ophelia.waitingForUser ? "Confirm"
+                            : Ophelia.runningStep ? "Working"
+                            : Ophelia.busy ? "Thinking"
+                            : (Ophelia.error !== "" ? "Error" : "Ready")
+                        fontFamily: Theme.fontFamilySans
+                        pixelSize: Theme.fs(Math.round(13 * Theme.barScale / 0.95))
+                        fontWeight: Font.Medium
+                        shimmering: Ophelia.busy && !Ophelia.watching
+                        color: Ophelia.watching ? Theme.alert
+                            : Ophelia.waitingForUser ? Theme.primary
+                            : Ophelia.busy ? Theme.fg
+                            : (Ophelia.error !== "" ? Theme.alert : Theme.primary)
                     }
                 }
             }
@@ -756,12 +778,12 @@ Scope {
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 cursorShape: Qt.PointingHandCursor
                 onClicked: mouse => {
-                    if (mouse.button === Qt.RightButton && Luma.busy)
-                        Luma.cancel()
-                    else if (Luma.watching)
-                        Luma.stopWatchEarly()
+                    if (mouse.button === Qt.RightButton && (Ophelia.busy || Ophelia.taskActive))
+                        Ophelia.cancel()
+                    else if (Ophelia.watching)
+                        Ophelia.stopWatchEarly()
                     else
-                        Luma.openInLauncher()
+                        Ophelia.openInLauncher()
                 }
             }
         }
@@ -885,16 +907,5 @@ Scope {
     }
     onNotchSpansChanged: if (root.modelData) PillState.setBarCuts(root.modelData.name, notchSpans)
     Component.onCompleted: if (root.modelData) PillState.setBarCuts(root.modelData.name, notchSpans)
-
-    // Only the focus strip lives in the origin bar's window; all other panels are standalone overlays in shell.qml.
-    Loader {
-        id: focusLoader
-        active: root.isOrigin
-        anchors.fill: parent
-        // the ends stay usable while it is open; in a joined pill they are under its card
-        sourceComponent: FocusNotch {
-            holes: UserSettings.pill && !UserSettings.islands ? [] : [leftEnd, rightEnd]
-        }
-    }
     }
 }

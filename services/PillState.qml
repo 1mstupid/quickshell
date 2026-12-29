@@ -24,8 +24,9 @@ Singleton {
         function toggle(): void { root.toggleBar() }
     }
 
-    // which panel is open: "", "wallpapers", "colorschemes", "applauncher", "clipboard", "focus",
-    // "share", "drawer", "powermenu", "layout", or "lock". One at a time, wherever it grows from.
+    // which panel is open: "", "wallpapers", "colorschemes", "applauncher", "clipboard", "record",
+    // "notify", "share", "drawer", "powermenu", "layout", "ophelia", "tray", "music", "planner",
+    // "rss", or "lock". One at a time, wherever it grows from.
     property string owner: ""
     readonly property bool active: owner !== ""
 
@@ -68,11 +69,11 @@ Singleton {
                 w = Math.max(w, panelCuts[k].length)
         return w
     }
-    // FocusNotch OR any flush bar-edge PanelFrame owns the bar centre pill so it hides cleanly
+    // Any flush bar-edge PanelFrame owns the bar centre pill so it hides cleanly
     // and pushes side islands outward as the panel expands.
     readonly property bool cornerOwned: false
     readonly property string cornerSide: ""
-    readonly property bool centreOwned: (owner === "focus" || barEdgePanel) && !UserSettings.filledBar
+    readonly property bool centreOwned: barEdgePanel && !UserSettings.filledBar
     // whether the open panel takes over the card of the panel `name`: only from the same
     // place, or else `name` closes back to its own
     function handsOver(name) { return false }

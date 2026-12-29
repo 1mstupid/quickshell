@@ -225,12 +225,14 @@ PanelWindow {
         watchChanges: true
         onFileChanged: reload()
         onLoaded: {
-            root.lightMode = text().trim() === "light"
-            Theme.light = root.lightMode
+            const m = text().trim()
+            if (m === "light" || m === "dark") {
+                root.lightMode = m === "light"
+                Theme.light = root.lightMode
+            }
         }
         onLoadFailed: {
-            root.lightMode = false
-            Theme.light = false
+            root.lightMode = Theme.light
         }
     }
 
@@ -459,6 +461,14 @@ PanelWindow {
         root.runWithWallpaper(scheme.id, v.palette, v.ansi, imgPath)
     }
 
+    function writeStateAtomic(path, value) {
+        Quickshell.execDetached([
+            "sh", "-c",
+            "mkdir -p \"$(dirname \"$2\")\" && tmp=\"$2.tmp.$$\" && printf '%s\\n' \"$1\" > \"$tmp\" && mv -f \"$tmp\" \"$2\" || rm -f \"$2.tmp.$$\"",
+            "sh", value, path
+        ])
+    }
+
     function runWithWallpaper(id, palette, ansi, imgPath) {
         const at = Schemes.indexOfId(id)
         const scheme = at >= 0 ? Schemes.SCHEMES[at] : null
@@ -482,14 +492,11 @@ PanelWindow {
         Sounds.play("apply")
 
         root.currentId = id
-        Quickshell.execDetached(["sh", "-c", "printf '%s\\n' \"$1\" >| \"$2\"",
-                                 "sh", modeName, root.modeFile])
-        Quickshell.execDetached(["sh", "-c", "printf '%s\\n' \"$1\" >| \"$2\"",
-                                 "sh", id, root.stateFile])
+        writeStateAtomic(root.modeFile, modeName)
+        writeStateAtomic(root.stateFile, id)
 
         // Update current wallpaper file so everything stays in sync
-        Quickshell.execDetached(["sh", "-c", "printf '%s\\n' \"$1\" >| \"$2\"",
-                                 "sh", imgPath, root.wallpaperFile])
+        writeStateAtomic(root.wallpaperFile, imgPath)
         root.close()
     }
 

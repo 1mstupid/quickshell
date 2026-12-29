@@ -9,8 +9,8 @@ Quickshell desktop shell in QML/JS for NixOS + Hyprland. Single-user setup; opti
 - **Pragmatic bloat removal:** Prefer cleanly deleting unused widgets, pages, and singletons over leaving dead legacy toggles behind.
 
 ## Architecture & NixOS
-- **Pure JS cores + thin QML views:** Keep parsing, sorting, analytics, and state mutations in `.pragma library` `.js` files (`services/data/PlannerCore.js`, `PlannerMath.js`, `services/LumaParse.js`, `BarLayout.js`, `widgets/app_launcher/Query.js`) with **zero QML imports** so they run directly under Node (`node tests/*.test.mjs`).
-- **Dependency direction:** `services/` must never import `widgets/`. Communicate via signals or state singletons (`PillState`, `FocusNotchState`). All overlays must coordinate exclusivity through `PillState.claim("<name>")` and respect `FocusMode.active`.
+- **Pure JS cores + thin QML views:** Keep parsing, sorting, analytics, and state mutations in `.pragma library` `.js` files (`services/data/PlannerCore.js`, `PlannerMath.js`, `services/OpheliaParse.js`, `BarLayout.js`, `widgets/app_launcher/Query.js`) with **zero QML imports** so they run directly under Node (`node tests/*.test.mjs`).
+- **Dependency direction:** `services/` must never import `widgets/`. Communicate via signals or state singletons (`PillState`, `DrawerState`). All overlays must coordinate exclusivity through `PillState.claim("<name>")` and respect `FocusMode.active`.
 - **Paired settings:** Every setting is declared in both `services/Settings.js` (schema) and `services/UserSettings.qml` (typed property). Keep them in sync when adding or removing keys.
 - **Terminals & editors (NixOS):** Always use `UserSettings.openTerminal(dir, cmdArgs)` or `UserSettings.openInEditor(path, seedText)`. Never spawn raw `ghostty -e ...` — NixOS wraps `ghostty` with `--config-file=...` which clobbers `-e`, and daemonized Ghostty has a minimal `PATH`. Never hardcode `/usr/bin/...`.
 - **State & migrations:** Persist shell state atomically under `~/.local/state/lumin/*.json` (`FileView` with `atomicWrites: true`, `watchChanges: true`). Legacy migrations (`todo.md`, `schedule.md`, `habits.json`) must remain one-time and strictly non-destructive.
@@ -28,7 +28,7 @@ Quickshell desktop shell in QML/JS for NixOS + Hyprland. Single-user setup; opti
 ## Verification
 Headless environments cannot render `quickshell -p ./`, so run these checks before finishing any edit:
 ```sh
-node tests/planner.test.mjs && node tests/luma_planner.test.mjs && python3 scripts/qml_audit.py
+node tests/planner.test.mjs && node tests/ophelia_planner.test.mjs && python3 scripts/qml_audit.py
 ```
 - Add or update unit tests in `tests/` whenever changing `.pragma library` logic.
 - Update `KEYBINDINGS.md` whenever shortcuts or `qs ipc call` targets change.

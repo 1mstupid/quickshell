@@ -216,6 +216,21 @@ Item {
         Sounds.play("slide")
     }
 
+    function toggleArchived() {
+        showArchived = !showArchived
+        projectIdx = 0
+        detailIdx = 0
+        goalIdx = 0
+        goalLinkIdx = 0
+        expandedTaskId = ""
+        noteExpandedId = ""
+        showProjectNotes = false
+        Planner.selectedProjectId = ""
+        Planner.selectedGoalId = ""
+        focusPane = "list"
+        Sounds.play("slide")
+    }
+
     function selectProjectAt(idx) {
         if (idx < 0 || idx >= visibleProjects.length) return
         projectIdx = idx
@@ -634,6 +649,11 @@ Item {
                 Planner.undo()
             return true
         }
+        if (!ctrl && !shift && k === Qt.Key_V) {
+            if (!event.isAutoRepeat)
+                toggleArchived()
+            return true
+        }
         if (isGoals)
             return handleGoalKey(event)
 
@@ -917,7 +937,7 @@ Item {
                         Text { id: archTxt; anchors.centerIn: parent; text: tab.showArchived ? "Active" : "Arch"; color: tab.showArchived ? Theme.accent : Theme.fgFaint; font.pixelSize: Theme.fs(9) }
                         MouseArea {
                             id: archMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            onClicked: { tab.showArchived = !tab.showArchived; Sounds.play("slide") }
+                            onClicked: tab.toggleArchived()
                         }
                     }
                 }

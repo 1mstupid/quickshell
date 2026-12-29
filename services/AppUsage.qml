@@ -41,6 +41,8 @@ Singleton {
     property var categories: ({})
     // app ids whose focus time counts toward the focus widget; a pomodoro always counts
     property var focusApps: []
+    // app ids from [focus] restart (e.g. browsers restarted on lock start and DNS break end)
+    property var focusRestartApps: []
     // bumped whenever the numbers change, so bindings re-read them
     property int revision: 0
 
@@ -80,11 +82,11 @@ Singleton {
         return false
     }
 
-    // focus mode: during a pomodoro work session, or while a task's timer runs,
+    // focus mode: during Focus Mode, a pomodoro work session, or while a task's timer runs,
     // any app not in [focus] apps is blocked; pausing lifts it. An empty list
     // blocks nothing, so a missing file cannot close everything.
     function outOfFocus(app) {
-        const working = TaskFocus.running || (Pomodoro.running && Pomodoro.phase === "work")
+        const working = FocusMode.active || TaskFocus.running || (Pomodoro.running && Pomodoro.phase === "work")
         return working && focusApps.length > 0 && focusApps.indexOf(app) < 0
     }
 
@@ -597,6 +599,14 @@ Singleton {
         function onActiveToplevelChanged() { root.onFocusChanged() }
     }
 
+    Connections {
+        target: FocusMode
+        function onEntered() {
+            root.refreshWindows()
+            root.enforce(root.lastWindows)
+        }
+    }
+
     // once a second, so the focus counter ticks live; credit() only adds time
     // that has really passed, so a slow tick never over-counts. The window list
     // is re-read here too, so a window opened by a blocked app is closed promptly.
@@ -663,6 +673,8 @@ Singleton {
             root.parseTaskGate(c.gate ?? {})
             const apps = c.focus?.apps
             root.focusApps = Array.isArray(apps) ? apps : []
+            const restart = c.focus?.restart
+            root.focusRestartApps = Array.isArray(restart) ? restart : []
         }
     }
 }

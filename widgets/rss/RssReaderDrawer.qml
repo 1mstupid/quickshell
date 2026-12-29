@@ -8,9 +8,11 @@ Rectangle {
 
     property var entry: null
     property bool editingNote: false
+    property int _lastEntryId: 0
     readonly property bool textInputActive: noteInput.activeFocus
 
     signal closeRequested()
+    signal panelCloseRequested()
     signal reclaimFocus()
 
     readonly property string savedNote: {
@@ -19,9 +21,13 @@ Rectangle {
     }
 
     onEntryChanged: {
-        editingNote = false
-        noteInput.text = savedNote
-        bodyFlick.contentY = 0
+        const nextId = entry ? Number(entry.id) : 0
+        if (nextId !== _lastEntryId) {
+            _lastEntryId = nextId
+            editingNote = false
+            noteInput.text = savedNote
+            bodyFlick.contentY = 0
+        }
     }
 
     function openNoteEditor() {
@@ -97,6 +103,7 @@ Rectangle {
             Text {
                 Layout.fillWidth: true
                 text: root.entry ? root.entry.feedTitle : ""
+                textFormat: Text.PlainText
                 elide: Text.ElideRight
                 font.family: Theme.fontFamilySans
                 font.pixelSize: Theme.fs(11)
@@ -149,7 +156,13 @@ Rectangle {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: if (root.entry) RssService.playInMpv(root.entry.url)
+                    onClicked: {
+                        if (root.entry && root.entry.url) {
+                            RssService.playInMpv(root.entry.url)
+                            Sounds.play("launch")
+                            root.panelCloseRequested()
+                        }
+                    }
                 }
             }
 
@@ -173,7 +186,13 @@ Rectangle {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: if (root.entry) RssService.openExternal(root.entry.url)
+                    onClicked: {
+                        if (root.entry && root.entry.url) {
+                            RssService.openExternal(root.entry.url)
+                            Sounds.play("launch")
+                            root.panelCloseRequested()
+                        }
+                    }
                 }
             }
         }
@@ -196,6 +215,7 @@ Rectangle {
                 Text {
                     Layout.fillWidth: true
                     text: root.entry ? root.entry.title : ""
+                    textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
                     font.family: Theme.fontFamilySans
                     font.pixelSize: Theme.fs(15)
@@ -211,6 +231,7 @@ Rectangle {
                     Text {
                         visible: root.entry && root.entry.author !== ""
                         text: root.entry ? root.entry.author : ""
+                        textFormat: Text.PlainText
                         font.family: Theme.fontFamilySans
                         font.pixelSize: Theme.fs(10)
                         color: Theme.fgMuted
@@ -303,6 +324,7 @@ Rectangle {
                             visible: !root.editingNote
                             Layout.fillWidth: true
                             text: root.savedNote
+                            textFormat: Text.PlainText
                             wrapMode: Text.WordWrap
                             font.family: Theme.fontFamilySans
                             font.pixelSize: Theme.fs(11)
@@ -328,6 +350,7 @@ Rectangle {
                                 id: noteInput
                                 anchors.fill: parent
                                 anchors.margins: 5
+                                textFormat: TextEdit.PlainText
                                 wrapMode: TextEdit.Wrap
                                 font.family: Theme.fontFamilySans
                                 font.pixelSize: Theme.fs(11)
@@ -387,6 +410,7 @@ Rectangle {
                     text: root.entry && root.entry.plainContent !== ""
                         ? root.entry.plainContent
                         : (root.entry ? root.entry.excerpt : "")
+                    textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
                     font.family: Theme.fontFamilySans
                     font.pixelSize: Theme.fs(12)

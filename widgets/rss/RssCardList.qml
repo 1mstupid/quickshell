@@ -130,6 +130,7 @@ Item {
 
                         Text {
                             text: modelData.feedTitle
+                            textFormat: Text.PlainText
                             elide: Text.ElideRight
                             Layout.maximumWidth: 165
                             font.family: Theme.fontFamilySans
@@ -184,6 +185,7 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         text: modelData.title
+                        textFormat: Text.PlainText
                         elide: Text.ElideRight
                         maximumLineCount: 1
                         font.family: Theme.fontFamilySans
@@ -196,6 +198,7 @@ Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         text: modelData.excerpt || modelData.url
+                        textFormat: Text.PlainText
                         wrapMode: Text.WordWrap
                         elide: Text.ElideRight
                         maximumLineCount: 2

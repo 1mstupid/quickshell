@@ -7,9 +7,9 @@ import "../../services"
 import "../common"
 
 // Compact, keyboard-first, Feedly-inspired RSS reader overlay panel backed by Miniflux.
-// Features a thin icon rail, Today / Read Later / Annotated / Timeline views, collapsible
-// grouped feeds sidebar with unread counts & favicons, compact article cards, a vertical
-// Timeline view (Day / Week / Month), an in-panel Reader & Annotation drawer, and multi-feed Add popover.
+// Features Today / Read Later / Annotated / Timeline views, collapsible grouped feeds
+// sidebar with unread counts & favicons, compact article cards, a vertical Timeline view
+// (Day / Week / Month), an in-panel Reader & Annotation drawer, and multi-feed Add popover.
 PanelWindow {
     id: root
 
@@ -50,15 +50,52 @@ PanelWindow {
     property bool sidebarOpen: true
     property string focusedPane: "list"       // "sidebar" | "list"
     property int selectedIndex: 0
+    property int selectedEntryId: 0
     property int readerEntryId: 0
     property var collapsedCategories: ({})
+    property int armedMarkFeedId: 0
+    property string armedMarkFeedTitle: ""
 
     readonly property bool anyTextInputActive:
         searchInput.activeFocus || readerDrawer.textInputActive || addFeedPopover.textInputActive
 
+    readonly property string syncStatusText: {
+        if (RssService.loading || RssService.refreshingFeeds || RssService.loadingScope)
+            return "Syncing…"
+        if (RssService.configured && !RssService.online && !RssService.loading)
+            return "Offline"
+        return ""
+    }
+
+    readonly property string emptyStateText: {
+        if (RssService.loading || RssService.loadingScope)
+            return "Syncing feeds…"
+        if (searchQuery.trim() !== "")
+            return "No matching entries"
+        if (activeView === "readLater")
+            return "No saved articles"
+        if (activeView === "annotated")
+            return "No annotated articles"
+        return "All caught up"
+    }
+
+    readonly property string emptyStateGlyph: {
+        if (RssService.loading || RssService.loadingScope)
+            return "󰑐"
+        if (searchQuery.trim() !== "")
+            return "󰍉"
+        if (activeView === "readLater")
+            return "󰃃"
+        if (activeView === "annotated")
+            return "󰠮"
+        return "󰄬"
+    }
+
     readonly property var visibleEntries: {
         RssService.revision
-        const baseView = activeView === "timeline" ? "all" : activeView
+        const baseView = (activeView === "timeline" || (displayMode === "timeline" && activeView === "today"))
+            ? "all"
+            : activeView
         return RssService.filteredEntries(
             baseView,
             activeView === "feed" ? activeFeedId : 0,
@@ -76,9 +113,70 @@ PanelWindow {
         return readerEntryId > 0 ? RssService.entryById(readerEntryId) : null
     }
 
+    onFocusedPaneChanged: disarmMarkRead()
+    onActiveViewChanged: disarmMarkRead()
+    onActiveFeedIdChanged: disarmMarkRead()
+    onActiveCategoryIdChanged: disarmMarkRead()
+    onReaderEntryIdChanged: disarmMarkRead()
+
     onNavigableEntriesChanged: {
-        if (selectedIndex >= navigableEntries.length)
-            selectedIndex = Math.max(0, navigableEntries.length - 1)
+        const list = navigableEntries
+        if (list.length === 0) {
+            selectedIndex = 0
+            selectedEntryId = 0
+            return
+        }
+        if (selectedEntryId > 0) {
+            for (let i = 0; i < list.length; i++) {
+                if (Number(list[i].id) === selectedEntryId) {
+                    if (selectedIndex !== i) {
+                        selectedIndex = i
+                        Qt.callLater(() => {
+                            if (root.displayMode === "timeline")
+                                timelineView.ensureVisible(root.selectedIndex)
+                            else
+                                cardList.ensureVisible(root.selectedIndex)
+                        })
+                    }
+                    return
+                }
+            }
+        }
+        selectedIndex = Math.max(0, Math.min(list.length - 1, selectedIndex))
+        selectedEntryId = Number(list[selectedIndex].id) || 0
+    }
+
+    function disarmMarkRead() {
+        if (armedMarkFeedId === 0 && armedMarkFeedTitle === "")
+            return
+        armedMarkFeedId = 0
+        armedMarkFeedTitle = ""
+        markReadArmTimer.stop()
+    }
+
+    function markFeedReadTarget() {
+        if (focusedPane === "sidebar" && readerEntryId === 0)
+            return sidebar.focusedFeed()
+        if (activeView === "feed" && activeFeedId > 0)
+            return { id: activeFeedId, title: activeTitle }
+        return null
+    }
+
+    function setSelectedIndex(idx) {
+        const list = navigableEntries
+        if (list.length === 0) {
+            selectedIndex = 0
+            selectedEntryId = 0
+            return
+        }
+        const clamped = Math.max(0, Math.min(list.length - 1, idx))
+        selectedIndex = clamped
+        selectedEntryId = Number(list[clamped].id) || 0
+    }
+
+    function resetSelection() {
+        selectedIndex = 0
+        selectedEntryId = 0
     }
 
     function reclaimFocus() {
@@ -96,10 +194,11 @@ PanelWindow {
     }
 
     function selectNavView(viewKey) {
+        disarmMarkRead()
+        resetSelection()
         readerEntryId = 0
         activeFeedId = 0
         activeCategoryId = 0
-        selectedIndex = 0
         focusedPane = "list"
         if (viewKey === "timeline") {
             activeView = "timeline"
@@ -122,24 +221,28 @@ PanelWindow {
     }
 
     function selectFeedView(feedId, title) {
+        disarmMarkRead()
+        resetSelection()
         readerEntryId = 0
         activeView = "feed"
         activeFeedId = feedId
         activeCategoryId = 0
         activeTitle = title
-        selectedIndex = 0
         focusedPane = "list"
+        RssService.fetchFeedEntries(feedId)
         Sounds.play("slide")
     }
 
     function selectCategoryView(categoryId, title) {
+        disarmMarkRead()
+        resetSelection()
         readerEntryId = 0
         activeView = "category"
         activeCategoryId = categoryId
         activeFeedId = 0
         activeTitle = title
-        selectedIndex = 0
         focusedPane = "list"
+        RssService.fetchCategoryEntries(categoryId)
         Sounds.play("slide")
     }
 
@@ -154,6 +257,8 @@ PanelWindow {
     function openEntryReader(entry, openNoteImmediately) {
         if (!entry)
             return
+        disarmMarkRead()
+        selectedEntryId = Number(entry.id) || 0
         readerEntryId = entry.id
         if (entry.status !== "read")
             RssService.setEntryRead(entry.id, true)
@@ -166,7 +271,7 @@ PanelWindow {
         const list = navigableEntries
         if (list.length === 0)
             return
-        selectedIndex = Math.max(0, Math.min(list.length - 1, selectedIndex + delta))
+        setSelectedIndex(selectedIndex + delta)
         if (displayMode === "timeline")
             timelineView.ensureVisible(selectedIndex)
         else
@@ -182,7 +287,7 @@ PanelWindow {
         Sounds.play("open")
         visible = true
         reclaimFocus()
-        if (RssService.configured && RssService.lastSyncMs === 0)
+        if (RssService.configured && (RssService.lastSyncMs === 0 || (Date.now() - RssService.lastSyncMs) > 600000))
             RssService.refresh()
         morph.stop()
         morph.from = root.t
@@ -190,16 +295,24 @@ PanelWindow {
         morph.start()
     }
 
-    function closePanel() {
+    function closePanel(silent) {
         if (!visible)
             return
+        disarmMarkRead()
         addFeedPopover.active = false
         searchInput.focus = false
-        Sounds.play("close")
+        if (!silent)
+            Sounds.play("close")
         morph.stop()
         morph.from = root.t
         morph.to = 0
         morph.start()
+    }
+
+    Timer {
+        id: markReadArmTimer
+        interval: 3000
+        onTriggered: root.disarmMarkRead()
     }
 
     function togglePanel() {
@@ -289,6 +402,12 @@ PanelWindow {
             Keys.onEscapePressed: event => {
                 if (root.anyTextInputActive)
                     return
+                if (root.armedMarkFeedId > 0) {
+                    root.disarmMarkRead()
+                    Sounds.play("slide")
+                    event.accepted = true
+                    return
+                }
                 if (addFeedPopover.active) {
                     addFeedPopover.close()
                     event.accepted = true
@@ -301,6 +420,7 @@ PanelWindow {
                     return
                 }
                 if (root.searchQuery !== "") {
+                    root.resetSelection()
                     root.searchQuery = ""
                     searchInput.text = ""
                     event.accepted = true
@@ -324,6 +444,11 @@ PanelWindow {
                 const k = event.key
                 const shift = (event.modifiers & Qt.ShiftModifier) !== 0
                 const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+                const isBareModifier = k === Qt.Key_Shift || k === Qt.Key_Control
+                    || k === Qt.Key_Alt || k === Qt.Key_Meta
+
+                if (!isBareModifier && !(k === Qt.Key_M && shift && !ctrl) && root.armedMarkFeedId > 0)
+                    root.disarmMarkRead()
 
                 if (!shift && !ctrl) {
                     if (k === Qt.Key_1) { root.selectNavView("today"); event.accepted = true; return }
@@ -366,40 +491,50 @@ PanelWindow {
 
                 if (k === Qt.Key_V && !ctrl && !shift) {
                     root.readerEntryId = 0
+                    root.resetSelection()
                     root.displayMode = root.displayMode === "timeline" ? "cards" : "timeline"
-                    root.selectedIndex = 0
                     Sounds.play("slide")
                     event.accepted = true
                     return
                 }
 
                 if (k === Qt.Key_U && !ctrl && !shift) {
+                    root.resetSelection()
                     root.unreadOnly = !root.unreadOnly
-                    root.selectedIndex = 0
                     Sounds.play("toggle")
                     event.accepted = true
                     return
                 }
 
                 if (root.displayMode === "timeline" && root.readerEntryId === 0 && !ctrl && !shift) {
-                    if (k === Qt.Key_D) { root.timelineRange = "day"; root.selectedIndex = 0; Sounds.play("slide"); event.accepted = true; return }
-                    if (k === Qt.Key_W) { root.timelineRange = "week"; root.selectedIndex = 0; Sounds.play("slide"); event.accepted = true; return }
-                    if (k === Qt.Key_M) { root.timelineRange = "month"; root.selectedIndex = 0; Sounds.play("slide"); event.accepted = true; return }
+                    if (k === Qt.Key_D) { root.resetSelection(); root.timelineRange = "day"; Sounds.play("slide"); event.accepted = true; return }
+                    if (k === Qt.Key_W) { root.resetSelection(); root.timelineRange = "week"; Sounds.play("slide"); event.accepted = true; return }
+                    if (k === Qt.Key_M) { root.resetSelection(); root.timelineRange = "month"; Sounds.play("slide"); event.accepted = true; return }
                 }
 
                 if (k === Qt.Key_M && shift && !ctrl) {
-                    const targetFid = root.focusedPane === "sidebar"
-                        ? sidebar.focusedFeedId()
-                        : (root.activeView === "feed" ? root.activeFeedId : (root.currentEntry() ? root.currentEntry().feedId : 0))
-                    if (targetFid > 0) {
-                        RssService.markFeedRead(targetFid)
+                    const target = root.markFeedReadTarget()
+                    if (!target) {
+                        root.disarmMarkRead()
+                        event.accepted = true
+                        return
+                    }
+                    if (root.armedMarkFeedId === target.id) {
+                        root.disarmMarkRead()
+                        RssService.markFeedRead(target.id)
                         Sounds.play("done")
+                    } else {
+                        root.armedMarkFeedId = target.id
+                        root.armedMarkFeedTitle = target.title
+                        markReadArmTimer.restart()
+                        Sounds.play("slide")
                     }
                     event.accepted = true
                     return
                 }
 
-                const cur = root.currentEntry()
+                const canActOnEntry = root.readerEntryId > 0 || root.focusedPane === "list"
+                const cur = canActOnEntry ? root.currentEntry() : null
                 if (k === Qt.Key_S && !ctrl && !shift && cur) {
                     RssService.toggleStarred(cur.id)
                     Sounds.play("toggle")
@@ -414,15 +549,17 @@ PanelWindow {
                     event.accepted = true
                     return
                 }
-                if (k === Qt.Key_O && !ctrl && !shift && cur) {
+                if (k === Qt.Key_O && !ctrl && !shift && cur && cur.url) {
                     RssService.openExternal(cur.url)
                     Sounds.play("launch")
+                    root.closePanel(true)
                     event.accepted = true
                     return
                 }
                 if (k === Qt.Key_P && !ctrl && !shift && cur && cur.url) {
                     RssService.playInMpv(cur.url)
                     Sounds.play("launch")
+                    root.closePanel(true)
                     event.accepted = true
                     return
                 }
@@ -481,9 +618,9 @@ PanelWindow {
 
                 if (k === Qt.Key_J || k === Qt.Key_Down) { root.moveListCursor(1); event.accepted = true; return }
                 if (k === Qt.Key_K || k === Qt.Key_Up) { root.moveListCursor(-1); event.accepted = true; return }
-                if (k === Qt.Key_G && !shift) { root.selectedIndex = 0; root.moveListCursor(0); event.accepted = true; return }
+                if (k === Qt.Key_G && !shift) { root.setSelectedIndex(0); root.moveListCursor(0); event.accepted = true; return }
                 if (k === Qt.Key_G && shift) {
-                    root.selectedIndex = Math.max(0, root.navigableEntries.length - 1)
+                    root.setSelectedIndex(Math.max(0, root.navigableEntries.length - 1))
                     root.moveListCursor(0)
                     event.accepted = true
                     return
@@ -506,89 +643,6 @@ PanelWindow {
                 anchors.margins: 8
                 spacing: 8
 
-                // ── Left Thin Icon Rail (36px) ──────────────────────────────
-                Rectangle {
-                    Layout.preferredWidth: 36
-                    Layout.fillHeight: true
-                    radius: Theme.r(10)
-                    color: Theme.softSkin ? Theme.surfaceRecessed : Qt.alpha(Theme.fg, 0.05)
-                    border.width: Theme.outlined ? Theme.outlineWidth : Theme.bw(1)
-                    border.color: Theme.outlined ? Theme.outlineColor : Theme.surfaceBorder
-
-                    ColumnLayout {
-                        anchors.fill: parent
-                        anchors.topMargin: 5
-                        anchors.bottomMargin: 5
-                        spacing: 4
-
-                        Repeater {
-                            model: [
-                                { key: "today",     glyph: "󰃭" },
-                                { key: "readLater", glyph: "󰃀" },
-                                { key: "annotated", glyph: "󰠮" },
-                                { key: "timeline",  glyph: "󰔚" }
-                            ]
-
-                            Item {
-                                required property var modelData
-                                readonly property bool active: root.activeView === modelData.key
-                                Layout.alignment: Qt.AlignHCenter
-                                width: 28
-                                height: 28
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: Theme.r(7)
-                                    color: active ? Theme.accent : (railMa.containsMouse ? Theme.surfaceHover : "transparent")
-                                }
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: modelData.glyph
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fs(14)
-                                    color: active ? Theme.onAccent : (railMa.containsMouse ? Theme.fg : Theme.fgMuted)
-                                }
-
-                                MouseArea {
-                                    id: railMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.selectNavView(modelData.key)
-                                }
-                            }
-                        }
-
-                        Item { Layout.fillHeight: true }
-
-                        // Add Feed (+).
-                        Rectangle {
-                            Layout.alignment: Qt.AlignHCenter
-                            width: 28
-                            height: 28
-                            radius: Theme.r(7)
-                            color: addMa.containsMouse ? Qt.alpha(Theme.accent, 0.18) : Theme.surfaceElevated
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: "󰐕"
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fs(14)
-                                color: Theme.accent
-                            }
-
-                            MouseArea {
-                                id: addMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: addFeedPopover.open()
-                            }
-                        }
-                    }
-                }
-
                 // ── Collapsible Grouped Feeds Sidebar (182px) ───────────────
                 RssSidebar {
                     id: sidebar
@@ -601,10 +655,12 @@ PanelWindow {
                     activeCategoryId: root.activeCategoryId
                     collapsedMap: root.collapsedCategories
 
+                    onCursorIndexChanged: root.disarmMarkRead()
                     onSelectCategory: (cid, title) => root.selectCategoryView(cid, title)
                     onSelectFeed: (fid, title) => root.selectFeedView(fid, title)
                     onToggleCollapse: cid => root.toggleCategoryCollapse(cid)
                     onMarkFeedReadRequested: fid => RssService.markFeedRead(fid)
+                    onAddFeedRequested: addFeedPopover.open()
                     onPaneActivated: root.focusedPane = "sidebar"
                 }
 
@@ -617,15 +673,16 @@ PanelWindow {
                         anchors.fill: parent
                         spacing: 7
 
-                        // Compact Header bar: Title + count + Unread pill + Cards/Timeline switcher + Search.
+                        // Compact Header bar: Title + count + sync status + Unread indicator + Cards/Timeline switcher + Search.
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: 6
 
                             Text {
                                 text: root.activeTitle
+                                textFormat: Text.PlainText
                                 elide: Text.ElideRight
-                                Layout.maximumWidth: 170
+                                Layout.maximumWidth: root.isSideEdge ? 120 : 210
                                 font.family: Theme.fontFamilySans
                                 font.pixelSize: Theme.fs(13)
                                 font.weight: Font.Bold
@@ -641,18 +698,27 @@ PanelWindow {
                                 color: Theme.fgFaint
                             }
 
+                            Text {
+                                visible: root.syncStatusText !== ""
+                                text: root.syncStatusText
+                                textFormat: Text.PlainText
+                                font.family: Theme.fontFamilySans
+                                font.pixelSize: Theme.fs(10)
+                                font.weight: Font.Medium
+                                color: root.syncStatusText === "Offline" ? Theme.alert : Theme.fgFaint
+                            }
+
                             Item { Layout.fillWidth: true }
 
-                            // Unread filter pill.
+                            // Compact Unread active indicator badge.
                             Rectangle {
+                                visible: root.unreadOnly
                                 width: unreadLbl.implicitWidth + 14
-                                height: 24
+                                height: 22
                                 radius: Theme.r(7)
-                                color: root.unreadOnly
-                                    ? Qt.alpha(Theme.accent, 0.18)
-                                    : (unreadMa.containsMouse ? Theme.surfaceHover : Theme.surfaceRecessed)
-                                border.width: root.unreadOnly ? Theme.bw(1) : (Theme.outlined ? Theme.bw(1) : 0)
-                                border.color: root.unreadOnly ? Theme.accent : Theme.outlineColor
+                                color: Qt.alpha(Theme.accent, 0.18)
+                                border.width: Theme.outlined ? Theme.outlineWidth : Theme.bw(1)
+                                border.color: Theme.accent
 
                                 Text {
                                     id: unreadLbl
@@ -660,8 +726,8 @@ PanelWindow {
                                     text: "Unread"
                                     font.family: Theme.fontFamilySans
                                     font.pixelSize: Theme.fs(10)
-                                    font.weight: root.unreadOnly ? Font.DemiBold : Font.Medium
-                                    color: root.unreadOnly ? Theme.accent : Theme.fgMuted
+                                    font.weight: Font.DemiBold
+                                    color: Theme.accent
                                 }
 
                                 MouseArea {
@@ -670,8 +736,8 @@ PanelWindow {
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: {
-                                        root.unreadOnly = !root.unreadOnly
-                                        root.selectedIndex = 0
+                                        root.resetSelection()
+                                        root.unreadOnly = false
                                     }
                                 }
                             }
@@ -720,8 +786,9 @@ PanelWindow {
                                                 hoverEnabled: true
                                                 cursorShape: Qt.PointingHandCursor
                                                 onClicked: {
+                                                    root.disarmMarkRead()
+                                                    root.resetSelection()
                                                     root.displayMode = modelData.key
-                                                    root.selectedIndex = 0
                                                 }
                                             }
                                         }
@@ -766,8 +833,8 @@ PanelWindow {
                                             selectedTextColor: Theme.fg
                                             clip: true
                                             onTextChanged: {
+                                                root.resetSelection()
                                                 root.searchQuery = text
-                                                root.selectedIndex = 0
                                             }
 
                                             Keys.onEscapePressed: event => {
@@ -836,6 +903,7 @@ PanelWindow {
                                     Layout.fillWidth: true
                                     horizontalAlignment: Text.AlignHCenter
                                     wrapMode: Text.WordWrap
+                                    textFormat: Text.PlainText
                                     text: RssService.configured
                                         ? (RssService.error || ("Unable to reach " + RssService.baseUrl))
                                         : "Add your Miniflux API token to ~/.local/state/lumin/miniflux.json to start reading feeds."
@@ -880,7 +948,7 @@ PanelWindow {
 
                                 Text {
                                     Layout.alignment: Qt.AlignHCenter
-                                    text: RssService.loading ? "󰑐" : "󰄬"
+                                    text: root.emptyStateGlyph
                                     font.family: Theme.fontFamily
                                     font.pixelSize: Theme.fs(22)
                                     color: Theme.fgFaint
@@ -888,7 +956,8 @@ PanelWindow {
 
                                 Text {
                                     Layout.alignment: Qt.AlignHCenter
-                                    text: RssService.loading ? "Syncing feeds…" : "All caught up"
+                                    text: root.emptyStateText
+                                    textFormat: Text.PlainText
                                     font.family: Theme.fontFamilySans
                                     font.pixelSize: Theme.fs(12)
                                     font.weight: Font.Medium
@@ -906,7 +975,7 @@ PanelWindow {
                                 focusedPane: root.focusedPane === "list" && root.readerEntryId === 0
                                 onSelectIndex: idx => {
                                     root.focusedPane = "list"
-                                    root.selectedIndex = idx
+                                    root.setSelectedIndex(idx)
                                 }
                                 onActivateEntry: entry => root.openEntryReader(entry, false)
                                 onToggleRead: entry => RssService.toggleEntryRead(entry.id)
@@ -923,12 +992,12 @@ PanelWindow {
                                 currentEntryIndex: root.selectedIndex
                                 focusedPane: root.focusedPane === "list" && root.readerEntryId === 0
                                 onRangeSelected: r => {
+                                    root.resetSelection()
                                     root.timelineRange = r
-                                    root.selectedIndex = 0
                                 }
                                 onSelectEntryIndex: idx => {
                                     root.focusedPane = "list"
-                                    root.selectedIndex = idx
+                                    root.setSelectedIndex(idx)
                                 }
                                 onActivateEntry: entry => root.openEntryReader(entry, false)
                                 onToggleRead: entry => RssService.toggleEntryRead(entry.id)
@@ -946,30 +1015,43 @@ PanelWindow {
                             root.readerEntryId = 0
                             root.reclaimFocus()
                         }
+                        onPanelCloseRequested: root.closePanel(true)
                         onReclaimFocus: root.reclaimFocus()
                     }
                 }
             }
 
-            // Subtle toast pill.
+            // Subtle toast / confirmation pill.
             Rectangle {
-                visible: RssService.toastMessage !== ""
+                visible: root.armedMarkFeedId > 0 || RssService.toastMessage !== ""
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 anchors.margins: 14
-                width: toastLbl.implicitWidth + 18
+                readonly property bool isArmed: root.armedMarkFeedId > 0
+                width: Math.min(parent.width - 28, toastLbl.implicitWidth + 18)
                 height: 24
                 radius: Theme.full(24)
-                color: Theme.accent
+                color: isArmed ? Theme.alert : Theme.accent
+                border.width: Theme.outlined ? Theme.outlineWidth : 0
+                border.color: Theme.outlineColor
 
                 Text {
                     id: toastLbl
-                    anchors.centerIn: parent
-                    text: RssService.toastMessage
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.leftMargin: 9
+                    anchors.rightMargin: 9
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideMiddle
+                    textFormat: Text.PlainText
+                    text: parent.isArmed
+                        ? ('Press Shift+M again to mark "' + root.armedMarkFeedTitle + '" read')
+                        : RssService.toastMessage
                     font.family: Theme.fontFamilySans
                     font.pixelSize: Theme.fs(10)
                     font.weight: Font.DemiBold
-                    color: Theme.onAccent
+                    color: parent.isArmed ? Theme.onAlert : Theme.onAccent
                 }
             }
 

@@ -40,9 +40,9 @@ Singleton {
     })
     property var _lastPlayed: ({})
 
-    function play(name) {
+    function play(name, force) {
         const f = files[name]
-        if (!UserSettings.sounds || f === undefined)
+        if ((!UserSettings.sounds && !force) || f === undefined)
             return
         const cd = cooldownMs[name] ?? 0
         if (cd > 0) {

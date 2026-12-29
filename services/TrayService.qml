@@ -17,6 +17,8 @@ Singleton {
     // Panel visibility & pinned (non-blocking edge-docked) state
     property bool open: false
     property bool pinned: false
+    // Set true to open TrayPanel directly on its inline Taildrop queue popover
+    property bool taildropRequested: false
 
     // Persisted model:
     //   folders: [{ id, name, path }]
@@ -285,8 +287,6 @@ print(json.dumps(out))
 
     // ── Panel lifecycle & IPC ──────────────────────────────────────────────
     function show() {
-        if (FocusMode.active)
-            return
         open = true
         scanAll()
     }
@@ -296,10 +296,6 @@ print(json.dumps(out))
     }
 
     function toggle() {
-        if (FocusMode.active) {
-            open = false
-            return
-        }
         if (open)
             hide()
         else
@@ -1012,10 +1008,8 @@ print(json.dumps(out))
         PillState.flash(msg)
         feedback(msg, false)
         if (openShareTab) {
-            if (!pinned)
-                hide()
-            FocusNotchState.page = "share"
-            FocusNotchState.show()
+            taildropRequested = true
+            show()
         }
         return true
     }

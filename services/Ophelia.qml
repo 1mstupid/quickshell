@@ -4,12 +4,13 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
 import "data"
-import "LumaParse.js" as LumaParse
+import "OpheliaParse.js" as OpheliaParse
+import "OpheliaLoop.js" as OpheliaLoop
 
-// Luma: Lumin's lightweight AI assistant service backed by `agy -p`.
+// Ophelia: Lumin's lightweight AI assistant service backed by `agy -p`.
 // Runs a single request at a time in the background so you can keep working
 // while the center notch shows `Thinking`. Keeps a session history feed for
-// `LumaPanel`, auto-dismisses the bar's `Ready` banner after 15 seconds,
+// `OpheliaPanel`, auto-dismisses the bar's `Ready` banner after 15 seconds,
 // executes confirmed or auto-applied reversible skills with unified Undo, and
 // supports visual Study Lens captures (`Hint`, `Explain`, `LaTeX`, `Ask`).
 Singleton {
@@ -25,11 +26,11 @@ Singleton {
     property var result: null
     property string error: ""
 
-    // True when a response finished while LumaPanel was closed; auto-clears after 15s.
+    // True when a response finished while OpheliaPanel was closed; auto-clears after 15s.
     property bool unread: false
     // True once the latest action card's mutation (todo/workspaces/action) was applied.
     property bool applied: false
-    // Controls visibility of the dedicated `LumaPanel` overlay and detached `FloatingWindow`.
+    // Controls visibility of the dedicated `OpheliaPanel` overlay and detached `FloatingWindow`.
     property bool panelOpen: false
     property bool detached: false
     // Shared unsent prompt text preserved when popping out to a window or docking back.
@@ -41,10 +42,10 @@ Singleton {
     property int _nextId: 1
 
     // Persistent pinned context stored as plain markdown (`- [x]` / `- [ ]`), editable in nvim.
-    readonly property string pinsPath: Quickshell.env("HOME") + "/.local/xdg/config/luma-context.md"
+    readonly property string pinsPath: Quickshell.env("HOME") + "/.local/xdg/config/ophelia-context.md"
     property var pins: []
     // Command auto-run policy (`+ prefix` whitelist, `- prefix` blacklist; also accepts JSON).
-    readonly property string commandPolicyPath: Quickshell.env("HOME") + "/.local/xdg/config/luma-commands.txt"
+    readonly property string commandPolicyPath: Quickshell.env("HOME") + "/.local/xdg/config/ophelia-commands.txt"
     property var commandPolicy: ({ allow: [], deny: [] })
     // True while a background compaction pass is distilling old turns into a pinned summary.
     property bool compacting: false
@@ -74,11 +75,11 @@ Singleton {
         : lastUndo.kind === "todo" ? "Undo tasks"
         : "Undo toggle"
 
-    // Auto-detected Flash model id from `agy models` when `UserSettings.lumaModel === "auto"`.
+    // Auto-detected Flash model id from `agy models` when `UserSettings.opheliaModel === "auto"`.
     property string detectedFlashModel: ""
     // The model identifier passed to `agy --model` ("" means CLI default).
     readonly property string activeModel: {
-        const cfg = (UserSettings.lumaModel || "").trim()
+        const cfg = (UserSettings.opheliaModel || "").trim()
         if (cfg !== "" && cfg.toLowerCase() !== "auto")
             return cfg
         return detectedFlashModel
@@ -89,6 +90,43 @@ Singleton {
     signal screenshotRequested()
     signal pastePlainText(string text)
     signal attachmentNotice(string message)
+
+    // Multi-step sandboxed task loop state (owned by OpheliaLoop.js; QML only spawns processes and shows state).
+    property var activeTask: null
+    property int taskRevision: 0
+    property bool bwrapAvailable: false
+    readonly property bool waitingForUser: {
+        taskRevision
+        return activeTask !== null && (activeTask.status === "waiting_step_confirm" || activeTask.status === "waiting_act_confirm")
+    }
+    readonly property bool runningStep: {
+        taskRevision
+        return activeTask !== null && (activeTask.status === "running_step" || activeTask.status === "running_act")
+    }
+    readonly property bool taskActive: {
+        taskRevision
+        return activeTask !== null && (
+            activeTask.status === "running_model"
+            || activeTask.status === "running_step"
+            || activeTask.status === "waiting_step_confirm"
+            || activeTask.status === "waiting_act_confirm"
+            || activeTask.status === "running_act"
+        )
+    }
+    readonly property string activeStepReason: {
+        taskRevision
+        if (!activeTask)
+            return ""
+        if (activeTask.status === "waiting_step_confirm" && activeTask.pendingStep)
+            return "Confirm: " + (activeTask.pendingStep.reason || activeTask.pendingStep.command)
+        if (activeTask.status === "waiting_act_confirm" && activeTask.pendingAct)
+            return "Confirm: " + (activeTask.pendingAct.summary || "action")
+        if (activeTask.status === "running_step" && activeTask.steps.length > 0)
+            return activeTask.steps[activeTask.steps.length - 1].reason || "Running step"
+        if (activeTask.status === "running_act" && activeTask.pendingAct)
+            return "Running " + (activeTask.pendingAct.activeIndex + 1) + "/" + activeTask.pendingAct.commands.length
+        return ""
+    }
 
     // Internal staging for the in-flight request (optional clipboard + file tree + screen + attachments -> agy run).
     property string _pendingPrompt: ""
@@ -124,7 +162,7 @@ Singleton {
         const activeFocus = TaskFocus.active
             ? (TaskFocus.title + " (" + Math.floor(TaskFocus.elapsedMs / 60000) + "m" + (TaskFocus.paused ? ", paused" : "") + ")")
             : ""
-        return LumaParse.formatStudyContext({
+        return OpheliaParse.formatStudyContext({
             currentBlock: Planner.currentBlockTitle,
             activeFocus: activeFocus,
             plannerState: Planner.state,
@@ -135,8 +173,8 @@ Singleton {
     // Estimated tokens for the current Planner state snapshot (zero disk I/O).
     readonly property int studyContextTokens: {
         Planner.revision
-        return LumaParse.estimateTokens(
-            LumaParse.formatStudyContext({
+        return OpheliaParse.estimateTokens(
+            OpheliaParse.formatStudyContext({
                 currentBlock: Planner.currentBlockTitle,
                 activeFocus: TaskFocus.active ? TaskFocus.title : "",
                 plannerState: Planner.state,
@@ -145,11 +183,11 @@ Singleton {
         )
     }
 
-    // Computes live token breakdown for LumaPanel's Context Strip and Drawer.
+    // Computes live token breakdown for OpheliaPanel's Context Strip and Drawer.
     function contextStats(draft, willClip, willFiles, willWindows, willScreen, willStudy) {
-        return LumaParse.computeContextStats({
-            budgetK: UserSettings.lumaContextBudget,
-            memoryEnabled: UserSettings.lumaMemory,
+        return OpheliaParse.computeContextStats({
+            budgetK: UserSettings.opheliaContextBudget,
+            memoryEnabled: UserSettings.opheliaMemory,
             pins: pins,
             history: history,
             draft: draft || "",
@@ -170,17 +208,17 @@ Singleton {
     }
 
     function attachFile(rawPath) {
-        const p = LumaParse.decodeFileUrl(rawPath)
+        const p = OpheliaParse.decodeFileUrl(rawPath)
         if (!p)
             return false
         if (attachments.some(a => a.path === p))
             return false
-        const isImg = LumaParse.isImageFile(p)
-        const isMedia = LumaParse.isMediaOrPdf(p)
+        const isImg = OpheliaParse.isImageFile(p)
+        const isMedia = OpheliaParse.isMediaOrPdf(p)
         const att = {
             id: _nextAttId++,
             kind: isImg ? "image" : "file",
-            label: LumaParse.basenameOf(p),
+            label: OpheliaParse.basenameOf(p),
             path: p,
             text: "",
             tokens: isMedia ? 750 : 600,
@@ -212,7 +250,7 @@ Singleton {
         const att = {
             id: _nextAttId++,
             kind: "image",
-            label: customLabel || LumaParse.basenameOf(path),
+            label: customLabel || OpheliaParse.basenameOf(path),
             path: path,
             text: "",
             tokens: 750,
@@ -228,7 +266,7 @@ Singleton {
         if (clean === "")
             return false
         const lines = clean.split("\n").length
-        const tok = LumaParse.estimateTokens(clean.slice(0, 12000))
+        const tok = OpheliaParse.estimateTokens(clean.slice(0, 12000))
         const label = lines > 1 ? ("Clip (" + lines + "L)") : "Clip"
         const att = {
             id: _nextAttId++,
@@ -253,16 +291,16 @@ Singleton {
         attachments = []
     }
 
-    // Smart Wayland paste for LumaPanel (`Ctrl+V` / `Ctrl+Shift+V`):
+    // Smart Wayland paste for OpheliaPanel (`Ctrl+V` / `Ctrl+Shift+V`):
     //   - Copied files (`text/uri-list`) -> attached as file/image chips
-    //   - Copied image (`image/png` etc.) -> saved to `/tmp/luma-paste-*.png` and attached
+    //   - Copied image (`image/png` etc.) -> saved to `/tmp/ophelia-paste-*.png` and attached
     //   - Long/multiline text (or always on `forceChip` / `Ctrl+Shift+V`) -> attached as a Clip chip
     //   - Short single-line text on regular `Ctrl+V` -> emitted via `pastePlainText` into the input box
     function pasteFromClipboard(forceChip) {
         if (pasteProc.running)
             return
         const stamp = Date.now()
-        const imgOut = "/tmp/luma-paste-" + stamp + ".png"
+        const imgOut = "/tmp/ophelia-paste-" + stamp + ".png"
         pasteProc.forceChip = !!forceChip
         pasteProc.imgOut = imgOut
         pasteProc.command = [
@@ -290,18 +328,18 @@ Singleton {
 
     // Turns selected to ride along in multi-turn memory, within the configured token budget.
     function selectedTurns() {
-        if (!UserSettings.lumaMemory)
+        if (!UserSettings.opheliaMemory)
             return []
-        const budgetTok = Math.max(1000, Math.round((UserSettings.lumaContextBudget || 12) * 1000))
-        const pinsTok = LumaParse.estimateTokens(activePinTexts().join("\n"))
+        const budgetTok = Math.max(1000, Math.round((UserSettings.opheliaContextBudget || 12) * 1000))
+        const pinsTok = OpheliaParse.estimateTokens(activePinTexts().join("\n"))
         const maxTurnBudget = Math.max(500, budgetTok - 380 - pinsTok - 600)
-        return LumaParse.selectHistoryTurns(history, maxTurnBudget)
+        return OpheliaParse.selectHistoryTurns(history, maxTurnBudget)
     }
 
-    // Pin file mutations (synced atomically to ~/.local/xdg/config/luma-context.md).
+    // Pin file mutations (synced atomically to ~/.local/xdg/config/ophelia-context.md).
     function _writePins(next) {
         pins = next
-        pinsFile.setText(LumaParse.serializePins(next))
+        pinsFile.setText(OpheliaParse.serializePins(next))
     }
 
     function addPin(text) {
@@ -331,13 +369,13 @@ Singleton {
 
     function openPinsInNvim() {
         if (pins.length === 0)
-            pinsFile.setText(LumaParse.serializePins([]))
+            pinsFile.setText(OpheliaParse.serializePins([]))
         UserSettings.openInEditor(pinsPath)
     }
 
-    // Initializes luma-commands.txt with noclobber (never overwrites existing edits) and opens it in nvim.
+    // Initializes ophelia-commands.txt with noclobber (never overwrites existing edits) and opens it in nvim.
     function openCommandPolicyInNvim() {
-        UserSettings.openInEditor(commandPolicyPath, LumaParse.defaultCommandPolicyText())
+        UserSettings.openInEditor(commandPolicyPath, OpheliaParse.defaultCommandPolicyText())
     }
 
     // Runs an allowed or explicitly confirmed command in $HOME and attaches combined output to the entry.
@@ -355,7 +393,7 @@ Singleton {
         const clean = typeof cmd === "string" ? cmd.trim() : ""
         if (clean === "")
             return false
-        const check = LumaParse.evaluateCommandPolicy(clean, commandPolicy)
+        const check = OpheliaParse.evaluateCommandPolicy(clean, commandPolicy)
         if (check.decision === "blocked")
             return false
         _runCommandInShell(clean, entryId || 0)
@@ -380,7 +418,7 @@ Singleton {
         Sounds.play("toggle")
     }
 
-    // Mutes all non-pinned turns so Luma starts with a fresh context window while keeping pins.
+    // Mutes all non-pinned turns so Ophelia starts with a fresh context window while keeping pins.
     function dropTurnsFromContext() {
         let changed = false
         history = history.map(h => {
@@ -405,7 +443,7 @@ Singleton {
         for (const h of history) {
             if (!h || h.pinned || h.muted || h.error || !h.result)
                 continue
-            const txt = LumaParse.formatTurnForContext(h)
+            const txt = OpheliaParse.formatTurnForContext(h)
             if (txt) {
                 targets.push({ text: txt })
                 ids.push(h.id)
@@ -415,10 +453,8 @@ Singleton {
             return false
         compacting = true
         compactProc.targetIds = ids
-        const promptText = LumaParse.buildCompactPrompt(targets)
-        const cmd = ["timeout", "30", "agy", "-p", promptText, "--output-format", "json"]
-        if (root.activeModel !== "")
-            cmd.push("--model", root.activeModel)
+        const promptText = OpheliaParse.buildCompactPrompt(targets)
+        const cmd = ["timeout", "30"].concat(OpheliaParse.buildAgyArgs(promptText, root.activeModel))
         compactProc.command = cmd
         compactProc.running = true
         return true
@@ -447,21 +483,21 @@ Singleton {
         return out
     }
 
-    // Starts a new Luma request, consuming any queued attachments (files, images, clipboard
+    // Starts a new Ophelia request, consuming any queued attachments (files, images, clipboard
     // snippets) plus automatic `@clip`, file tree, and `@screen` context when relevant.
     function ask(rawPrompt) {
-        if (FocusMode.active)
-            return
-        const clean = LumaParse.stripPrefix(rawPrompt)
+        const clean = OpheliaParse.stripPrefix(rawPrompt)
         const queued = attachments.slice()
         if (clean === "" && queued.length === 0)
             return
         cancel()
+        if (!bwrapAvailable && !bwrapProbe.running)
+            bwrapProbe.running = true
         attachments = []
         lensMode = ""
         lensCustomPrompt = ""
         lensAutoCopied = false
-        const watchReq = LumaParse.parseWatchRequest(clean)
+        const watchReq = OpheliaParse.parseWatchRequest(clean)
         prompt = clean !== "" ? clean : ("Analyze " + queued.map(a => a.label).join(", "))
         result = null
         error = ""
@@ -472,7 +508,7 @@ Singleton {
         elapsedSec = 0
 
         _pendingPrompt = watchReq ? watchReq.instruction : prompt
-        _pendingWindows = LumaParse.needsWindows(_pendingPrompt) ? captureWindows() : []
+        _pendingWindows = OpheliaParse.needsWindows(_pendingPrompt) ? captureWindows() : []
         _pendingAttachments = queued
         _clipText = ""
         _filesText = ""
@@ -491,19 +527,19 @@ Singleton {
         _stagedMedia = []
         _agyLaunched = false
 
-        _waitClip = LumaParse.needsClipboard(_pendingPrompt)
-        const roots = UserSettings.lumaFileTree
-            ? LumaParse.parseFileRoots(UserSettings.lumaFileRoots, _home) : []
-        _waitFiles = UserSettings.lumaFileTree && roots.length > 0 && LumaParse.needsFiles(_pendingPrompt)
+        _waitClip = OpheliaParse.needsClipboard(_pendingPrompt)
+        const roots = UserSettings.opheliaFileTree
+            ? OpheliaParse.parseFileRoots(UserSettings.opheliaFileRoots, _home) : []
+        _waitFiles = UserSettings.opheliaFileTree && roots.length > 0 && OpheliaParse.needsFiles(_pendingPrompt)
         // Skip redundant static @screen capture when @watch is already recording video.
         _waitWatch = watchReq !== null
-        _waitScreen = !_waitWatch && UserSettings.lumaScreenVision && LumaParse.needsScreen(_pendingPrompt)
+        _waitScreen = !_waitWatch && UserSettings.opheliaScreenVision && OpheliaParse.needsScreen(_pendingPrompt)
 
         if (_waitWatch) {
             watching = true
             watchTotalSec = watchReq.seconds
             watchLeftSec = watchReq.seconds
-            // Hide LumaPanel before recording so it doesn't cover the bug being reproduced.
+            // Hide OpheliaPanel before recording so it doesn't cover the bug being reproduced.
             panelOpen = false
             watchDelay.restart()
         } else {
@@ -523,7 +559,7 @@ Singleton {
         if (_waitClip)
             clipProc.running = true
         if (_waitFiles) {
-            const depth = String(Math.max(1, Math.min(5, Math.round(UserSettings.lumaFileDepth))))
+            const depth = String(Math.max(1, Math.min(5, Math.round(UserSettings.opheliaFileDepth))))
             filesProc.command = [
                 "sh", "-c",
                 "depth=\"$1\"; shift; "
@@ -538,7 +574,7 @@ Singleton {
         }
         if (_waitScreen) {
             const mon = Hyprland.focusedMonitor?.name || Quickshell.screens[0]?.name || ""
-            const outPath = "/tmp/luma-screen-" + Date.now() + ".png"
+            const outPath = "/tmp/ophelia-screen-" + Date.now() + ".png"
             _trackTemp(outPath)
             screenProc.outPath = outPath
             screenProc.command = mon !== ""
@@ -552,8 +588,8 @@ Singleton {
             const payload = JSON.stringify(fileAtts.map(a => ({
                 label: a.label,
                 path: a.path,
-                media: LumaParse.isMediaOrPdf(a.path),
-                ext: LumaParse.extOf(a.path)
+                media: OpheliaParse.isMediaOrPdf(a.path),
+                ext: OpheliaParse.extOf(a.path)
             })))
             const py = [
                 "import json, os, shutil, sys, time",
@@ -564,10 +600,10 @@ Singleton {
                 "    p = it['path']",
                 "    if not os.path.isfile(p): continue",
                 "    if it['media']:",
-                "        if p.startswith('/tmp/luma-'):",
+                "        if p.startswith('/tmp/ophelia-'):",
                 "            media.append(p)",
                 "        else:",
-                "            dst = f'/tmp/luma-att-{stamp}-{i}.{it[\"ext\"]}'",
+                "            dst = f'/tmp/ophelia-att-{stamp}-{i}.{it[\"ext\"]}'",
                 "            shutil.copy2(p, dst)",
                 "            media.append(dst)",
                 "    else:",
@@ -586,15 +622,15 @@ Singleton {
     }
 
     // Launches GPU-accelerated video-only `gpu-screen-recorder` (via XDPH portal + lumin-share-picker)
-    // and evdev keystroke capture (`scripts/watch_keys.py`) in sync after LumaPanel finishes hiding.
+    // and evdev keystroke capture (`scripts/watch_keys.py`) in sync after OpheliaPanel finishes hiding.
     function _startWatchCapture() {
         if (!busy || !_waitWatch)
             return
         const mon = Hyprland.focusedMonitor?.name || Quickshell.screens[0]?.name || ""
         const stamp = Date.now()
-        const outPath = "/tmp/luma-watch-" + stamp + ".mp4"
-        const keysPath = "/tmp/luma-watch-" + stamp + ".keys.txt"
-        const pidFile = "/tmp/luma-watch-" + stamp + ".pid"
+        const outPath = "/tmp/ophelia-watch-" + stamp + ".mp4"
+        const keysPath = "/tmp/ophelia-watch-" + stamp + ".keys.txt"
+        const pidFile = "/tmp/ophelia-watch-" + stamp + ".pid"
         const keyScript = Quickshell.shellDir + "/scripts/watch_keys.py"
         _watchPath = outPath
         _watchKeysPath = keysPath
@@ -611,7 +647,7 @@ Singleton {
 
         // Video-only 720p @ 10fps via gpu-screen-recorder (portal + lumin-share-picker for zero-popup,
         // zero-root capture). Keystroke telemetry runs alongside it so both start/stop in sync,
-        // writes the export to `keysPath`, and prints it to stdout for Luma once both finish.
+        // writes the export to `keysPath`, and prints it to stdout for Ophelia once both finish.
         const script = [
             'out="$1"; dur="$2"; pidfile="$3"; mon="$4"; keysout="$5"; keyscript="$6"; handoff="$7"',
             'if ! command -v gpu-screen-recorder >/dev/null 2>&1; then',
@@ -649,7 +685,7 @@ Singleton {
         Sounds.play("toggle")
     }
 
-    // Stops an active `@watch` recording (video + keystroke capture) early and sends both to Luma.
+    // Stops an active `@watch` recording (video + keystroke capture) early and sends both to Ophelia.
     function stopWatchEarly() {
         if (!watching || !_waitWatch || !watchProc.running || _watchPidFile === "")
             return
@@ -684,7 +720,7 @@ Singleton {
         }
     }
 
-    // Starts a visual Study Lens request on a cropped `/tmp/luma-shot-*.png` image.
+    // Starts a visual Study Lens request on a cropped `/tmp/ophelia-shot-*.png` image.
     function askImage(imagePath, mode, customPrompt) {
         if (!imagePath)
             return
@@ -715,10 +751,8 @@ Singleton {
         elapsedSec = 0
         elapsedTimer.restart()
 
-        const fullPrompt = LumaParse.buildVisionPrompt(imagePath, m, custom, UserSettings.lumaStyle)
-        const cmd = ["agy", "-p", fullPrompt, "--output-format", "json"]
-        if (root.activeModel !== "")
-            cmd.push("--model", root.activeModel)
+        const fullPrompt = OpheliaParse.buildVisionPrompt(imagePath, m, custom, UserSettings.opheliaStyle)
+        const cmd = OpheliaParse.buildAgyArgs(fullPrompt, root.activeModel)
 
         _agyLaunched = true
         _hadOutput = false
@@ -740,11 +774,28 @@ Singleton {
         if (!busy || _agyLaunched || _waitClip || _waitFiles || _waitScreen || _waitStage || _waitWatch)
             return
         _agyLaunched = true
+        if (!isLensRun) {
+            activeTask = OpheliaLoop.createTask(_pendingPrompt, { nowMs: Date.now() })
+            taskRevision += 1
+        }
+        _launchLoopModelTurn()
+    }
+
+    function _launchLoopModelTurn() {
+        if (!busy)
+            return
         const now = new Date()
         const today = Qt.formatDate(now, "yyyy-MM-dd")
         const nowTime = Qt.formatTime(now, "HH:mm")
-        const studyText = UserSettings.lumaStudyContext ? captureStudyContext() : ""
-        const fullPrompt = LumaParse.buildPrompt(_pendingPrompt, {
+        const studyText = UserSettings.opheliaStudyContext ? captureStudyContext() : ""
+        const loopInstr = (!isLensRun && activeTask)
+            ? OpheliaLoop.buildLoopInstructions(activeTask, {
+                homeDir: _home,
+                fileRoots: UserSettings.opheliaFileRoots,
+                nowMs: Date.now()
+            })
+            : ""
+        const fullPrompt = OpheliaParse.buildPrompt(_pendingPrompt, {
             today: today,
             nowTime: nowTime,
             pins: activePinTexts(),
@@ -760,12 +811,11 @@ Singleton {
             inlineAttachments: _stagedInline,
             mediaFiles: _stagedMedia,
             clipboard: _clipText,
-            style: UserSettings.lumaStyle
+            style: UserSettings.opheliaStyle,
+            loopInstructions: loopInstr
         })
 
-        const cmd = ["agy", "-p", fullPrompt, "--output-format", "json"]
-        if (root.activeModel !== "")
-            cmd.push("--model", root.activeModel)
+        const cmd = OpheliaParse.buildAgyArgs(fullPrompt, root.activeModel)
 
         _hadOutput = false
         agyProc.command = cmd
@@ -773,12 +823,213 @@ Singleton {
         guard.restart()
     }
 
-    // Cancels any running watch capture, context probe, or agy request without losing session history.
+    function _runSandboxStep(command, sandboxed) {
+        if (!activeTask)
+            return
+        guard.stop()
+        if (!sandboxed) {
+            _spawnStepProcess(["timeout", String(OpheliaLoop.STEP_TIMEOUT_SEC), "sh", "-c", command], false)
+            return
+        }
+        const candidateRoots = OpheliaLoop.resolveSandboxRoots(UserSettings.opheliaFileRoots, _home)
+        secretScanProc.pendingCmd = command
+        secretScanProc._stdout = ""
+        if (candidateRoots.length === 0) {
+            const argv = OpheliaLoop.buildBwrapArgs(command, {
+                homeDir: _home,
+                fileRoots: [],
+                secretPaths: [],
+                langEnv: Quickshell.env("LANG") || "C.UTF-8"
+            })
+            _spawnStepProcess(argv, true)
+            return
+        }
+        const scanScript =
+            'for d in "$@"; do ' +
+            '  if [ -d "$d" ]; then ' +
+            '    printf "ROOT\\t%s\\n" "$d"; ' +
+            '    fd --hidden --no-ignore --type f --absolute-path --color never ' +
+            '      "^(\\.env.*|.*\\.[pP][eE][mM]|.*\\.[kK][eE][yY]|id_.*|\\.git-credentials)$" "$d" 2>/dev/null ' +
+            '      | sed "s/^/SEC\\t/"; ' +
+            '    fd --hidden --no-ignore --type l --absolute-path --color never ' +
+            '      "^(\\.env.*|.*\\.[pP][eE][mM]|.*\\.[kK][eE][yY]|id_.*|\\.git-credentials)$" "$d" 2>/dev/null ' +
+            '      | while IFS= read -r lp; do [ -f "$lp" ] && printf "SEC\\t%s\\n" "$lp"; done; ' +
+            '  fi; ' +
+            'done'
+        secretScanProc.command = ["sh", "-c", scanScript, "sh"].concat(candidateRoots)
+        secretScanProc.running = true
+    }
+
+    function _spawnStepProcess(argv, sandboxed) {
+        stepProc.sandboxed = sandboxed
+        stepProc.startedMs = Date.now()
+        stepProc.outText = ""
+        stepProc.errText = ""
+        stepProc.exitCode = 0
+        stepProc.outDone = false
+        stepProc.errDone = false
+        stepProc.exited = false
+        stepProc.command = argv
+        stepProc.running = true
+    }
+
+    function _maybeFinishStep() {
+        if (!stepProc.exited || !stepProc.outDone || !stepProc.errDone || !activeTask)
+            return
+        const durationMs = Math.max(0, Date.now() - stepProc.startedMs)
+        const out = stepProc.outText || ""
+        const err = stepProc.errText || ""
+
+        // If `bwrap` itself failed to start, never run unsandboxed silently — ask the user first.
+        if (stepProc.sandboxed && stepProc.exitCode !== 0 && out.trim() === "" && (stepProc.exitCode === 127 || /^\s*bwrap:/i.test(err))) {
+            const fb = OpheliaLoop.handleSandboxStartFailure(activeTask, err.trim(), Date.now())
+            taskRevision += 1
+            if (fb.ok) {
+                busy = false
+                elapsedTimer.stop()
+                Sounds.play("toggle")
+                _notifyNeedsUser("Sandbox unavailable — confirm step", fb.pendingStep.reason + "\n" + fb.pendingStep.command)
+                return
+            }
+        }
+
+        const combined = out && err ? (out + (out.endsWith("\n") ? "" : "\n") + err) : (out || err)
+        const rec = OpheliaLoop.recordStepResult(activeTask, stepProc.exitCode, combined, durationMs, Date.now())
+        taskRevision += 1
+
+        if (rec.next === "ask_model") {
+            _launchLoopModelTurn()
+        } else if (rec.next === "limit") {
+            _finish(rec.result, "")
+        } else {
+            _finish(null, rec.error || "step loop error")
+        }
+    }
+
+    function _runActCommand(cmd) {
+        actDrainTimer.stop()
+        actProc.outText = ""
+        actProc.errText = ""
+        actProc.exitCode = 0
+        actProc.outDone = false
+        actProc.errDone = false
+        actProc.exited = false
+        actProc.command = ["timeout", String(OpheliaLoop.STEP_TIMEOUT_SEC), "sh", "-c", cmd]
+        actProc.running = true
+    }
+
+    function _maybeFinishAct(forceDrain) {
+        if (!actProc.exited || !activeTask)
+            return
+        if (!forceDrain && (!actProc.outDone || !actProc.errDone)) {
+            if (!actDrainTimer.running)
+                actDrainTimer.restart()
+            return
+        }
+        actDrainTimer.stop()
+        const out = actProc.outText || ""
+        const err = actProc.errText || ""
+        const combined = out && err ? (out + (out.endsWith("\n") ? "" : "\n") + err) : (out || err)
+        const step = OpheliaLoop.advanceActQueue(activeTask, actProc.exitCode, combined, Date.now())
+        taskRevision += 1
+        if (step.next === "run_next") {
+            _runActCommand(step.command)
+        } else if (step.next === "done") {
+            _finish(step.result, "")
+        } else {
+            _finish(null, step.error || "command failed")
+        }
+    }
+
+    function _notifyNeedsUser(title, body) {
+        if (!panelOpen) {
+            unread = true
+            unreadTimer.stop()
+            if (UserSettings.opheliaNotify)
+                Quickshell.execDetached(["notify-send", "-a", "Ophelia", title || "Ophelia needs confirmation", body || ""])
+        }
+    }
+
+    // Confirms a waiting sandbox step or `act` command list (enforces 500ms stray-Enter guard).
+    function confirmActiveTask() {
+        if (!activeTask)
+            return { ok: false, reason: "no_task" }
+        const now = Date.now()
+        if (activeTask.status === "waiting_step_confirm") {
+            const res = OpheliaLoop.approvePendingStep(activeTask, now)
+            taskRevision += 1
+            if (!res.ok)
+                return res
+            busy = true
+            elapsedTimer.restart()
+            Sounds.play("done")
+            _runSandboxStep(res.command, res.sandboxed)
+            return { ok: true, kind: "step" }
+        }
+        if (activeTask.status === "waiting_act_confirm") {
+            const res = OpheliaLoop.startActExecution(activeTask, now)
+            taskRevision += 1
+            if (!res.ok)
+                return res
+            busy = true
+            elapsedTimer.restart()
+            Sounds.play("done")
+            _runActCommand(res.command)
+            return { ok: true, kind: "act" }
+        }
+        return { ok: false, reason: "not_waiting" }
+    }
+
+    function _handleLoopTurn(turn) {
+        if (!activeTask)
+            return
+        const next = OpheliaLoop.applyModelTurn(activeTask, turn, {
+            autoRunSteps: UserSettings.opheliaAutoCommands,
+            bwrapAvailable: root.bwrapAvailable,
+            evaluatePolicy: cmd => OpheliaParse.evaluateCommandPolicy(cmd, commandPolicy)
+        }, Date.now())
+        taskRevision += 1
+
+        if (next.action === "run_step") {
+            _runSandboxStep(next.command, next.sandboxed)
+        } else if (next.action === "confirm_step") {
+            busy = false
+            elapsedTimer.stop()
+            guard.stop()
+            Sounds.play("toggle")
+            _notifyNeedsUser("Ophelia needs confirmation", (next.reason || "Run step") + "\n" + next.command)
+        } else if (next.action === "confirm_act") {
+            busy = false
+            elapsedTimer.stop()
+            guard.stop()
+            Sounds.play("done")
+            const first = next.pendingAct.commands.length > 0 ? next.pendingAct.commands[0].command : ""
+            _notifyNeedsUser(next.pendingAct.summary || "Ophelia needs confirmation", first)
+        } else if (next.action === "finish" || next.action === "limit") {
+            _finish(next.result, "")
+        } else {
+            _finish(null, next.error || "invalid loop reply")
+        }
+    }
+
+    // Cancels any running watch capture, context probe, sandbox step, or agy request without losing session history.
     function cancel() {
         guard.stop()
         elapsedTimer.stop()
         watchDelay.stop()
         watchCountdown.stop()
+        actDrainTimer.stop()
+        if (activeTask) {
+            OpheliaLoop.stopTask(activeTask, Date.now())
+            activeTask = null
+            taskRevision += 1
+        }
+        if (secretScanProc.running)
+            secretScanProc.running = false
+        if (stepProc.running)
+            stepProc.running = false
+        if (actProc.running)
+            actProc.running = false
         if (_watchPidFile !== "") {
             Quickshell.execDetached([
                 "sh", "-c",
@@ -826,8 +1077,6 @@ Singleton {
     }
 
     function openPanel() {
-        if (FocusMode.active)
-            return
         markRead()
         detached = false
         panelOpen = true
@@ -843,8 +1092,6 @@ Singleton {
     }
 
     function openWindow() {
-        if (FocusMode.active)
-            return
         markRead()
         panelOpen = false
         detached = true
@@ -876,13 +1123,13 @@ Singleton {
         else detach()
     }
 
-    // Called by Bar.qml / LumaModule.qml when clicking the center notch takeover.
+    // Called by Bar.qml / OpheliaModule.qml when clicking the center notch takeover.
     function openInLauncher() {
         if (detached) markRead()
         else openPanel()
     }
 
-    // Closes LumaPanel and waits for its exit morph before freezing the screen with grim.
+    // Closes OpheliaPanel and waits for its exit morph before freezing the screen with grim.
     function startScreenshot() {
         panelOpen = false
         shotDelay.restart()
@@ -1006,7 +1253,7 @@ Singleton {
             return false
         if (!res && applied)
             return false
-        const lua = LumaParse.buildMoveLua(target.moves)
+        const lua = OpheliaParse.buildMoveLua(target.moves)
         if (lua === "")
             return false
         const snap = target.moves
@@ -1067,7 +1314,7 @@ Singleton {
         const u = lastUndo
         lastUndo = null
         if (u.kind === "workspaces") {
-            const lua = LumaParse.buildMoveLua(u.moves)
+            const lua = OpheliaParse.buildMoveLua(u.moves)
             if (lua === "")
                 return false
             Quickshell.execDetached(["hyprctl", "eval", lua])
@@ -1110,7 +1357,7 @@ Singleton {
         return true
     }
 
-    // Vault folder where saved Luma notes land (`[journal] dir` in config.toml, "~" expanded).
+    // Vault folder where saved Ophelia notes land (`[journal] dir` in config.toml, "~" expanded).
     readonly property string vaultDir: {
         const d = Config.data.journal?.dir
         const s = typeof d === "string" && d !== "" ? d : "~/Documents/Vaults/personal"
@@ -1124,10 +1371,10 @@ Singleton {
             return ""
         const t = new Date()
         const pad = n => String(n).padStart(2, "0")
-        const fileName = "luma_" + pad(t.getDate()) + "_" + pad(t.getMonth() + 1) + "_" + t.getFullYear()
+        const fileName = "ophelia_" + pad(t.getDate()) + "_" + pad(t.getMonth() + 1) + "_" + t.getFullYear()
             + "_" + pad(t.getHours()) + pad(t.getMinutes()) + ".md"
         const fullPath = vaultDir + "/" + fileName
-        const content = LumaParse.formatVaultNote(entryPrompt || prompt, res, Qt.formatDateTime(t, "yyyy-MM-dd HH:mm"))
+        const content = OpheliaParse.formatVaultNote(entryPrompt || prompt, res, Qt.formatDateTime(t, "yyyy-MM-dd HH:mm"))
         Quickshell.execDetached(["sh", "-c", "mkdir -p \"$1\" && printf '%s' \"$2\" > \"$3\"",
                                  "sh", vaultDir, content, fullPath])
         Sounds.play("done")
@@ -1147,7 +1394,7 @@ Singleton {
     }
 
     // Finalizes a completed request, records history, auto-applies reversible skills,
-    // and notifies + starts the 15s `Ready` bar timer when LumaPanel is closed.
+    // and notifies + starts the 15s `Ready` bar timer when OpheliaPanel is closed.
     function _finish(parsedResult, errMsg) {
         guard.stop()
         elapsedTimer.stop()
@@ -1163,19 +1410,26 @@ Singleton {
                 ? ("watch (" + _watchDuration + "s · " + _watchKeysCount + " keys)")
                 : ("watch (" + _watchDuration + "s)"))
 
+        const taskSteps = activeTask && Array.isArray(activeTask.steps) ? activeTask.steps.slice() : []
+        const taskAct = activeTask && activeTask.pendingAct ? activeTask.pendingAct : null
+        const taskLimit = activeTask ? (activeTask.limitReason || "") : ""
+        activeTask = null
+        taskRevision += 1
+
         if (errMsg) {
             error = errMsg
             result = null
             _pushHistory({
                 id: entryId, prompt: prompt, imagePath: img, mode: mode,
                 attLabels: attLabels, result: null, error: errMsg, applied: false,
-                autoCopied: false, pinned: false, muted: true, time: stamp
+                autoCopied: false, pinned: false, muted: true, time: stamp,
+                createdMs: Date.now(), steps: taskSteps, actInfo: taskAct, limitReason: taskLimit
             })
             if (!panelOpen) {
                 unread = true
                 unreadTimer.restart()
-                if (UserSettings.lumaNotify)
-                    Quickshell.execDetached(["notify-send", "-a", "Luma", "-u", "low", "Luma error", errMsg])
+                if (UserSettings.opheliaNotify)
+                    Quickshell.execDetached(["notify-send", "-a", "Ophelia", "-u", "low", "Ophelia error", errMsg])
             }
             return
         }
@@ -1193,15 +1447,15 @@ Singleton {
             autoCopied = true
         }
 
-        // Only evaluate luma-commands.txt when the user asked Luma to execute the command (`run: true`).
+        // Only evaluate ophelia-commands.txt when the user asked Ophelia to execute the command (`run: true`).
         // Commands suggested for the user to run themselves (`run: false`) are never auto-run or blocked.
         let cmdDecision = { decision: "", reason: "" }
         if (parsedResult.kind === "command") {
-            const wantsRun = LumaParse.resolveCommandIntent(prompt, parsedResult)
+            const wantsRun = OpheliaParse.resolveCommandIntent(prompt, parsedResult)
             parsedResult.run = wantsRun
             if (wantsRun) {
-                cmdDecision = LumaParse.evaluateCommandPolicy(parsedResult.command, commandPolicy)
-                if (cmdDecision.decision === "allow" && !UserSettings.lumaAutoCommands)
+                cmdDecision = OpheliaParse.evaluateCommandPolicy(parsedResult.command, commandPolicy)
+                if (cmdDecision.decision === "allow" && !UserSettings.opheliaAutoCommands)
                     cmdDecision = { decision: "confirm", reason: "auto-run disabled in settings" }
             }
         }
@@ -1210,21 +1464,23 @@ Singleton {
             id: entryId, prompt: prompt, imagePath: img, mode: mode,
             attLabels: attLabels, result: parsedResult, error: "", applied: false,
             autoCopied: autoCopied, pinned: false, muted: false, time: stamp,
+            createdMs: Date.now(),
+            steps: taskSteps, actInfo: taskAct, limitReason: taskLimit,
             cmdPolicy: cmdDecision.decision, cmdReason: cmdDecision.reason,
             cmdOutput: "", cmdRanManually: false,
             plannerTab: "", plannerProjectId: "", plannerGoalId: ""
         }
         _pushHistory(entry)
 
-        // Auto-apply reversible skills when enabled on the Luma settings page, plus
-        // commands the user asked Luma to run that are explicitly allowed in luma-commands.txt.
+        // Auto-apply reversible skills when enabled on the Ophelia settings page, plus
+        // commands the user asked Ophelia to run that are explicitly allowed in ophelia-commands.txt.
         let autoRan = false
         let autoRanCmd = false
-        if (parsedResult.kind === "workspaces" && UserSettings.lumaAutoWorkspaces)
+        if (parsedResult.kind === "workspaces" && UserSettings.opheliaAutoWorkspaces)
             autoRan = applyWorkspaces(parsedResult, entryId)
-        else if (parsedResult.kind === "planner" && UserSettings.lumaAutoTodo)
+        else if (parsedResult.kind === "planner" && UserSettings.opheliaAutoTodo)
             autoRan = applyPlanner(parsedResult, entryId)
-        else if (parsedResult.kind === "action" && UserSettings.lumaAutoActions)
+        else if (parsedResult.kind === "action" && UserSettings.opheliaAutoActions)
             autoRan = applyActions(parsedResult, entryId)
         else if (parsedResult.kind === "command" && parsedResult.run && cmdDecision.decision === "allow") {
             _runCommandInShell(parsedResult.command, entryId)
@@ -1237,14 +1493,14 @@ Singleton {
         if (!panelOpen) {
             unread = true
             unreadTimer.restart()
-            if (UserSettings.lumaNotify) {
-                const title = parsedResult.summary || "Luma"
-                const rawBody = LumaParse.notifyBody(parsedResult)
-                const suffix = autoRan ? "Applied · ^z in Luma to undo"
+            if (UserSettings.opheliaNotify) {
+                const title = parsedResult.summary || "Ophelia"
+                const rawBody = OpheliaParse.notifyBody(parsedResult)
+                const suffix = autoRan ? "Applied · ^z in Ophelia to undo"
                     : autoRanCmd ? "Auto-ran command"
                     : autoCopied ? "Copied to clipboard" : ""
                 const body = suffix ? (rawBody + (rawBody ? "\n" : "") + suffix) : rawBody
-                Quickshell.execDetached(["notify-send", "-a", "Luma", title, body])
+                Quickshell.execDetached(["notify-send", "-a", "Ophelia", title, body])
             }
         }
     }
@@ -1254,21 +1510,21 @@ Singleton {
             markRead()
     }
 
-    // Auto-dismisses the bar's `Ready` takeover after 15 seconds while keeping the reply in LumaPanel.
+    // Auto-dismisses the bar's `Ready` takeover after 15 seconds while keeping the reply in OpheliaPanel.
     Timer {
         id: unreadTimer
         interval: 15000
         onTriggered: root.unread = false
     }
 
-    // Waits for LumaPanel's exit animation to finish before `grim` captures the screen.
+    // Waits for OpheliaPanel's exit animation to finish before `grim` captures the screen.
     Timer {
         id: shotDelay
         interval: Math.round(UserSettings.morphMs) + 60
         onTriggered: root.screenshotRequested()
     }
 
-    // Waits for LumaPanel's exit animation to finish before `gpu-screen-recorder` starts `@watch`.
+    // Waits for OpheliaPanel's exit animation to finish before `gpu-screen-recorder` starts `@watch`.
     Timer {
         id: watchDelay
         interval: Math.round(UserSettings.morphMs) + 80
@@ -1298,7 +1554,7 @@ Singleton {
     Timer {
         id: guard
         // Give video + keystroke analysis at least 90s before timing out so multi-second clips finish reliably.
-        interval: Math.max(root._watchPath !== "" ? 90000 : 10000, Math.round(UserSettings.lumaTimeout * 1000))
+        interval: Math.max(root._watchPath !== "" ? 90000 : 10000, Math.round(UserSettings.opheliaTimeout * 1000))
         onTriggered: {
             if (agyProc.running) {
                 agyProc.running = false
@@ -1335,7 +1591,7 @@ Singleton {
             onStreamFinished: {
                 if (!root._waitFiles)
                     return
-                root._filesText = LumaParse.formatFileTree(text, root._home, 150)
+                root._filesText = OpheliaParse.formatFileTree(text, root._home, 150)
                 root._waitFiles = false
                 root._launchAgy()
             }
@@ -1371,7 +1627,7 @@ Singleton {
         }
     }
 
-    // Silent focused-monitor capture via `grim` when the prompt asks Luma to look at the screen.
+    // Silent focused-monitor capture via `grim` when the prompt asks Ophelia to look at the screen.
     Process {
         id: screenProc
         property string outPath: ""
@@ -1397,7 +1653,7 @@ Singleton {
                         root._stagedInline = root._stagedInline.concat(parsed.inline)
                     if (Array.isArray(parsed.media)) {
                         for (const p of parsed.media) {
-                            if (p.startsWith("/tmp/luma-"))
+                            if (p.startsWith("/tmp/ophelia-"))
                                 root._trackTemp(p)
                             root._stagedMedia.push(p)
                         }
@@ -1415,7 +1671,7 @@ Singleton {
         }
     }
 
-    // Smart clipboard inspector for `Ctrl+V` and `Ctrl+Shift+V` inside LumaPanel.
+    // Smart clipboard inspector for `Ctrl+V` and `Ctrl+Shift+V` inside OpheliaPanel.
     Process {
         id: pasteProc
         property bool forceChip: false
@@ -1460,15 +1716,22 @@ Singleton {
                 if (!root.busy)
                     return
                 root._hadOutput = true
-                const env = LumaParse.parseAgyOutput(text)
+                const env = OpheliaParse.parseAgyOutput(text)
                 if (env.usage)
                     root.lastUsage = env.usage
                 if (!env.ok) {
                     root._finish(null, env.error)
                     return
                 }
+                if (!root.isLensRun && root.activeTask !== null) {
+                    const loopTurn = OpheliaLoop.parseLoopTurn(env.text)
+                    if (loopTurn !== null) {
+                        root._handleLoopTurn(loopTurn)
+                        return
+                    }
+                }
                 const today = Qt.formatDate(new Date(), "yyyy-MM-dd")
-                const parsed = LumaParse.parseResponse(env.text, root._pendingWindows, today)
+                const parsed = OpheliaParse.parseResponse(env.text, root._pendingWindows, today)
                 root._finish(parsed, "")
             }
         }
@@ -1488,7 +1751,7 @@ Singleton {
         command: ["timeout", "6", "agy", "models"]
         stdout: StdioCollector {
             onStreamFinished: {
-                const picked = LumaParse.pickFlashModel(text)
+                const picked = OpheliaParse.pickFlashModel(text)
                 if (picked !== "")
                     root.detectedFlashModel = picked
             }
@@ -1509,9 +1772,9 @@ Singleton {
         property var targetIds: []
         stdout: StdioCollector {
             onStreamFinished: {
-                const env = LumaParse.parseAgyOutput(text)
+                const env = OpheliaParse.parseAgyOutput(text)
                 if (env.ok) {
-                    const parsed = LumaParse.parseResponse(env.text, [], "")
+                    const parsed = OpheliaParse.parseResponse(env.text, [], "")
                     const summary = (parsed.answer || parsed.summary || "").replace(/\s+/g, " ").trim()
                     if (summary !== "") {
                         root.addPin("[Compact] " + summary.slice(0, 440))
@@ -1556,35 +1819,146 @@ Singleton {
         }
     }
 
-    // Watches ~/.local/xdg/config/luma-commands.txt so whitelist/blacklist edits apply immediately.
+    // Watches ~/.local/xdg/config/ophelia-commands.txt so whitelist/blacklist edits apply immediately.
     FileView {
         id: policyFile
         path: root.commandPolicyPath
         watchChanges: true
         onFileChanged: reload()
-        onLoaded: root.commandPolicy = LumaParse.parseCommandPolicy(text())
+        onLoaded: root.commandPolicy = OpheliaParse.parseCommandPolicy(text())
         onLoadFailed: root.commandPolicy = ({ allow: [], deny: [] })
     }
 
-    // Watches ~/.local/xdg/config/luma-context.md so edits in nvim stay synced live.
+    // Watches ~/.local/xdg/config/ophelia-context.md so edits in nvim stay synced live.
     FileView {
         id: pinsFile
         path: root.pinsPath
         atomicWrites: true
         watchChanges: true
         onFileChanged: reload()
-        onLoaded: root.pins = LumaParse.parsePins(text())
+        onLoaded: root.pins = OpheliaParse.parsePins(text())
         onLoadFailed: root.pins = []
+    }
+
+    // Startup probe checking whether `bubblewrap` (`bwrap`) is available on PATH.
+    Process {
+        id: bwrapProbe
+        command: ["sh", "-c", "command -v bwrap 2>/dev/null || true"]
+        stdout: StdioCollector {
+            onStreamFinished: root.bwrapAvailable = text.trim() !== ""
+        }
+    }
+
+    // Fast pre-step scan discovering existing safe roots and sensitive files to overlay with `/dev/null`.
+    Process {
+        id: secretScanProc
+        property string pendingCmd: ""
+        property string _stdout: ""
+        stdout: StdioCollector {
+            onStreamFinished: secretScanProc._stdout = text
+        }
+        onExited: {
+            if (!root.activeTask || root.activeTask.status !== "running_step")
+                return
+            const existingRoots = []
+            const secrets = []
+            const lines = secretScanProc._stdout.split("\n")
+            for (let i = 0; i < lines.length; i++) {
+                const ln = lines[i]
+                if (ln.indexOf("ROOT\t") === 0)
+                    existingRoots.push(ln.slice(5).trim())
+                else if (ln.indexOf("SEC\t") === 0)
+                    secrets.push(ln.slice(4).trim())
+            }
+            const argv = OpheliaLoop.buildBwrapArgs(secretScanProc.pendingCmd, {
+                homeDir: root._home,
+                fileRoots: existingRoots,
+                secretPaths: secrets,
+                langEnv: Quickshell.env("LANG") || "C.UTF-8"
+            })
+            root._spawnStepProcess(argv, true)
+        }
+    }
+
+    // Executes a single sandboxed `step` (or user-approved fallback step) with 60s timeout.
+    Process {
+        id: stepProc
+        property bool sandboxed: true
+        property double startedMs: 0
+        property string outText: ""
+        property string errText: ""
+        property int exitCode: 0
+        property bool outDone: false
+        property bool errDone: false
+        property bool exited: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                stepProc.outText = text
+                stepProc.outDone = true
+                root._maybeFinishStep()
+            }
+        }
+        stderr: StdioCollector {
+            onStreamFinished: {
+                stepProc.errText = text
+                stepProc.errDone = true
+                root._maybeFinishStep()
+            }
+        }
+        onExited: (code, status) => {
+            stepProc.exitCode = code
+            stepProc.exited = true
+            root._maybeFinishStep()
+        }
+    }
+
+    // Executes confirmed `act` commands sequentially outside the sandbox, stopping at first failure.
+    Process {
+        id: actProc
+        workingDirectory: root._home
+        property string outText: ""
+        property string errText: ""
+        property int exitCode: 0
+        property bool outDone: false
+        property bool errDone: false
+        property bool exited: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                actProc.outText = text
+                actProc.outDone = true
+                root._maybeFinishAct(false)
+            }
+        }
+        stderr: StdioCollector {
+            onStreamFinished: {
+                actProc.errText = text
+                actProc.errDone = true
+                root._maybeFinishAct(false)
+            }
+        }
+        onExited: (code, status) => {
+            actProc.exitCode = code
+            actProc.exited = true
+            root._maybeFinishAct(false)
+        }
+    }
+
+    // Prevents `xdg-open` GUI launches that inherit stdout/stderr FDs from stalling `_maybeFinishAct`.
+    Timer {
+        id: actDrainTimer
+        interval: 250
+        onTriggered: root._maybeFinishAct(true)
     }
 
     Component.onCompleted: {
         Quickshell.execDetached(["mkdir", "-p", Quickshell.env("HOME") + "/.local/xdg/config"])
         modelProbe.running = true
+        bwrapProbe.running = true
     }
 
-    // qs ipc call luma toggle | open | close | detach | dock | toggleWindow | ask "<prompt>" | stopWatch | cancel | undo | compact
+    // qs ipc call ophelia toggle | open | close | detach | dock | toggleWindow | ask "<prompt>" | stopWatch | cancel | undo | compact
     IpcHandler {
-        target: "luma"
+        target: "ophelia"
         function toggle(): void { root.togglePanel() }
         function open(): void { root.openPanel() }
         function close(): void { root.closePanel(); root.closeWindow() }

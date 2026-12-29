@@ -1,16 +1,19 @@
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Services.Pipewire
 import "../../services"
 import "../../services/data"
 import "../common"
+import "../bar/media"
 
 // The control panel, shown by the control drawer (Drawer.qml).
-// Segmented into four keyboard-addressable sections (1–4):
+// Segmented into keyboard-addressable sections (1–5):
 //   1. Stateful rows with sub-panels (Wi-Fi, Bluetooth, VPN, Focus)
 //   2. Quick on/off toggle strip (Night, Awake, Shot, Theme)
-//   3. Slim sliders (Display, Sound + expandable per-app mixer)
+//   3. Slim sliders (Display, Sound + expandable audio outputs & per-app mixer)
 //   4. Power profile selector (Quiet, Balanced, Performance)
+//   5. Compact MPRIS Now Playing controls (shown when media is active)
 // The drawer sizes its card to this page: 340 wide, and as tall as the sections are.
 Item {
     id: root
@@ -109,13 +112,15 @@ Item {
         return out
     }
 
-    // Section 3: slim sliders (and open per-app mixer streams)
+    // Section 3: slim sliders (plus open output sinks & per-app mixer streams)
     readonly property var sec3: {
         const out = []
         if (UserSettings.brightness) out.push("brightness")
         if (Volume.audio !== null) {
             out.push("sound")
             if (mixerOpen) {
+                for (let i = 0; i < sinks.length; i++)
+                    out.push("sink:" + i)
                 for (let i = 0; i < playback.length; i++)
                     out.push("stream:" + i)
             }
@@ -126,7 +131,10 @@ Item {
     // Section 4: power profile selector
     readonly property var sec4: showProfile ? ["profile"] : []
 
-    readonly property var navItems: sec1.concat(sec2, sec3, sec4)
+    // Section 5: compact MPRIS player (when any player is active)
+    readonly property var sec5: media.present ? ["media"] : []
+
+    readonly property var navItems: sec1.concat(sec2, sec3, sec4, sec5)
     property int focusIdx: 0
     // Start with visible keyboard focus on open so the first Enter/Space/Right acts immediately.
     property bool keyboardFocus: true
@@ -159,11 +167,13 @@ Item {
         const s2 = sec2.length
         const s3 = sec3.length
         const s4 = sec4.length
+        const s5 = sec5.length
         let target = -1
         if (sectionNum === 1 && s1 > 0) target = 0
         else if (sectionNum === 2 && s2 > 0) target = s1 + Math.min(lastStripCol, s2 - 1)
         else if (sectionNum === 3 && s3 > 0) target = s1 + s2
         else if (sectionNum === 4 && s4 > 0) target = s1 + s2 + s3
+        else if (sectionNum === 5 && s5 > 0) target = s1 + s2 + s3 + s4
         if (target < 0)
             return false
         if (!keyboardFocus || focusIdx !== target) {
@@ -207,6 +217,12 @@ Item {
         } else if (k === "sound" && Volume.audio) {
             Sounds.play("toggle")
             Volume.audio.muted = !Volume.audio.muted
+        } else if (k.startsWith("sink:")) {
+            const idx = parseInt(k.slice(5))
+            if (sinks[idx]) {
+                Sounds.play("toggle")
+                Pipewire.preferredDefaultAudioSink = sinks[idx]
+            }
         } else if (k.startsWith("stream:")) {
             const idx = parseInt(k.slice(7))
             if (playback[idx]?.audio) {
@@ -218,6 +234,9 @@ Item {
             const next = (profiles.indexOf(Power.profile) + 1) % profiles.length
             Sounds.play("toggle")
             Power.setProfile(profiles[next])
+        } else if (k === "media" && (media.player?.canTogglePlaying ?? false)) {
+            Sounds.play("toggle")
+            media.player.togglePlaying()
         }
     }
 
@@ -269,6 +288,19 @@ Item {
             }
             return true
         }
+        if (k === "media") {
+            if (delta > 0 && (media.player?.canGoNext ?? false)) {
+                Sounds.play("slide")
+                media.player.next()
+                return true
+            }
+            if (delta < 0 && (media.player?.canGoPrevious ?? false)) {
+                Sounds.play("slide")
+                media.player.previous()
+                return true
+            }
+            return false
+        }
         return false
     }
 
@@ -296,12 +328,26 @@ Item {
             return false
 
         const k = event.key
+        const shift = (event.modifiers & Qt.ShiftModifier) !== 0
 
-        // Direct section jumps (1–4)
+        // Direct section jumps (1–5)
         if (k === Qt.Key_1) return focusSection(1)
         if (k === Qt.Key_2) return focusSection(2)
         if (k === Qt.Key_3) return focusSection(3)
         if (k === Qt.Key_4) return focusSection(4)
+        if (k === Qt.Key_5) return focusSection(5)
+
+        // MPRIS seek shortcuts (Shift+. / Shift+,) when media is active
+        if (media.present && (k === Qt.Key_Greater || (shift && k === Qt.Key_Period))) {
+            if (media.seekBy(10))
+                Sounds.play("slide")
+            return true
+        }
+        if (media.present && (k === Qt.Key_Less || (shift && k === Qt.Key_Comma))) {
+            if (media.seekBy(-10))
+                Sounds.play("slide")
+            return true
+        }
 
         const inSec1 = focusIdx < s1End
         const inSec2 = focusIdx >= s1End && focusIdx < s2End
@@ -436,18 +482,22 @@ Item {
     // run once the drawer has closed, so it is not in the shot
     readonly property var screenshotCommand: ["quickshell", "-p", Quickshell.shellDir, "ipc", "call", "screenshot", "capture"]
 
-    // the per-app volume list under the volume slider; a right click on its icon toggles it
+    // the audio outputs & per-app volume list under the volume slider; right-click or expand toggles it
     property bool mixerOpen: false
 
-    // streams only report their volume and properties once bound, so bind them
-    // while the list is shown
+    // Audio sinks & streams only report their metadata/volume once bound, so bind while open
+    readonly property var sinks: Pipewire.nodes.values.filter(n => n.isSink && !n.isStream)
+
     PwObjectTracker {
-        objects: root.mixerOpen ? Volume.streams : []
+        objects: root.mixerOpen ? root.sinks.concat(Volume.streams) : []
     }
 
     // apps playing sound, by PipeWire's media class rather than the sink flag,
     // which does not say playback from capture; empty until the streams are bound
     readonly property var playback: Volume.streams.filter(n => n.properties["media.class"] === "Stream/Output/Audio")
+
+    // Live MPRIS state; polls track position only while the main drawer view is on screen
+    MediaState { id: media; active: root.visible && !root.inView }
 
     // so the brightness and profile rows are known before the first opening
     Component.onCompleted: Power.refresh()
@@ -992,12 +1042,96 @@ Item {
                 onExpand: root.mixerOpen = !root.mixerOpen
             }
 
-            // Per-app volumes; the panel eases taller to fit them.
+            // Audio outputs + per-app volumes; the panel eases taller to fit them.
             Column {
                 width: parent.width
-                spacing: 8
+                spacing: 6
                 topPadding: 2
                 visible: root.mixerOpen && Volume.audio !== null
+
+                Text {
+                    visible: root.sinks.length > 0
+                    x: 10
+                    text: "OUTPUT"
+                    color: Theme.fgFaint
+                    font.family: Theme.fontFamilyAlt
+                    font.pixelSize: Theme.fs(9)
+                    font.letterSpacing: 1
+                }
+
+                Column {
+                    visible: root.sinks.length > 0
+                    width: parent.width
+                    spacing: 2
+
+                    Repeater {
+                        model: root.sinks
+
+                        Rectangle {
+                            id: sinkRow
+                            required property var modelData
+                            required property int index
+                            readonly property bool current: Pipewire.defaultAudioSink === modelData
+                            readonly property bool focused: root.focusedKey === "sink:" + index
+
+                            width: parent.width
+                            height: 30
+                            radius: Theme.r(8)
+                            color: focused ? root.focusWash
+                                : sinkMouse.containsMouse ? root.hoverWash : "transparent"
+                            Behavior on color { ColorAnimation { duration: 100 } }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: modelData.description || modelData.name
+
+                            Text {
+                                anchors.left: parent.left
+                                anchors.leftMargin: 10
+                                anchors.right: sinkCheck.left
+                                anchors.rightMargin: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: sinkRow.modelData.description || sinkRow.modelData.name
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                color: sinkRow.current ? Theme.fg : Theme.fgMuted
+                                font.family: Theme.fontFamilySans
+                                font.pixelSize: Theme.fs(12)
+                                font.weight: sinkRow.current ? Font.DemiBold : Font.Normal
+                            }
+                            Text {
+                                id: sinkCheck
+                                anchors.right: parent.right
+                                anchors.rightMargin: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: sinkRow.current ? "✓" : ""
+                                color: Theme.accent
+                                font.family: Theme.fontFamilySans
+                                font.pixelSize: Theme.fs(12)
+                            }
+
+                            MouseArea {
+                                id: sinkMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    Sounds.play("toggle")
+                                    Pipewire.preferredDefaultAudioSink = sinkRow.modelData
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    visible: root.sinks.length > 0
+                    x: 10
+                    topPadding: 2
+                    text: "APPS"
+                    color: Theme.fgFaint
+                    font.family: Theme.fontFamilyAlt
+                    font.pixelSize: Theme.fs(9)
+                    font.letterSpacing: 1
+                }
 
                 Repeater {
                     model: root.playback
@@ -1082,6 +1216,244 @@ Item {
                                 Sounds.play("toggle")
                                 Power.setProfile(seg.modelData.key)
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Hairline before Now Playing
+        Rectangle {
+            width: parent.width
+            height: 1
+            color: Theme.surfaceBorder
+            visible: !root.inView && media.present
+                && (root.showProfile || root.showSliders || root.sec1.length > 0 || root.sec2.length > 0)
+        }
+
+        // ── Section 5: Compact MPRIS Now Playing ─────────────────────────────
+        Rectangle {
+            id: mediaCard
+            visible: !root.inView && media.present
+            width: parent.width
+            height: mediaCol.implicitHeight + 18
+            radius: Theme.r(12)
+            color: root.focusedKey === "media" ? root.focusWash
+                : (Theme.softSkin ? Theme.surfaceElevated : Qt.alpha(Theme.fg, Theme.light ? 0.05 : 0.06))
+            border.width: root.focusedKey === "media" ? Theme.bw(1.5) : (Theme.softSkin ? Theme.bw(1) : 0)
+            border.color: root.focusedKey === "media" ? Qt.alpha(Theme.primary, 0.75) : Theme.surfaceBorder
+            Behavior on color { ColorAnimation { duration: 100 } }
+
+            Column {
+                id: mediaCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 9
+                spacing: 8
+
+                Item {
+                    width: parent.width
+                    height: 40
+
+                    Rectangle {
+                        id: mediaArt
+                        width: 40
+                        height: 40
+                        radius: Theme.r(8)
+                        color: Qt.alpha(Theme.fg, 0.08)
+
+                        Item {
+                            id: mediaArtMask
+                            anchors.fill: parent
+                            visible: false
+                            layer.enabled: true
+                            Rectangle { anchors.fill: parent; radius: mediaArt.radius; color: "white" }
+                        }
+                        Image {
+                            anchors.fill: parent
+                            source: media.player?.trackArtUrl ?? ""
+                            fillMode: Image.PreserveAspectCrop
+                            visible: status === Image.Ready
+                            layer.enabled: true
+                            layer.effect: MultiEffect {
+                                maskEnabled: true
+                                maskSource: mediaArtMask
+                            }
+                        }
+                        Text {
+                            anchors.centerIn: parent
+                            visible: !(media.player?.trackArtUrl)
+                            text: "󰝚"
+                            color: Theme.fgFaint
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(16)
+                        }
+                    }
+
+                    Column {
+                        anchors.left: mediaArt.right
+                        anchors.leftMargin: 10
+                        anchors.right: mediaTransport.left
+                        anchors.rightMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 1
+
+                        Text {
+                            width: parent.width
+                            text: media.player?.trackTitle ?? ""
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            color: Theme.fg
+                            font.family: Theme.fontFamilySans
+                            font.pixelSize: Theme.fs(12)
+                            font.weight: Font.DemiBold
+                        }
+                        Text {
+                            width: parent.width
+                            text: media.artistText
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            color: Theme.fgMuted
+                            font.family: Theme.fontFamilySans
+                            font.pixelSize: Theme.fs(10)
+                        }
+                    }
+
+                    Row {
+                        id: mediaTransport
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+
+                        EqBars {
+                            anchors.verticalCenter: parent.verticalCenter
+                            playing: media.playing
+                            visible: media.playing
+                        }
+
+                        Item { width: media.playing ? 4 : 0; height: 1 }
+
+                        component MiniTransport: Item {
+                            id: mt
+                            property string glyph: ""
+                            property bool allowed: true
+                            property int sz: 15
+                            signal tapped()
+
+                            width: 24
+                            height: 24
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: mt.glyph
+                                color: !mt.allowed ? Qt.alpha(Theme.fg, 0.25)
+                                    : mtMa.containsMouse ? Theme.accent : Theme.fg
+                                font.family: Theme.fontFamily
+                                font.pixelSize: mt.sz
+                            }
+                            MouseArea {
+                                id: mtMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: mt.allowed ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onClicked: if (mt.allowed) mt.tapped()
+                            }
+                        }
+
+                        MiniTransport {
+                            glyph: "󰑟"
+                            allowed: media.player?.canGoPrevious ?? false
+                            onTapped: media.player.previous()
+                        }
+                        MiniTransport {
+                            glyph: media.playing ? "󰏤" : "󰐊"
+                            sz: 18
+                            allowed: media.player?.canTogglePlaying ?? false
+                            onTapped: media.player.togglePlaying()
+                        }
+                        MiniTransport {
+                            glyph: "󰈑"
+                            allowed: media.player?.canGoNext ?? false
+                            onTapped: media.player.next()
+                        }
+                    }
+                }
+
+                // Scrubbable progress bar (shown when player reports track length)
+                Item {
+                    id: mediaProgress
+                    visible: media.timed
+                    width: parent.width
+                    height: 12
+
+                    property bool scrubbing: false
+                    property real scrubFrac: 0
+                    readonly property real shownPos: scrubbing ? scrubFrac * media.len : media.pos
+                    readonly property real shownFrac: media.timed ? Math.min(1, shownPos / media.len) : 0
+
+                    Text {
+                        id: mediaElapsed
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: media.fmt(mediaProgress.shownPos)
+                        color: Theme.fgFaint
+                        font.family: Theme.fontFamilyNum
+                        font.pixelSize: Theme.fs(10)
+                        font.features: ({ "tnum": 1 })
+                    }
+                    Text {
+                        id: mediaRemaining
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "-" + media.fmt(Math.max(0, media.len - mediaProgress.shownPos))
+                        color: Theme.fgFaint
+                        font.family: Theme.fontFamilyNum
+                        font.pixelSize: Theme.fs(10)
+                        font.features: ({ "tnum": 1 })
+                    }
+                    Rectangle {
+                        anchors.left: mediaElapsed.right
+                        anchors.right: mediaRemaining.left
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: 4
+                        radius: Theme.r(2)
+                        color: Qt.alpha(Theme.fg, 0.14)
+
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            radius: parent.radius
+                            color: Theme.accent
+                            width: parent.width * mediaProgress.shownFrac
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -6
+                            enabled: media.timed && (media.player?.canSeek ?? false)
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+
+                            function fracAt(mx) {
+                                const x = mapToItem(parent, mx, 0).x
+                                return Math.max(0, Math.min(1, x / parent.width))
+                            }
+                            onPressed: mouse => {
+                                mediaProgress.scrubFrac = fracAt(mouse.x)
+                                mediaProgress.scrubbing = true
+                            }
+                            onPositionChanged: mouse => {
+                                if (mediaProgress.scrubbing)
+                                    mediaProgress.scrubFrac = fracAt(mouse.x)
+                            }
+                            onReleased: {
+                                media.seek(mediaProgress.scrubFrac)
+                                mediaProgress.scrubbing = false
+                            }
+                            onCanceled: mediaProgress.scrubbing = false
                         }
                     }
                 }

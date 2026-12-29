@@ -18,14 +18,13 @@ const GROUPS = [
     { id: "workspaces", title: "Workspaces", glyph: "󰍹" },
     { id: "panels", title: "Panels", glyph: "󰀻" },
     { id: "launcher", title: "Launcher", glyph: "󰍉" },
-    { id: "strip", title: "Strip", glyph: "󰔟" },
     { id: "appearance", title: "Appearance", glyph: "󰏘" },
     { id: "wm", title: "Window Manager", glyph: "󱂬" },
     { id: "clock", title: "Clock", glyph: "󰅐" },
     { id: "media", title: "Media", glyph: "󰎆" },
     { id: "widgets", title: "Widgets", glyph: "󰕮" },
     { id: "controlCenter", title: "Control Center", glyph: "󰘮" },
-    { id: "luma", title: "Luma", glyph: "󱜙" }
+    { id: "ophelia", title: "Ophelia", glyph: "󰓎" }
 ]
 
 const SIDES = [{ value: "left", label: "Left" },
@@ -76,7 +75,7 @@ const SETTINGS = [
     { key: "workspaces", type: "bool", def: false, group: "bar", label: "Workspaces Module" },
     { key: "recording", type: "bool", def: false, group: "bar", label: "Recording Module" },
     { key: "pomo", type: "bool", def: false, group: "bar", label: "Pomodoro Module" },
-    { key: "lumaModule", type: "bool", def: true, group: "bar", label: "Luma Module" },
+    { key: "opheliaModule", type: "bool", def: true, group: "bar", label: "Ophelia Module" },
     { key: "network", type: "bool", def: false, group: "bar", label: "Network Module" },
     // not "bluetooth", which is the control panel's tile
     { key: "bluetoothModule", type: "bool", def: false, group: "bar", label: "Bluetooth Module" },
@@ -96,7 +95,7 @@ const SETTINGS = [
     sideSetting("workspacesSide", "Workspaces side"),
     sideSetting("recordingSide", "Recording side"),
     sideSetting("pomoSide", "Pomodoro side"),
-    sideSetting("lumaSide", "Luma side"),
+    sideSetting("opheliaSide", "Ophelia side"),
     sideSetting("networkSide", "Network side"),
     sideSetting("bluetoothSide", "Bluetooth side"),
     sideSetting("batterySide", "Battery side"),
@@ -120,11 +119,13 @@ const SETTINGS = [
     panelPosSetting("launcherPos", "App launcher", "center"),
     panelPosSetting("clipboardPos", "Clipboard", "center"),
     panelPosSetting("layoutPos", "Layout editor", "bottom"),
-    panelPosSetting("lumaPos", "Luma panel", "left"),
+    panelPosSetting("opheliaPos", "Ophelia panel", "left"),
     panelPosSetting("trayPos", "Tray panel", "right"),
     panelPosSetting("musicPos", "Music crate", "right"),
     panelPosSetting("plannerPos", "Planner", "center"),
     panelPosSetting("rssPos", "RSS reader", "center"),
+    panelPosSetting("recordPos", "Screen recorder", "top"),
+    panelPosSetting("notifyPos", "Notifications", "top"),
     { key: "rssUrl", type: "text", def: "http://127.0.0.1:8085", group: "panels", label: "Miniflux URL" },
 
     // Launcher: providers, ranking, file search tuning, layout, and web bangs (every source toggleable)
@@ -139,7 +140,7 @@ const SETTINGS = [
     { key: "launcherWeb", type: "bool", def: true, group: "launcher", label: "Web bangs & URLs" },
     { key: "launcherEmoji", type: "bool", def: true, group: "launcher", label: "Emoji picker (:)" },
     { key: "launcherShell", type: "bool", def: true, group: "launcher", label: "Shell runner (>)" },
-    { key: "launcherLuma", type: "bool", def: true, group: "launcher", label: "Luma AI handoff (?)" },
+    { key: "launcherOphelia", type: "bool", def: true, group: "launcher", label: "Ophelia AI handoff (?)" },
     { key: "launcherPlanner", type: "bool", def: true, group: "launcher", label: "Planner quick-capture (+)" },
 
     { key: "launcherFuzzy", type: "bool", def: true, group: "launcher", label: "Fuzzy matching" },
@@ -155,7 +156,7 @@ const SETTINGS = [
                 { value: "ddg", label: "DDG" },
                 { value: "kagi", label: "Kagi" },
                 { value: "brave", label: "Brave" }] },
-    // Shell-wide default terminal emulator used by Launcher, Luma, Journal, and Hyprland file actions.
+    // Shell-wide default terminal emulator used by Launcher, Ophelia, Journal, and Hyprland file actions.
     { key: "terminal", type: "text", def: "ghostty", group: "launcher", label: "Default terminal" },
 
     { key: "launcherFileRoots", type: "text", def: "~", requires: "launcherFiles", group: "launcher", label: "File search roots" },
@@ -253,12 +254,6 @@ const SETTINGS = [
     { key: "usageRing", type: "bool", def: true, layout: "usage", group: "widgets", label: "Screen time" },
     { key: "studyWidget", type: "bool", def: true, layout: "study", group: "widgets", label: "Study tracker" },
     { key: "clockWidget", type: "bool", def: true, layout: "clock", group: "widgets", label: "Clock" },
-    // the strip and its modules, one page per module like the bar's modules above
-    { key: "focusNotch", type: "bool", def: true, group: "strip", label: "Strip" },
-    { key: "focusHome", type: "bool", def: true, requires: "focusNotch", group: "strip", label: "Home Module" },
-    { key: "focusUsage", type: "bool", def: true, requires: "focusNotch", group: "strip", label: "Usage Module" },
-    { key: "focusShare", type: "bool", def: true, requires: "focusNotch", group: "strip", label: "Share Module" },
-    { key: "focusRecord", type: "bool", def: true, requires: "focusNotch", group: "strip", label: "Record Module" },
     { key: "progressWidget", type: "bool", def: false, layout: "progress", group: "widgets", label: "Progress" },
     { key: "metricsWidget", type: "bool", def: false, layout: "metrics", group: "widgets", label: "Metrics" },
     { key: "mediaWidget", type: "bool", def: true, layout: "media", group: "widgets", label: "Media player" },
@@ -280,27 +275,27 @@ const SETTINGS = [
     { key: "screenshot", type: "bool", def: true, group: "controlCenter", label: "Screenshot" },
     { key: "sounds", type: "bool", def: false, group: "controlCenter", label: "Sound effects" },
     { key: "dnsLockMinutes", type: "number", def: 60, min: 10, max: 480, step: 10, unit: "m", group: "controlCenter", label: "DNS lock duration" },
-    { key: "dnsBreakMinutes", type: "number", def: 10, min: 5, max: 60, step: 5, unit: "m", group: "controlCenter", label: "DNS break duration" },
+    { key: "dnsBreakMinutes", type: "number", def: 10, min: 5, max: 10, step: 1, unit: "m", group: "controlCenter", label: "DNS break duration" },
 
-    // Luma assistant page: model, tone, context window, timeout, notifications, and per-skill autonomy
-    { key: "lumaModel", type: "text", def: "auto", group: "luma", label: "Model" },
-    { key: "lumaStyle", type: "choice", def: "concise", group: "luma", label: "Reply style",
+    // Ophelia assistant page: model, tone, context window, timeout, notifications, and per-skill autonomy
+    { key: "opheliaModel", type: "text", def: "auto", group: "ophelia", label: "Model" },
+    { key: "opheliaStyle", type: "choice", def: "concise", group: "ophelia", label: "Reply style",
       options: [{ value: "concise", label: "Concise" },
                 { value: "detailed", label: "Detailed" },
                 { value: "socratic", label: "Study hints" }] },
-    { key: "lumaMemory", type: "bool", def: true, group: "luma", label: "Multi-turn memory" },
-    { key: "lumaContextBudget", type: "number", def: 12, min: 4, max: 64, step: 2, unit: "k", group: "luma", label: "Context budget" },
-    { key: "lumaNotify", type: "bool", def: true, group: "luma", label: "Background notifications" },
-    { key: "lumaAutoWorkspaces", type: "bool", def: true, group: "luma", label: "Auto-apply workspace moves" },
-    { key: "lumaAutoTodo", type: "bool", def: true, group: "luma", label: "Auto-apply planner changes" },
-    { key: "lumaAutoActions", type: "bool", def: true, group: "luma", label: "Auto-run shell toggles" },
-    { key: "lumaAutoCommands", type: "bool", def: true, group: "luma", label: "Auto-run allowed commands" },
-    { key: "lumaFileTree", type: "bool", def: true, group: "luma", label: "File tree awareness" },
-    { key: "lumaFileDepth", type: "number", def: 3, min: 1, max: 5, step: 1, requires: "lumaFileTree", group: "luma", label: "File tree depth" },
-    { key: "lumaFileRoots", type: "text", def: "Documents,Downloads,Videos,Pictures,Desktop,Projects", requires: "lumaFileTree", group: "luma", label: "File tree folders" },
-    { key: "lumaStudyContext", type: "bool", def: true, group: "luma", label: "Planner & schedule context" },
-    { key: "lumaScreenVision", type: "bool", def: true, group: "luma", label: "Screen vision (@screen)" },
-    { key: "lumaTimeout", type: "number", def: 45, min: 10, max: 120, step: 5, unit: "s", group: "luma", label: "Request timeout" }
+    { key: "opheliaMemory", type: "bool", def: true, group: "ophelia", label: "Multi-turn memory" },
+    { key: "opheliaContextBudget", type: "number", def: 12, min: 4, max: 64, step: 2, unit: "k", group: "ophelia", label: "Context budget" },
+    { key: "opheliaNotify", type: "bool", def: true, group: "ophelia", label: "Background notifications" },
+    { key: "opheliaAutoWorkspaces", type: "bool", def: true, group: "ophelia", label: "Auto-apply workspace moves" },
+    { key: "opheliaAutoTodo", type: "bool", def: true, group: "ophelia", label: "Auto-apply planner changes" },
+    { key: "opheliaAutoActions", type: "bool", def: true, group: "ophelia", label: "Auto-run shell toggles" },
+    { key: "opheliaAutoCommands", type: "bool", def: true, group: "ophelia", label: "Auto-run allowed commands" },
+    { key: "opheliaFileTree", type: "bool", def: true, group: "ophelia", label: "File tree awareness" },
+    { key: "opheliaFileDepth", type: "number", def: 3, min: 1, max: 5, step: 1, requires: "opheliaFileTree", group: "ophelia", label: "File tree depth" },
+    { key: "opheliaFileRoots", type: "text", def: "Documents,Downloads,Videos,Pictures,Desktop,Projects", requires: "opheliaFileTree", group: "ophelia", label: "File tree folders" },
+    { key: "opheliaStudyContext", type: "bool", def: true, group: "ophelia", label: "Planner & schedule context" },
+    { key: "opheliaScreenVision", type: "bool", def: true, group: "ophelia", label: "Screen vision (@screen)" },
+    { key: "opheliaTimeout", type: "number", def: 45, min: 10, max: 120, step: 5, unit: "s", group: "ophelia", label: "Request timeout" }
 ]
 
 function find(key) {

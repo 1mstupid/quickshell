@@ -160,6 +160,6 @@ Item {
     MouseArea {
         anchors.fill: parent
         cursorShape: Qt.PointingHandCursor
-        onClicked: FocusNotchState.toggleHome()
+        onClicked: DrawerState.toggle()
     }
 }

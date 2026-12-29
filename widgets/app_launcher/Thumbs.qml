@@ -2,7 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import "../focus_notch/TrayGlyphs.js" as TrayGlyphs
+import "../tray/TrayGlyphs.js" as TrayGlyphs
 
 // Cached thumbnail generator shared by TrayPanel and AppLauncher.
 // Generates 320px PNG previews one at a time in ~/.cache/lumin/tray-thumbs/ with atomic

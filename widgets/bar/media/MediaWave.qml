@@ -70,7 +70,7 @@ Item {
             if (m.button === Qt.RightButton)
                 media.kill()
             else
-                FocusNotchState.toggleHome()
+                DrawerState.toggle()
         }
     }
 }

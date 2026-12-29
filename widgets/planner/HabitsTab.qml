@@ -156,6 +156,15 @@ Item {
             viewMonthDate = next.slice(0, 7) + "-01"
     }
 
+    function toggleArchived() {
+        showArchived = !showArchived
+        habitIdx = 0
+        focusPane = "list"
+        if (habitList.count > 0)
+            habitList.positionViewAtIndex(0, ListView.Contain)
+        Sounds.play("slide")
+    }
+
     function openEditCurrent() {
         if (!selectedHabit) return
         const init = selectedHabit.name + (selectedHabit.targetPerWeek < 7 ? (" " + selectedHabit.targetPerWeek + "/w") : "")
@@ -172,6 +181,11 @@ Item {
         if (((!ctrl && !shift && k === Qt.Key_U) || (ctrl && !shift && k === Qt.Key_Z)) && Planner.canUndo) {
             if (!event.isAutoRepeat)
                 Planner.undo()
+            return true
+        }
+        if (!ctrl && !shift && k === Qt.Key_V) {
+            if (!event.isAutoRepeat)
+                toggleArchived()
             return true
         }
         if ((shift && k === Qt.Key_N) || k === Qt.Key_A || k === Qt.Key_Slash) {
@@ -335,7 +349,7 @@ Item {
                     }
                     MouseArea {
                         id: archMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                        onClicked: { tab.showArchived = !tab.showArchived; Sounds.play("slide") }
+                        onClicked: tab.toggleArchived()
                     }
                 }
             }

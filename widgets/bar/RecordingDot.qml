@@ -51,7 +51,7 @@ Item {
         anchors.fill: parent
         anchors.margins: -4
         cursorShape: Qt.PointingHandCursor
-        onClicked: FocusNotchState.showRecord()
+        onClicked: root.source.togglePanel()
         onDoubleClicked: root.source.stop()
         Accessible.role: Accessible.Button
         Accessible.name: "Recording controls"

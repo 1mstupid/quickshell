@@ -18,7 +18,7 @@ Singleton {
     property var cmdHistory: []
     // Per-session query -> desktop entry id map (legacy compatibility).
     property var queryPicks: ({})
-    // Pre-filled query applied the next time the launcher opens (e.g. "?" from Luma).
+    // Pre-filled query applied the next time the launcher opens (e.g. "?" from Ophelia).
     property string initialQuery: ""
 
     // User-defined custom web bangs and shell command aliases.

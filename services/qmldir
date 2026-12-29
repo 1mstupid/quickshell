@@ -11,7 +11,6 @@ singleton ShareService ShareService.qml
 singleton SleepReminder SleepReminder.qml
 singleton ClipboardHistory ClipboardHistory.qml
 singleton DrawerState DrawerState.qml
-singleton FocusNotchState FocusNotchState.qml
 singleton FocusMode FocusMode.qml
 singleton FocusDns FocusDns.qml
 singleton Sounds Sounds.qml
@@ -22,7 +21,7 @@ singleton Recorder Recorder.qml
 singleton UserSettings UserSettings.qml
 singleton WidgetLayout WidgetLayout.qml
 singleton Quota Quota.qml
-singleton Luma Luma.qml
+singleton Ophelia Ophelia.qml
 singleton MpcQueue MpcQueue.qml
 singleton HyprOverrides HyprOverrides.qml
 singleton WallpaperPreview WallpaperPreview.qml

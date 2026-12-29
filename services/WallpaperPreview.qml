@@ -48,8 +48,8 @@ Singleton {
     property string _readyPath: ""
     // Theme snapshot captured before commit so a failed `wallpaper-theme` run can restore the old colors.
     property var _rollbackSnap: null
-    // Guards against a superseded `applyProc` exit triggering rollback when a new commit starts.
-    property bool _replacingProc: false
+    // Counts superseded `applyProc` runs whose (sync or async) `onExited` should be ignored.
+    property int _suppressedExits: 0
 
     // Lowered decode width (~720–960px, 480p–540p tier) for blurred live previews so rapid
     // stepping decodes ~5–7x fewer pixels on CPU while the final unblurred result comes
@@ -240,9 +240,10 @@ Singleton {
         _originPath = ""
         phase = "settling"
         requestId += 1
-        _replacingProc = true
-        applyProc.running = false
-        _replacingProc = false
+        if (applyProc.running) {
+            _suppressedExits += 1
+            applyProc.running = false
+        }
         applyProc.command = args
         applyProc.running = true
         holdFallbackTimer.restart()
@@ -251,8 +252,10 @@ Singleton {
     Process {
         id: applyProc
         onExited: (code, status) => {
-            if (root._replacingProc)
+            if (root._suppressedExits > 0) {
+                root._suppressedExits -= 1
                 return
+            }
             if (code !== 0 || (status !== undefined && status !== 0)) {
                 queryTimer.stop()
                 holdSettleTimer.stop()

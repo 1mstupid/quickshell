@@ -5,10 +5,24 @@ import Quickshell.Io
 import Quickshell.Hyprland
 
 // GPU-accelerated screen, isolated window (XDPH portal), workspace, and region recorder
-// backed by `gpu-screen-recorder`. Drives both the bar's `RecordingDot` and the Focus
-// Notch's `RecordPage` (in-shell target picker, zero-popup XDPH handoff, and recent clips).
+// backed by `gpu-screen-recorder`. Drives both the bar's `RecordingDot` and standalone
+// `RecordPanel` (in-shell target picker, zero-popup XDPH handoff, and recent clips).
 Singleton {
     id: root
+
+    property bool panelOpen: false
+
+    function openPanel() {
+        panelOpen = true
+    }
+
+    function hidePanel() {
+        panelOpen = false
+    }
+
+    function togglePanel() {
+        panelOpen = !panelOpen
+    }
 
     readonly property string outputDir: Quickshell.env("HOME") + "/Videos/Recordings"
     readonly property string pidFile: "/tmp/lumin-gsr.pid"
@@ -204,8 +218,8 @@ Singleton {
         Sounds.play("toggle")
     }
 
-    // Starts a recording in `overrideMode` (or current `mode`). Hides FocusNotch cleanly
-    // first so the notch itself doesn't appear in the recording or overlap slurp.
+    // Starts a recording in `overrideMode` (or current `mode`). Hides RecordPanel cleanly
+    // first so the panel itself doesn't appear in the recording or overlap slurp.
     function start(overrideMode) {
         if (recording || countingDown)
             return
@@ -215,7 +229,7 @@ Singleton {
         if (overrideMode && valid.includes(overrideMode))
             mode = _pendingMode
 
-        FocusNotchState.hide()
+        hidePanel()
 
         if (delaySec > 0 && _pendingMode !== "region") {
             countingDown = true
@@ -384,13 +398,13 @@ Singleton {
         TrayService.copyPaths([path])
     }
 
-    // Attaches a recorded clip directly to Luma for bug analysis.
-    function sendToLuma(path) {
+    // Attaches a recorded clip directly to Ophelia for bug analysis.
+    function sendToOphelia(path) {
         if (!path) return
-        Luma.attachFiles([path])
-        FocusNotchState.hide()
-        if (!Luma.detached)
-            Luma.openPanel()
+        Ophelia.attachFiles([path])
+        hidePanel()
+        if (!Ophelia.detached)
+            Ophelia.openPanel()
         Sounds.play("toggle")
     }
 
@@ -526,7 +540,7 @@ Singleton {
             id: probeOut
             onStreamFinished: {
                 const s = parseInt(probeOut.text.trim())
-                const runningExt = !isNaN(s) && !Luma.watching
+                const runningExt = !isNaN(s) && !Ophelia.watching
                 root._externalActive = runningExt
                 if (runningExt && !root._managedActive)
                     root.elapsed = s
@@ -544,10 +558,13 @@ Singleton {
         onTriggered: if (!probe.running) probe.running = true
     }
 
-    // qs ipc call recorder toggle | start | stop | window | workspace | region | screen
+    // qs ipc call recorder toggle | panel | show | hide | start | stop | window | workspace | region | screen
     IpcHandler {
         target: "recorder"
         function toggle(): void { root.toggle() }
+        function panel(): void { root.togglePanel() }
+        function show(): void { root.openPanel() }
+        function hide(): void { root.hidePanel() }
         function start(): void { root.start() }
         function stop(): void { root.stop() }
         function window(): void { root.start("window") }

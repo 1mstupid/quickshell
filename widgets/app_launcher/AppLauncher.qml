@@ -9,13 +9,13 @@ import "../../services/data"
 import "../common"
 import "Query.js" as Query
 import "FileSearch.js" as FileSearch
-import "../../services/LumaParse.js" as LumaParse
-import "../focus_notch/TrayGlyphs.js" as TrayGlyphs
+import "../../services/OpheliaParse.js" as OpheliaParse
+import "../tray/TrayGlyphs.js" as TrayGlyphs
 import "EmojiData.js" as EmojiData
 
 // Adaptive Spotlight/Raycast-style App Launcher positioned via `UserSettings.launcherPos`.
 // Unifies toggleable providers (Apps, Windows, Files, Calculator, MPD Music, Clipboard,
-// Tray folders/Drops, Shell Actions, Web Bangs/URLs, Emojis, Shell Runner, Luma AI) with
+// Tray folders/Drops, Shell Actions, Web Bangs/URLs, Emojis, Shell Runner, Ophelia AI) with
 // fuzzy matching, persistent frecency, section headers, and an optional split preview pane.
 PanelWindow {
     id: root
@@ -99,7 +99,7 @@ PanelWindow {
     // Dedicated prefix modes (each gated by its own toggle in Settings -> Launcher)
     readonly property bool isEmoji: !browsing && UserSettings.launcherEmoji && query.startsWith(":")
     readonly property bool isRun: !browsing && UserSettings.launcherShell && query.startsWith(">")
-    readonly property bool isLuma: !browsing && UserSettings.launcherLuma && query.startsWith("?")
+    readonly property bool isOphelia: !browsing && UserSettings.launcherOphelia && query.startsWith("?")
     readonly property bool isTaskCapture: !browsing && UserSettings.launcherPlanner && query.startsWith("+") && !/^\+\d/.test(query)
     readonly property bool isActionMode: !browsing && UserSettings.launcherActions && query.startsWith("!")
     readonly property bool isWindowMode: !browsing && UserSettings.launcherWindows && query.startsWith("@")
@@ -108,7 +108,7 @@ PanelWindow {
     readonly property bool isFileMode: !browsing && UserSettings.launcherFiles && /^f\s+/i.test(query)
     readonly property bool isPathQuery: !browsing && UserSettings.launcherFiles
         && (query === "~" || query.startsWith("~/") || query.startsWith("/"))
-    readonly property bool isExclusiveMode: isEmoji || isRun || isLuma || isTaskCapture || isActionMode
+    readonly property bool isExclusiveMode: isEmoji || isRun || isOphelia || isTaskCapture || isActionMode
         || isWindowMode || isMusicMode || isClipMode || isFileMode || isPathQuery
 
     readonly property string fileQueryText: isFileMode ? query.replace(/^f\s+/i, "").trim() : query
@@ -122,7 +122,7 @@ PanelWindow {
     // Active mode badge text shown inside the right side of the search well
     readonly property string modeBadge: {
         if (browsing) return "Browse"
-        if (isLuma) return "Luma"
+        if (isOphelia) return "Ophelia"
         if (isTaskCapture) return "Task"
         if (isRun) return "Shell"
         if (isEmoji) return "Emoji"
@@ -166,7 +166,7 @@ PanelWindow {
             return Query.withSections(emptyHomeResults(nowSec, frec), UserSettings.launcherHeaders)
         }
 
-        if (isLuma) return lumaResults(query)
+        if (isOphelia) return opheliaResults(query)
         if (isTaskCapture) return plannerAddResults(query)
         if (isRun) return runResults(query)
         if (isEmoji) return emojiResults(query)
@@ -352,15 +352,15 @@ PanelWindow {
         return Query.withSections(out, UserSettings.launcherHeaders)
     }
 
-    function lumaResults(q) {
-        const prompt = LumaParse.stripPrefix(q)
+    function opheliaResults(q) {
+        const prompt = OpheliaParse.stripPrefix(q)
         if (prompt === "") {
-            const sub = Luma.busy ? "Thinking…" : (Luma.result?.summary || "Open Luma panel")
+            const sub = Ophelia.busy ? "Thinking…" : (Ophelia.result?.summary || "Open Ophelia panel")
             return [{
-                kind: "luma",
-                section: "Luma",
-                key: "luma:open",
-                title: "Open Luma panel",
+                kind: "ophelia",
+                section: "Ophelia",
+                key: "ophelia:open",
+                title: "Open Ophelia panel",
                 subtitle: sub,
                 icon: "",
                 glyph: "󱜙",
@@ -368,15 +368,15 @@ PanelWindow {
             }]
         }
         const tags = []
-        if (UserSettings.lumaScreenVision && LumaParse.needsScreen(prompt)) tags.push("+ screen")
-        if (LumaParse.needsClipboard(prompt)) tags.push("+ @clip")
-        if (UserSettings.lumaFileTree && LumaParse.needsFiles(prompt)) tags.push("+ file tree")
-        if (LumaParse.needsWindows(prompt)) tags.push("+ windows")
-        const sub = tags.length > 0 ? ("Ask Luma  ·  " + tags.join(" ")) : "Ask Luma"
+        if (UserSettings.opheliaScreenVision && OpheliaParse.needsScreen(prompt)) tags.push("+ screen")
+        if (OpheliaParse.needsClipboard(prompt)) tags.push("+ @clip")
+        if (UserSettings.opheliaFileTree && OpheliaParse.needsFiles(prompt)) tags.push("+ file tree")
+        if (OpheliaParse.needsWindows(prompt)) tags.push("+ windows")
+        const sub = tags.length > 0 ? ("Ask Ophelia  ·  " + tags.join(" ")) : "Ask Ophelia"
         return [{
-            kind: "luma",
-            section: "Luma",
-            key: "luma:ask",
+            kind: "ophelia",
+            section: "Ophelia",
+            key: "ophelia:ask",
             title: prompt,
             subtitle: sub,
             icon: "",
@@ -658,7 +658,7 @@ PanelWindow {
     }
 
     Connections {
-        target: Luma
+        target: Ophelia
         function onRunCommandRequested(cmd) {
             AppLauncherState.openWith("> " + cmd)
         }
@@ -713,16 +713,18 @@ PanelWindow {
             MusicService.show("queue")
         } else if (id === "clipboard") {
             ClipboardHistory.show()
-        } else if (id === "luma") {
-            Luma.openPanel()
+        } else if (id === "ophelia") {
+            Ophelia.openPanel()
         } else if (id === "screenshot") {
             Quickshell.execDetached(qs.concat(["screenshot", "capture"]))
         } else if (id === "record") {
             Recorder.toggle()
+        } else if (id === "recordpanel") {
+            Recorder.openPanel()
+        } else if (id === "notifications") {
+            Notifications.showPanel()
         } else if (id === "layout") {
             Quickshell.execDetached(qs.concat(["layout", "toggle"]))
-        } else if (id === "focusnotch") {
-            FocusNotchState.show()
         } else if (id === "focusmode") {
             FocusMode.toggle()
         } else if (id === "nightlight") {
@@ -815,15 +817,15 @@ PanelWindow {
             AppLauncherState.hide()
             TrayService.show()
             return
-        } else if (r.kind === "luma") {
+        } else if (r.kind === "ophelia") {
             Sounds.play("launch")
             AppLauncherState.hide()
             if (r.value !== "") {
-                Luma.ask(r.value)
+                Ophelia.ask(r.value)
                 if (!shiftPressed)
-                    Luma.openPanel()
+                    Ophelia.openPanel()
             } else {
-                Luma.openPanel()
+                Ophelia.openPanel()
             }
             return
         } else if (r.kind === "plannerAdd") {
@@ -1055,7 +1057,7 @@ PanelWindow {
 
                     Text {
                         anchors.centerIn: parent
-                        visible: !root.isLuma || root.browsing
+                        visible: !root.isOphelia || root.browsing
                         text: root.modeGlyph
                         color: root.modeBadge !== "" ? Theme.accent : Theme.fgFaint
                         font.family: Theme.fontFamily
@@ -1063,13 +1065,13 @@ PanelWindow {
                         Behavior on color { ColorAnimation { duration: 110 } }
                     }
 
-                    LumaSpark {
+                    OpheliaSpark {
                         anchors.centerIn: parent
-                        visible: root.isLuma && !root.browsing
+                        visible: root.isOphelia && !root.browsing
                         size: 14
-                        thinking: Luma.busy
-                        ready: !Luma.busy && Luma.result !== null && Luma.error === ""
-                        errored: !Luma.busy && Luma.error !== ""
+                        thinking: Ophelia.busy
+                        ready: !Ophelia.busy && Ophelia.result !== null && Ophelia.error === ""
+                        errored: !Ophelia.busy && Ophelia.error !== ""
                     }
                 }
 

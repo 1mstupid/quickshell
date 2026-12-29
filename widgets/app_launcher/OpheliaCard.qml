@@ -1,6 +1,6 @@
 import QtQuick
 import "../../services"
-import "../../services/LumaParse.js" as LumaParse
+import "../../services/OpheliaParse.js" as OpheliaParse
 import "../common"
 
 // Inline card rendered inside AppLauncher whenever the query starts with `?`.
@@ -25,13 +25,13 @@ Item {
     signal retryRequested()
     signal starterPicked(string text)
 
-    readonly property var res: Luma.result
-    readonly property bool hasResult: !Luma.busy && res !== null
-    readonly property bool hasError: !Luma.busy && Luma.error !== ""
-    readonly property bool willAttachClip: LumaParse.needsClipboard(promptInput)
-    readonly property bool willAttachWindows: LumaParse.needsWindows(promptInput)
-    readonly property bool willAttachFiles: UserSettings.lumaFileTree && LumaParse.needsFiles(promptInput)
-    readonly property bool typingNewPrompt: promptInput !== "" && (Luma.busy || !hasResult || promptInput !== Luma.prompt)
+    readonly property var res: Ophelia.result
+    readonly property bool hasResult: !Ophelia.busy && res !== null
+    readonly property bool hasError: !Ophelia.busy && Ophelia.error !== ""
+    readonly property bool willAttachClip: OpheliaParse.needsClipboard(promptInput)
+    readonly property bool willAttachWindows: OpheliaParse.needsWindows(promptInput)
+    readonly property bool willAttachFiles: UserSettings.opheliaFileTree && OpheliaParse.needsFiles(promptInput)
+    readonly property bool typingNewPrompt: promptInput !== "" && (Ophelia.busy || !hasResult || promptInput !== Ophelia.prompt)
 
     readonly property color softSurface: Qt.alpha(Theme.fg, 0.06)
     readonly property color softBorder: Qt.alpha(Theme.fg, 0.12)
@@ -49,7 +49,7 @@ Item {
 
     // Reset scroll position whenever a new answer arrives.
     Connections {
-        target: Luma
+        target: Ophelia
         function onResultChanged() { bodyFlick.contentY = 0 }
     }
 
@@ -116,7 +116,7 @@ Item {
 
             // ── 1. Thinking state ──────────────────────────────────────────
             Column {
-                visible: Luma.busy
+                visible: Ophelia.busy
                 width: parent.width
                 spacing: 8
 
@@ -124,33 +124,35 @@ Item {
                     width: parent.width
                     spacing: 10
 
-                    LumaSpark {
+                    OpheliaSpark {
                         anchors.verticalCenter: parent.verticalCenter
-                        size: 16
-                        thinking: true
+                        size: 18
+                        runningStep: Ophelia.runningStep
+                        thinking: !Ophelia.runningStep
                     }
 
-                    Text {
+                    ShimmerText {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "Thinking"
-                        font.family: Theme.fontFamilySans
-                        font.pixelSize: Theme.fs(13)
-                        font.weight: Font.Medium
+                        text: Ophelia.runningStep ? "Working" : "Thinking"
+                        fontFamily: Theme.fontFamilySans
+                        pixelSize: Theme.fs(13)
+                        fontWeight: Font.Medium
+                        shimmering: true
                         color: Theme.fg
                     }
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: Luma.elapsedSec > 0 ? (Luma.elapsedSec + "s") : ""
+                        text: Ophelia.elapsedSec > 0 ? (Ophelia.elapsedSec + "s") : ""
                         font.family: Theme.fontFamilyNum
                         font.pixelSize: Theme.fs(11)
                         color: Qt.alpha(Theme.fg, 0.45)
                     }
 
                     Text {
-                        visible: Luma.activeModel !== ""
+                        visible: Ophelia.activeModel !== ""
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "· " + Luma.activeModel
+                        text: "· " + Ophelia.activeModel
                         font.family: Theme.fontFamilyAlt
                         font.pixelSize: Theme.fs(10)
                         color: Qt.alpha(Theme.fg, 0.35)
@@ -159,8 +161,8 @@ Item {
 
                 Text {
                     width: parent.width
-                    visible: Luma.prompt !== ""
-                    text: Luma.prompt
+                    visible: Ophelia.prompt !== ""
+                    text: Ophelia.prompt
                     textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
                     maximumLineCount: 2
@@ -178,7 +180,7 @@ Item {
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "Esc hides — Luma finishes in background"
+                        text: "Esc hides — Ophelia finishes in background"
                         font.family: Theme.fontFamilyAlt
                         font.pixelSize: Theme.fs(10)
                         color: Qt.alpha(Theme.fg, 0.4)
@@ -194,14 +196,14 @@ Item {
 
                 Row {
                     spacing: 8
-                    LumaSpark {
+                    OpheliaSpark {
                         anchors.verticalCenter: parent.verticalCenter
                         size: 14
                         errored: true
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "Luma couldn't finish"
+                        text: "Ophelia couldn't finish"
                         font.family: Theme.fontFamilySans
                         font.pixelSize: Theme.fs(13)
                         font.weight: Font.Medium
@@ -211,7 +213,7 @@ Item {
 
                 Text {
                     width: parent.width
-                    text: Luma.error
+                    text: Ophelia.error
                     textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
                     font.family: Theme.fontFamily
@@ -220,7 +222,7 @@ Item {
                 }
 
                 ActionChip {
-                    visible: Luma.prompt !== ""
+                    visible: Ophelia.prompt !== ""
                     label: "↵ Retry"
                     primary: true
                     onClicked: root.retryRequested()
@@ -238,7 +240,7 @@ Item {
                     width: parent.width
                     spacing: 8
 
-                    LumaSpark {
+                    OpheliaSpark {
                         anchors.verticalCenter: parent.verticalCenter
                         size: 13
                         ready: true
@@ -262,17 +264,17 @@ Item {
                         implicitWidth: kindBadgeText.implicitWidth + 12
                         implicitHeight: 20
                         radius: Theme.full(height)
-                        color: Luma.applied ? root.accentFill : Qt.alpha(Theme.fg, 0.08)
+                        color: Ophelia.applied ? root.accentFill : Qt.alpha(Theme.fg, 0.08)
 
                         Text {
                             id: kindBadgeText
                             anchors.centerIn: parent
                             text: root.feedback !== "" ? root.feedback
-                                : (Luma.applied ? "Applied ✓" : root.kindLabel(root.res?.kind))
+                                : (Ophelia.applied ? "Applied ✓" : root.kindLabel(root.res?.kind))
                             textFormat: Text.PlainText
                             font.family: Theme.fontFamilyAlt
                             font.pixelSize: Theme.fs(10)
-                            color: (Luma.applied || root.feedback !== "") ? Theme.primary : Qt.alpha(Theme.fg, 0.65)
+                            color: (Ophelia.applied || root.feedback !== "") ? Theme.primary : Qt.alpha(Theme.fg, 0.65)
                         }
                     }
                 }
@@ -380,10 +382,10 @@ Item {
 
                                         Text {
                                             anchors.verticalCenter: parent.verticalCenter
-                                            text: Luma.applied ? "󰄲" : "󰄱"
+                                            text: Ophelia.applied ? "󰄲" : "󰄱"
                                             font.family: Theme.fontFamily
                                             font.pixelSize: Theme.iconSm
-                                            color: Luma.applied ? Theme.primary : Qt.alpha(Theme.fg, 0.55)
+                                            color: Ophelia.applied ? Theme.primary : Qt.alpha(Theme.fg, 0.55)
                                         }
 
                                         Text {
@@ -439,10 +441,10 @@ Item {
 
                                         Text {
                                             anchors.verticalCenter: parent.verticalCenter
-                                            text: Luma.applied ? "󰄬" : "󰖯"
+                                            text: Ophelia.applied ? "󰄬" : "󰖯"
                                             font.family: Theme.fontFamily
                                             font.pixelSize: Theme.iconSm
-                                            color: Luma.applied ? Theme.primary : Theme.accent
+                                            color: Ophelia.applied ? Theme.primary : Theme.accent
                                         }
 
                                         Text {
@@ -489,10 +491,10 @@ Item {
 
                                         Text {
                                             anchors.verticalCenter: parent.verticalCenter
-                                            text: Luma.applied ? "󰄬" : "󰔡"
+                                            text: Ophelia.applied ? "󰄬" : "󰔡"
                                             font.family: Theme.fontFamily
                                             font.pixelSize: Theme.iconSm
-                                            color: Luma.applied ? Theme.primary : Theme.accent
+                                            color: Ophelia.applied ? Theme.primary : Theme.accent
                                         }
 
                                         Text {
@@ -536,28 +538,28 @@ Item {
                     }
                     ActionChip {
                         visible: root.res?.kind === "todo"
-                        label: Luma.applied ? "✓ Added" : "↵ Add to todo.md"
-                        primary: !root.typingNewPrompt && !Luma.applied
-                        dimmed: Luma.applied
+                        label: Ophelia.applied ? "✓ Added" : "↵ Add to todo.md"
+                        primary: !root.typingNewPrompt && !Ophelia.applied
+                        dimmed: Ophelia.applied
                         onClicked: root.applyTodosRequested()
                     }
                     ActionChip {
                         visible: root.res?.kind === "workspaces"
-                        label: Luma.applied ? "✓ Applied" : "↵ Apply moves"
-                        primary: !root.typingNewPrompt && !Luma.applied
-                        dimmed: Luma.applied
+                        label: Ophelia.applied ? "✓ Applied" : "↵ Apply moves"
+                        primary: !root.typingNewPrompt && !Ophelia.applied
+                        dimmed: Ophelia.applied
                         onClicked: root.applyWorkspacesRequested()
                     }
                     ActionChip {
                         visible: root.res?.kind === "action"
-                        label: Luma.applied ? "✓ Applied" : "↵ Run toggle"
-                        primary: !root.typingNewPrompt && !Luma.applied
-                        dimmed: Luma.applied
+                        label: Ophelia.applied ? "✓ Applied" : "↵ Run toggle"
+                        primary: !root.typingNewPrompt && !Ophelia.applied
+                        dimmed: Ophelia.applied
                         onClicked: root.applyActionsRequested()
                     }
                     ActionChip {
-                        visible: Luma.canUndo
-                        label: "^z " + Luma.undoLabel
+                        visible: Ophelia.canUndo
+                        label: "^z " + Ophelia.undoLabel
                         onClicked: root.undoRequested()
                     }
                     ActionChip {
@@ -570,19 +572,19 @@ Item {
 
             // ── 4. Idle / prompt guide state ───────────────────────────────
             Column {
-                visible: !Luma.busy && !root.hasResult && !root.hasError
+                visible: !Ophelia.busy && !root.hasResult && !root.hasError
                 width: parent.width
                 spacing: 8
 
                 Row {
                     spacing: 8
-                    LumaSpark {
+                    OpheliaSpark {
                         anchors.verticalCenter: parent.verticalCenter
                         size: 13
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: root.promptInput !== "" ? "Press ↵ to ask Luma" : "Ask Luma anything"
+                        text: root.promptInput !== "" ? "Press ↵ to ask Ophelia" : "Ask Ophelia anything"
                         font.family: Theme.fontFamilySans
                         font.pixelSize: Theme.fs(13)
                         font.weight: Font.Medium
@@ -590,7 +592,7 @@ Item {
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: Luma.activeModel !== "" ? ("· " + Luma.activeModel) : "· cli default"
+                        text: Ophelia.activeModel !== "" ? ("· " + Ophelia.activeModel) : "· cli default"
                         font.family: Theme.fontFamilyAlt
                         font.pixelSize: Theme.fs(10)
                         color: Qt.alpha(Theme.fg, 0.38)
@@ -599,7 +601,7 @@ Item {
 
                 // Live context attachment badges when the prompt triggers @clip, file tree, or workspace snapshot
                 Flow {
-                    visible: root.willAttachClip || root.willAttachWindows || root.willAttachFiles || Luma.canUndo
+                    visible: root.willAttachClip || root.willAttachWindows || root.willAttachFiles || Ophelia.canUndo
                     width: parent.width
                     spacing: 6
 
@@ -622,8 +624,8 @@ Item {
                         dimmed: true
                     }
                     ActionChip {
-                        visible: Luma.canUndo
-                        label: "^z " + Luma.undoLabel
+                        visible: Ophelia.canUndo
+                        label: "^z " + Ophelia.undoLabel
                         onClicked: root.undoRequested()
                     }
                 }

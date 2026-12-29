@@ -52,10 +52,6 @@ PanelWindow {
     property real t: 0
 
     function openPanel() {
-        if (FocusMode.active) {
-            Planner.hide()
-            return
-        }
         if (!PillState.claim("planner"))
             return
         Sounds.play("open")
@@ -132,14 +128,6 @@ PanelWindow {
         }
         function onLockingChanged() {
             if (PillState.locking && root.visible)
-                Planner.hide()
-        }
-    }
-
-    Connections {
-        target: FocusMode
-        function onActiveChanged() {
-            if (FocusMode.active && root.visible)
                 Planner.hide()
         }
     }

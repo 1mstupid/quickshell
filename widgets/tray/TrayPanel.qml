@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Wayland
 import "../../services"
 import "../common"
-import "../focus_notch/TraySort.js" as TraySort
+import "TraySort.js" as TraySort
 import "../wallpaper/Fuzzy.js" as Fuzzy
 
 // Standalone edge-attached Tray panel (`qs ipc call tray toggle`), positioned via
@@ -84,13 +84,14 @@ PanelWindow {
     property var selectedMap: ({})
     property int selectAnchor: -1
 
-    // Inline popovers: "" | "add" | "send"
+    // Inline popovers: "" | "add" | "send" | "taildrop"
     property string popover: ""
     property string addMode: "folder"      // "folder" | "shelf"
     property int addSuggestIndex: 0
     property bool addSuggestPicked: false
     property int sendTargetIndex: 0
     property bool sendMoveMode: false
+    property int taildropIndex: 0
 
     // Two-tap destructive arming (trash real files / unpin folder / delete shelf)
     property string armedKind: ""          // "" | "trash" | "card"
@@ -284,6 +285,8 @@ PanelWindow {
         }
         Sounds.play("open")
         disarm()
+        const wantTaildrop = TrayService.taildropRequested
+        TrayService.taildropRequested = false
         popover = ""
         searchInput.text = ""
         searchQuery = ""
@@ -292,7 +295,10 @@ PanelWindow {
         morph.from = root.t
         morph.to = 1
         morph.start()
-        Qt.callLater(() => keyHost.forceActiveFocus())
+        if (wantTaildrop)
+            openTaildropPopover()
+        else
+            Qt.callLater(() => keyHost.forceActiveFocus())
     }
 
     function closePanel() {
@@ -337,6 +343,12 @@ PanelWindow {
             else
                 root.closePanel()
         }
+        function onTaildropRequestedChanged() {
+            if (TrayService.taildropRequested && root.visible) {
+                TrayService.taildropRequested = false
+                root.openTaildropPopover()
+            }
+        }
         function onPinnedChanged() {
             if (!root.visible)
                 return
@@ -373,14 +385,6 @@ PanelWindow {
         }
         function onLockingChanged() {
             if (PillState.locking && root.visible)
-                TrayService.hide()
-        }
-    }
-
-    Connections {
-        target: FocusMode
-        function onActiveChanged() {
-            if (FocusMode.active && root.visible)
                 TrayService.hide()
         }
     }
@@ -607,6 +611,19 @@ PanelWindow {
         Qt.callLater(() => sendKeyHost.forceActiveFocus())
     }
 
+    function openTaildropPopover() {
+        disarm()
+        ShareService.refreshTargets()
+        taildropIndex = Math.max(0, Math.min(taildropIndex, Math.max(0, ShareService.queuedFiles.length - 1)))
+        popover = "taildrop"
+        Sounds.play("open")
+        Qt.callLater(() => taildropKeyHost.forceActiveFocus())
+    }
+
+    function openTaildropPicker() {
+        Quickshell.execDetached([Quickshell.shellDir + "/lumin-share-picker"])
+    }
+
     function closePopover() {
         popover = ""
         TrayService.clearDirCompletions()
@@ -726,12 +743,11 @@ PanelWindow {
 
     function triggerTaildrop() {
         const paths = actionPaths()
-        if (paths.length === 0) {
-            showStatus("Nothing to send to Taildrop", false)
-            return
+        if (paths.length > 0) {
+            TrayService.sendToTaildrop(paths, false)
+            clearSelection()
         }
-        TrayService.sendToTaildrop(paths, true)
-        clearSelection()
+        openTaildropPopover()
     }
 
     function triggerRemoveOrTrash() {
@@ -1448,6 +1464,55 @@ PanelWindow {
                                 color: Theme.fgFaint
                                 font.family: Theme.fontFamilySans
                                 font.pixelSize: Theme.fs(11)
+                            }
+                        }
+
+                        // Taildrop queue trigger pill (shows count when files are staged)
+                        Rectangle {
+                            id: tdBarBtn
+                            anchors.verticalCenter: parent.verticalCenter
+                            height: 26
+                            width: ShareService.queuedFiles.length > 0 ? tdBarRow.implicitWidth + 14 : 26
+                            radius: Theme.full(height)
+                            color: ShareService.queuedFiles.length > 0
+                                ? Qt.alpha(Theme.accent, tdBarMa.containsMouse ? 0.24 : 0.16)
+                                : (tdBarMa.containsMouse ? Theme.surfaceHover : Theme.surfaceElevated)
+                            border.width: Theme.bw(1)
+                            border.color: ShareService.queuedFiles.length > 0
+                                ? Qt.alpha(Theme.accent, 0.55) : Theme.surfaceBorder
+                            Behavior on color { ColorAnimation { duration: 100 } }
+
+                            Row {
+                                id: tdBarRow
+                                anchors.centerIn: parent
+                                spacing: 4
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "󰈔"
+                                    color: ShareService.queuedFiles.length > 0 ? Theme.accent : Theme.fgMuted
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fs(12)
+                                }
+                                Text {
+                                    visible: ShareService.queuedFiles.length > 0
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: String(ShareService.queuedFiles.length)
+                                    color: Theme.fg
+                                    font.family: Theme.fontFamilyNum
+                                    font.pixelSize: Theme.fs(10)
+                                    font.weight: Font.DemiBold
+                                }
+                            }
+
+                            MouseArea {
+                                id: tdBarMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.openTaildropPopover()
+                                Accessible.role: Accessible.Button
+                                Accessible.name: "Taildrop queue"
                             }
                         }
 
@@ -2474,6 +2539,385 @@ PanelWindow {
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: mouse => root.executeSendToTarget(modelData, (mouse.modifiers & Qt.ShiftModifier) !== 0)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 5c. Inline Taildrop Queue & Peer Switcher Popover (`t`)
+                Rectangle {
+                    id: taildropPopover
+                    z: 25
+                    visible: root.popover === "taildrop"
+                    anchors.centerIn: parent
+                    width: Math.min(360, parent.width - 24)
+                    height: Math.min(parent.height - 24, tdCol.implicitHeight + 24)
+                    radius: Theme.r(16)
+                    color: Theme.surfaceBg
+                    border.width: Theme.bw(1)
+                    border.color: Theme.surfaceBorderStrong
+
+                    MouseArea { anchors.fill: parent }
+
+                    DropArea {
+                        anchors.fill: parent
+                        keys: ["text/uri-list"]
+                        onDropped: drop => {
+                            ShareService.addUrls(drop.urls)
+                            drop.accept(Qt.CopyAction)
+                        }
+                    }
+
+                    Connections {
+                        target: ShareService
+                        function onQueuedFilesChanged() {
+                            if (root.taildropIndex >= ShareService.queuedFiles.length)
+                                root.taildropIndex = Math.max(0, ShareService.queuedFiles.length - 1)
+                        }
+                    }
+
+                    Item {
+                        id: taildropKeyHost
+                        Keys.onPressed: event => {
+                            if (root.popover !== "taildrop")
+                                return
+                            const k = event.key
+                            const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+                            const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+                            const plain = !ctrl && !shift
+                            const n = ShareService.queuedFiles.length
+
+                            if (k === Qt.Key_Escape) {
+                                root.closePopover()
+                                event.accepted = true
+                                return
+                            }
+                            if (k === Qt.Key_Y && n > 0) {
+                                const f = ShareService.queuedFiles[Math.max(0, Math.min(n - 1, root.taildropIndex))]
+                                if (f) {
+                                    if (shift) TrayService.copyPaths([f])
+                                    else TrayService.copyFiles([f])
+                                }
+                                event.accepted = true
+                                return
+                            }
+                            if (!plain)
+                                return
+                            if (k === Qt.Key_A) {
+                                root.openTaildropPicker()
+                                event.accepted = true
+                            } else if (k === Qt.Key_T && ShareService.targets.length > 1) {
+                                ShareService.cycleTarget()
+                                Sounds.play("slide")
+                                event.accepted = true
+                            } else if (k === Qt.Key_C && n > 0 && !ShareService.sending && !ShareService.expanding) {
+                                ShareService.clearQueue()
+                                Sounds.play("slide")
+                                event.accepted = true
+                            } else if (k === Qt.Key_Down || k === Qt.Key_J) {
+                                if (n > 0)
+                                    root.taildropIndex = Math.min(n - 1, root.taildropIndex + 1)
+                                event.accepted = true
+                            } else if (k === Qt.Key_Up || k === Qt.Key_K) {
+                                if (n > 0)
+                                    root.taildropIndex = Math.max(0, root.taildropIndex - 1)
+                                event.accepted = true
+                            } else if ((k === Qt.Key_X || k === Qt.Key_Delete || k === Qt.Key_Backspace) && n > 0) {
+                                const f = ShareService.queuedFiles[Math.max(0, Math.min(n - 1, root.taildropIndex))]
+                                if (f) {
+                                    Sounds.play("slide")
+                                    ShareService.removeFile(f)
+                                }
+                                event.accepted = true
+                            } else if (k === Qt.Key_Return || k === Qt.Key_Enter) {
+                                if (!event.isAutoRepeat) {
+                                    if (n > 0 && !ShareService.sending && !ShareService.expanding && ShareService.selectedDevice !== "")
+                                        ShareService.send()
+                                    else if (n === 0)
+                                        root.openTaildropPicker()
+                                }
+                                event.accepted = true
+                            }
+                        }
+                    }
+
+                    Column {
+                        id: tdCol
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: 12
+                        spacing: 8
+
+                        // Header: Taildrop title, target peer switcher, and add-file button
+                        Item {
+                            width: parent.width
+                            height: 24
+
+                            Row {
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 6
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "󰈔"
+                                    color: Theme.accent
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.iconSm
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "Taildrop"
+                                    color: Theme.fg
+                                    font.family: Theme.fontFamilySans
+                                    font.pixelSize: Theme.fs(12)
+                                    font.weight: Font.DemiBold
+                                }
+                            }
+
+                            Row {
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 6
+
+                                Rectangle {
+                                    visible: ShareService.selectedDevice !== ""
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    height: 22
+                                    width: Math.min(164, tdPeerRow.implicitWidth + 14)
+                                    radius: Theme.full(height)
+                                    color: tdPeerMa.containsMouse && ShareService.targets.length > 1
+                                        ? Theme.surfaceHover : Theme.surfaceElevated
+                                    border.width: Theme.bw(1)
+                                    border.color: Theme.surfaceBorder
+
+                                    Row {
+                                        id: tdPeerRow
+                                        anchors.centerIn: parent
+                                        spacing: 5
+
+                                        Rectangle {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 6
+                                            height: 6
+                                            radius: Theme.full(width)
+                                            color: ShareService.selectedTarget && ShareService.selectedTarget.online
+                                                ? Theme.green : Theme.disabled
+                                        }
+                                        Text {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: Math.min(134, implicitWidth)
+                                            elide: Text.ElideRight
+                                            text: ShareService.selectedTargetLabel
+                                            color: Theme.fg
+                                            font.family: Theme.fontFamilySans
+                                            font.pixelSize: Theme.fs(10)
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: tdPeerMa
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: ShareService.targets.length > 1 ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                        onClicked: ShareService.cycleTarget()
+                                    }
+                                }
+
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 22
+                                    height: 22
+                                    radius: Theme.full(width)
+                                    color: tdAddMa.containsMouse ? Theme.surfaceHover : Theme.surfaceElevated
+                                    border.width: Theme.bw(1)
+                                    border.color: Theme.surfaceBorder
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: "󰐕"
+                                        color: Theme.fg
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Theme.fs(11)
+                                    }
+                                    MouseArea {
+                                        id: tdAddMa
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.openTaildropPicker()
+                                    }
+                                }
+                            }
+                        }
+
+                        // Queued files list
+                        Item {
+                            width: parent.width
+                            height: ShareService.queuedFiles.length === 0
+                                ? 44
+                                : Math.min(132, ShareService.queuedFiles.length * 32)
+
+                            Text {
+                                visible: ShareService.queuedFiles.length === 0
+                                anchors.centerIn: parent
+                                text: "Drop files here or click +"
+                                color: Theme.fgFaint
+                                font.family: Theme.fontFamilySans
+                                font.pixelSize: Theme.fs(11)
+                            }
+
+                            ListView {
+                                visible: ShareService.queuedFiles.length > 0
+                                anchors.fill: parent
+                                clip: true
+                                spacing: 4
+                                boundsBehavior: Flickable.StopAtBounds
+                                model: ShareService.queuedFiles
+
+                                delegate: Rectangle {
+                                    id: tdRow
+                                    required property string modelData
+                                    required property int index
+                                    readonly property bool sel: root.taildropIndex === index
+
+                                    width: ListView.view.width
+                                    height: 28
+                                    radius: Theme.r(8)
+                                    color: sel ? Qt.alpha(Theme.accent, 0.16)
+                                        : tdRowMa.containsMouse ? Theme.surfaceHover : Theme.surfaceElevated
+                                    border.width: sel ? Theme.bw(1) : 0
+                                    border.color: Theme.accent
+
+                                    MouseArea {
+                                        id: tdRowMa
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        onClicked: root.taildropIndex = tdRow.index
+                                    }
+
+                                    Text {
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 10
+                                        anchors.right: tdRem.left
+                                        anchors.rightMargin: 6
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: tdRow.modelData.split("/").pop()
+                                        textFormat: Text.PlainText
+                                        elide: Text.ElideMiddle
+                                        color: Theme.fg
+                                        font.family: Theme.fontFamilySans
+                                        font.pixelSize: Theme.fs(11)
+                                    }
+
+                                    Text {
+                                        id: tdRem
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: 8
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: "󰅖"
+                                        color: tdRemMa.containsMouse ? Theme.alert : Theme.fgFaint
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Theme.fs(11)
+
+                                        MouseArea {
+                                            id: tdRemMa
+                                            anchors.fill: parent
+                                            anchors.margins: -4
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: ShareService.removeFile(tdRow.modelData)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Footer: status + Clear / Send actions
+                        Item {
+                            width: parent.width
+                            height: 28
+
+                            Text {
+                                anchors.left: parent.left
+                                anchors.right: tdActions.left
+                                anchors.rightMargin: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                elide: Text.ElideRight
+                                text: ShareService.expanding ? "Preparing files…"
+                                    : ShareService.sending ? "Sending…"
+                                    : ShareService.selectedDevice === "" ? "No Taildrop peer"
+                                    : ShareService.lastError !== "" ? ShareService.lastError
+                                    : ShareService.queuedFiles.length > 0
+                                        ? ShareService.totalFileCount + " files (" + ShareService.formatSize(ShareService.totalSize) + ")"
+                                    : ""
+                                color: ShareService.lastError !== "" ? Theme.alert : Theme.fgFaint
+                                font.family: Theme.fontFamilySans
+                                font.pixelSize: Theme.fs(10.5)
+                            }
+
+                            Row {
+                                id: tdActions
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 6
+                                visible: ShareService.queuedFiles.length > 0
+
+                                Rectangle {
+                                    height: 26
+                                    width: tdClearLbl.implicitWidth + 18
+                                    radius: Theme.full(height)
+                                    color: tdClearMa.containsMouse ? Theme.surfaceHover : Theme.surfaceElevated
+                                    border.width: Theme.bw(1)
+                                    border.color: Theme.surfaceBorder
+                                    opacity: (!ShareService.sending && !ShareService.expanding) ? 1 : 0.45
+
+                                    Text {
+                                        id: tdClearLbl
+                                        anchors.centerIn: parent
+                                        text: "Clear"
+                                        color: Theme.fgMuted
+                                        font.family: Theme.fontFamilySans
+                                        font.pixelSize: Theme.fs(11)
+                                    }
+                                    MouseArea {
+                                        id: tdClearMa
+                                        anchors.fill: parent
+                                        enabled: !ShareService.sending && !ShareService.expanding
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: ShareService.clearQueue()
+                                    }
+                                }
+
+                                Rectangle {
+                                    readonly property bool canSend: !ShareService.sending && !ShareService.expanding && ShareService.selectedDevice !== ""
+                                    height: 26
+                                    width: tdSendLbl.implicitWidth + 20
+                                    radius: Theme.full(height)
+                                    color: canSend
+                                        ? (tdSendMa.containsMouse ? Qt.alpha(Theme.accent, 0.9) : Theme.accent)
+                                        : Qt.alpha(Theme.fg, 0.14)
+
+                                    Text {
+                                        id: tdSendLbl
+                                        anchors.centerIn: parent
+                                        text: "Send"
+                                        color: parent.canSend ? Theme.onAccent : Theme.fgMuted
+                                        font.family: Theme.fontFamilySans
+                                        font.pixelSize: Theme.fs(11)
+                                        font.weight: Font.DemiBold
+                                    }
+                                    MouseArea {
+                                        id: tdSendMa
+                                        anchors.fill: parent
+                                        enabled: parent.canSend
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: ShareService.send()
+                                    }
                                 }
                             }
                         }

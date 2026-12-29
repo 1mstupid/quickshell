@@ -1,7 +1,7 @@
 .pragma library
 
 // Pure JS prompt builder, agy JSON response parser, and safe Hyprland Lua move
-// generator for Luma (`services/Luma.qml`). Free of QML types so it can be
+// generator for Ophelia (`services/Ophelia.qml`). Free of QML types so it can be
 // inspected and tested directly with plain `node`.
 
 // Matches prompts that ask to organize, move, or set up windows/workspaces.
@@ -274,7 +274,7 @@ function formatStudyContext(opts) {
     return parts.join("\n\n")
 }
 
-// Matches prompts asking Luma to look at what is currently visible on screen.
+// Matches prompts asking Ophelia to look at what is currently visible on screen.
 const SCREEN_RE = /\b(my\s+screen|on\s+(?:the\s+|my\s+)?screen|look\s+at\s+(?:this|my\s+screen|what'?s\s+on)|what'?s\s+on\s+(?:my\s+)?screen|see\s+my\s+screen|read\s+(?:my\s+)?screen|check\s+(?:my\s+)?screen|visible\s+on\s+screen|na\s+(?:minha\s+)?tela|olh[ae]\s+(?:a\s+|minha\s+)?tela)\b|(?:^|\s)@screen(?:shot)?\b/i
 
 // Returns true when the prompt should include a live snapshot of the focused screen.
@@ -393,7 +393,7 @@ function fmtTokens(n) {
     return String(v)
 }
 
-// Parses `~/.local/xdg/config/luma-context.md` checklist lines into pin objects:
+// Parses `~/.local/xdg/config/ophelia-context.md` checklist lines into pin objects:
 //   - [x] Active pin   -> { text: "Active pin", enabled: true }
 //   - [ ] Paused pin   -> { text: "Paused pin", enabled: false }
 function parsePins(markdown) {
@@ -411,8 +411,8 @@ function parsePins(markdown) {
 // Serializes pin objects back to clean plain markdown editable in nvim.
 function serializePins(pins) {
     if (!Array.isArray(pins) || pins.length === 0)
-        return "# Luma Pinned Context\n\n"
-    const lines = ["# Luma Pinned Context", ""]
+        return "# Ophelia Pinned Context\n\n"
+    const lines = ["# Ophelia Pinned Context", ""]
     for (const p of pins) {
         if (!p || typeof p.text !== "string" || p.text.trim() === "")
             continue
@@ -546,7 +546,7 @@ function computeContextStats(opts) {
     }
 }
 
-// Builds a compact prompt asking Luma to distill old turns into one short pinned summary.
+// Builds a compact prompt asking Ophelia to distill old turns into one short pinned summary.
 function buildCompactPrompt(turns) {
     const lines = [
         "Summarize the following assistant session turns into ONE concise memory note (3-5 short bullets, max 420 characters total).",
@@ -581,22 +581,22 @@ function renderStyledText(raw, accentHex) {
     return s
 }
 
-// Default template written to `~/.local/xdg/config/luma-commands.txt` when initialized.
-// Controls ONLY commands Luma is allowed to auto-run when you ask it to execute something
-// (kind "run" or @run). Commands Luma writes for you to run yourself (kind "command" or @cmd)
+// Default template written to `~/.local/xdg/config/ophelia-commands.txt` when initialized.
+// Controls ONLY commands Ophelia is allowed to auto-run when you ask it to execute something
+// (kind "run" or @run). Commands Ophelia writes for you to run yourself (kind "command" or @cmd)
 // are never auto-run or blocked by this policy.
 // `+ prefix` whitelists auto-run; `- prefix` blacklists a command; `- -flag` blacklists a flag anywhere.
 function defaultCommandPolicyText() {
     return [
-        "# Luma shell command policy (~/.local/xdg/config/luma-commands.txt)",
-        "# Applies ONLY when you ask Luma to execute a command (kind \"run\" or @run).",
-        "# Commands Luma suggests for YOU to run (kind \"command\" or @cmd) are never auto-run or blocked.",
-        "# + <prefix> : allow Luma to auto-run without confirmation (single simple commands only)",
-        "# - <prefix> : block a command from Luma execution (always wins over whitelist)",
+        "# Ophelia shell command policy (~/.local/xdg/config/ophelia-commands.txt)",
+        "# Applies ONLY when you ask Ophelia to execute a command (kind \"run\" or @run).",
+        "# Commands Ophelia suggests for YOU to run (kind \"command\" or @cmd) are never auto-run or blocked.",
+        "# + <prefix> : allow Ophelia to auto-run without confirmation (single simple commands only)",
+        "# - <prefix> : block a command from Ophelia execution (always wins over whitelist)",
         "# - -<flag>  : block a dangerous flag anywhere in the command (e.g. - -delete, - -exec, - -y)",
         "# Commands with pipes, chains, or redirects (|, ;, &&, ||, >, <, $(, `) ALWAYS require confirmation.",
         "",
-        "# ── Whitelist (commands Luma may auto-run) ───────────────────────────",
+        "# ── Whitelist (commands Ophelia may auto-run) ───────────────────────────",
         "+ fd",
         "+ find",
         "+ ffprobe",
@@ -614,8 +614,6 @@ function defaultCommandPolicyText() {
         "+ git status",
         "+ git log",
         "+ git diff",
-        "+ herdr-task report",
-        "+ /home/waltz/.local/bin/herdr-task report",
         "",
         "# ── Blacklist (always require confirmation) ──────────────────────────",
         "- rm",
@@ -663,7 +661,7 @@ function defaultCommandPolicyText() {
     ].join("\n")
 }
 
-// Parses `~/.local/xdg/config/luma-commands.txt` into `{ allow: [...], deny: [...] }`.
+// Parses `~/.local/xdg/config/ophelia-commands.txt` into `{ allow: [...], deny: [...] }`.
 // Also accepts a JSON object `{ "whitelist": [...], "blacklist": [...] }` if the user prefers JSON.
 function parseCommandPolicy(raw) {
     const allow = []
@@ -747,8 +745,8 @@ function evaluateCommandPolicy(command, policy) {
 }
 
 // Explicit user directives to force command intent:
-//   `@run` -> ask Luma to execute the command (still gated by luma-commands.txt policy)
-//   `@cmd` -> ask Luma for a command snippet for the user to run themselves (never auto-run)
+//   `@run` -> ask Ophelia to execute the command (still gated by ophelia-commands.txt policy)
+//   `@cmd` -> ask Ophelia for a command snippet for the user to run themselves (never auto-run)
 const RUN_TAG_RE = /(?:^|\s)@run(?=\s|$|[.,!?;:])/i
 const CMD_TAG_RE = /(?:^|\s)@cmd(?=\s|$|[.,!?;:])/i
 
@@ -762,14 +760,14 @@ function parseCommandDirective(prompt) {
     return ""
 }
 
-// Matches prompts clearly asking for a command snippet/how-to rather than asking Luma to run something.
+// Matches prompts clearly asking for a command snippet/how-to rather than asking Ophelia to run something.
 const SUGGEST_PROMPT_RE = /\b(how\s+(?:do\s+i|to|can\s+i)|what(?:'s|\s+is)\s+(?:the\s+)?command|give\s+me\s+(?:a|the)\s+command|show\s+me\s+(?:a|the)\s+command|command\s+(?:to|for)|one-?liner\s+(?:to|for)|syntax\s+(?:for|to)|example\s+command|como\s+(?:fa(?:ço|zer)|posso)|qual\s+(?:é\s+)?(?:o\s+)?comando|comando\s+para)\b/i
 
 // Matches placeholder tokens that indicate a template command meant for the user to edit before running.
 const PLACEHOLDER_TOKEN_RE = /<[a-zA-Z][a-zA-Z0-9_.:-]*>|\bYOUR_[A-Z0-9_]+\b|\bFILE_PATH\b|(?:^|[\s"'=])\/?path\/to\//i
 const PLACEHOLDER_IO_RE = /\b(?:input|output)\.(?:mp4|mkv|webm|mov|avi|mp3|wav|flac|m4a|ogg|pdf|png|jpe?g|webp|gif|txt|csv|json|zip|tar)\b/ig
 
-// Resolves whether a parsed `command` result is meant for Luma to execute (`true`)
+// Resolves whether a parsed `command` result is meant for Ophelia to execute (`true`)
 // or is a suggested command for the user to run themselves (`false`).
 // Defensively downgrades recipes and placeholder commands to suggest-only unless `@run` was given.
 function resolveCommandIntent(userPrompt, parsed) {
@@ -802,7 +800,7 @@ function luaEscape(s) {
 }
 
 // Builds the full prompt passed to `agy -p`. Instructs the model to return one
-// compact JSON object matching Luma's action schema so the launcher can render
+// compact JSON object matching Ophelia's action schema so the launcher can render
 // structured cards without executing anything automatically.
 function buildPrompt(userPrompt, ctx) {
     const c = ctx || {}
@@ -830,18 +828,18 @@ function buildPrompt(userPrompt, ctx) {
                 mediaFiles.push(mf.trim())
     }
     const toolRule = mediaFiles.length > 0
-        ? ("IMPORTANT: Call ONLY the `read_file` tool on each of these attached file path(s): " + mediaFiles.join(", ")
-            + ". Do NOT call any other tools, do NOT search the web, and do NOT run commands. After viewing them, respond with ONLY the JSON object.")
-        : "IMPORTANT: Do NOT call any tools, do NOT search the web, and do NOT inspect or read files. Answer immediately in a single turn."
+        ? ("IMPORTANT: You may use ONLY `read_file` on these exact attached file path(s): " + mediaFiles.join(", ")
+            + ", and `search_web` when you need up-to-date information from the web. Do NOT read URLs directly, do NOT run commands, do NOT write or edit files, and do NOT call any other tools. Respond with ONLY the JSON object.")
+        : "IMPORTANT: You may use ONLY `search_web` when you need up-to-date information from the web; otherwise answer immediately in a single turn. Do NOT read URLs directly, do NOT read/write/edit files, do NOT run commands, and do NOT call any other tools."
     const cmdDirective = parseCommandDirective(userPrompt)
     const lines = [
-        "You are Luma, a concise desktop assistant embedded in a Linux (NixOS + Hyprland) quick launcher for a student.",
+        "You are Ophelia, a concise desktop assistant embedded in a Linux (NixOS + Hyprland) quick launcher for a student.",
         toolRule,
         "Respond ONLY with a single raw JSON object (no markdown fences, no commentary outside the JSON).",
         "Pick the single best `kind` for the user's request:",
         '1. "answer": quick explanation, concept check, translation, or study question. ' + styleRule,
-        '2. "command": user wants a shell/CLI command snippet to copy, edit, or run THEMSELVES (recipes, syntax, "how do I...", "ffmpeg trim...", nix/git one-liners, or anything with placeholder arguments). Put the command in `command` and a 1-line explanation in `answer`. Luma will NOT run it.',
-        '3. "run": user is explicitly asking Luma to EXECUTE a shell command on their machine RIGHT NOW to inspect, search, or open something real (e.g. "check disk space", "open ~/notes.pdf", "run git status in ~/Projects/quickshell", "find pdfs in ~/Downloads", or prompts with `@run`). Put the exact single command with real paths in `command` and a 1-line description in `answer`. NEVER use "run" for how-to questions, recipes, or placeholder filenames.',
+        '2. "command": user wants a shell/CLI command snippet to copy, edit, or run THEMSELVES (recipes, syntax, "how do I...", "ffmpeg trim...", nix/git one-liners, or anything with placeholder arguments). Put the command in `command` and a 1-line explanation in `answer`. Ophelia will NOT run it.',
+        '3. "run": user is explicitly asking Ophelia to EXECUTE a shell command on their machine RIGHT NOW to inspect, search, or open something real (e.g. "check disk space", "open ~/notes.pdf", "run git status in ~/Projects/quickshell", "find pdfs in ~/Downloads", or prompts with `@run`). Put the exact single command with real paths in `command` and a 1-line description in `answer`. NEVER use "run" for how-to questions, recipes, or placeholder filenames.',
         '4. "planner": user wants to create or organize projects, goals, habits, milestones/phases, tasks/subtasks, or scheduled events in Lumin Planner. Populate `planner` (include only needed arrays):',
         '   - `projects`: [{"name":"Project Name","targetDate":"YYYY-MM-DD"|"","mode":"tasks|metric|hours","metricTarget":0,"metricUnit":"","notes":"","pin":false,"milestones":["Phase 1"]}] (use mode "hours" for hour goals like 40h, "metric" for numeric targets like 20 chapters, "tasks" by default; reuse an existing active project name to add phases/tasks to it).',
         '   - `goals`: [{"name":"Goal Name","kind":"numeric|countdown|linked","target":0,"current":0,"unit":"","startDate":"YYYY-MM-DD"|"","targetDate":"YYYY-MM-DD|MM-DD"|"","yearly":false,"projects":[],"habits":[],"notes":"","pin":false}] (use "numeric" for targets like 24 books, "countdown" for date spans or yearly MM-DD countdowns, "linked" to roll up projects/habits).',
@@ -854,10 +852,10 @@ function buildPrompt(userPrompt, ctx) {
         '{"kind":"answer|command|run|planner|workspaces|action","summary":"<=60 char title","answer":"short text","command":"","planner":{"projects":[],"goals":[],"habits":[],"tasks":[],"events":[]},"moves":[],"actions":[]}',
         "Rules: match the user's language; never invent window addresses; keep `summary` punchy for a desktop notification.",
         "Desktop workflow: this machine uses a Herdr (`hc`) Lead + warm-worker workflow backed by `~/Projects/tasks/<repo>/` (`herdr-task`).",
-        'To report a bug, regression, or visual audit finding to the Lead Agent (e.g. after `@watch` or `@screen`), use `"kind":"run"` with `/home/waltz/.local/bin/herdr-task report --repo quickshell --from luma "<concise title + repro/timestamps>"` (logs to the board and pings the live `role=lead` terminal via `hc send`).'
+        'To report a bug, regression, or visual audit finding to the Lead Agent (e.g. after `@watch` or `@screen`), use `"kind":"run"` with `/home/waltz/.local/bin/herdr-task report --repo quickshell --from ophelia "<concise title + repro/timestamps>"` (logs to the board and pings the live `role=lead` terminal via `hc send`).'
     ]
     if (cmdDirective === "run")
-        lines.push('Directive `@run` is present: if a shell command fulfills the request, use `"kind":"run"` (Luma will enforce the user\'s command policy before running).')
+        lines.push('Directive `@run` is present: if a shell command fulfills the request, use `"kind":"run"` (Ophelia will enforce the user\'s command policy before running).')
     else if (cmdDirective === "suggest")
         lines.push('Directive `@cmd` is present: return `"kind":"command"` for the user to run themselves; do NOT use `"kind":"run"`.')
 
@@ -924,6 +922,10 @@ function buildPrompt(userPrompt, ctx) {
         lines.push("Use the exact millisecond keystroke telemetry above (WPM, burst speed, IKI cadence, dwell time, key rollover %, hand alternation vs same-finger bigrams, per-finger timing, Shift-hand pairing, correction patterns, and hesitation pauses) together with the video. When asked about typing speed or technique, cite the concrete numbers, weak fingers, slow bigrams, and specific actionable drills to optimize typing speed.")
     }
 
+    if (typeof c.loopInstructions === "string" && c.loopInstructions.trim() !== "") {
+        lines.push(c.loopInstructions.trim())
+    }
+
     lines.push("User request:")
     lines.push(userPrompt)
     return lines.join("\n")
@@ -949,7 +951,7 @@ function buildVisionPrompt(imagePath, mode, customPrompt, style) {
     }
 
     return [
-        "You are Luma, a visual study helper inside a Linux desktop shell.",
+        "You are Ophelia, a visual study helper inside a Linux desktop shell.",
         "Call ONLY the `read_file` tool once on this exact image path: " + imagePath,
         "Do NOT call any other tools, do NOT search the web, and do NOT run commands.",
         "After viewing the image, respond ONLY with a single raw JSON object (no markdown fences, no text outside the JSON):",
@@ -957,6 +959,25 @@ function buildVisionPrompt(imagePath, mode, customPrompt, style) {
         "Task: " + taskRule,
         "Match the language used in the image or prompt."
     ].join("\n")
+}
+
+const AGY_SESSION_SETTINGS = JSON.stringify({
+    allowNonWorkspaceAccess: false,
+    permissions: { allow: [] }
+})
+
+// Builds the `agy -p` argv pinned to non-auto `plan` mode with session-only settings
+// that override any global `allowNonWorkspaceAccess` or `permissions.allow` rules.
+function buildAgyArgs(promptText, model) {
+    const args = [
+        "agy", "-p", String(promptText || ""),
+        "--mode", "plan",
+        "--settings", AGY_SESSION_SETTINGS,
+        "--output-format", "json"
+    ]
+    if (typeof model === "string" && model.trim() !== "")
+        args.push("--model", model.trim())
+    return args
 }
 
 // Extracts the model's text reply from `agy -p ... --output-format json` stdout.
@@ -1039,7 +1060,7 @@ function extractJsonObject(raw) {
 
 // Creates a short single-line title from arbitrary text when `summary` is absent.
 function fallbackSummary(text, fallback) {
-    const line = String(text || "").split("\n").map(l => l.trim()).find(Boolean) || fallback || "Luma"
+    const line = String(text || "").split("\n").map(l => l.trim()).find(Boolean) || fallback || "Ophelia"
     return line.length > 60 ? line.slice(0, 57) + "..." : line
 }
 
@@ -1285,7 +1306,7 @@ function parseResponse(rawText, validWindows, today) {
     }
 
     // Pick the final kind, downgrading to "answer" if an action payload came back empty.
-    // `"run"` normalizes to `kind: "command"` with `run: true` (subject to luma-commands.txt policy);
+    // `"run"` normalizes to `kind: "command"` with `run: true` (subject to ophelia-commands.txt policy);
     // `"command"` always keeps `run: false` (suggested for the user to run themselves).
     let kind = "answer"
     let run = false
@@ -1373,7 +1394,7 @@ function buildMoveLua(moves) {
         + "if ws then hl.dispatch(hl.dsp.window.move({window=w,workspace=ws,follow=false})) end end"
 }
 
-// Formats a clean notification preview body for a completed Luma response.
+// Formats a clean notification preview body for a completed Ophelia response.
 function notifyBody(res) {
     if (!res) return ""
     let body = ""
@@ -1452,10 +1473,10 @@ function pickFlashModel(stdout) {
     return flashes[0]
 }
 
-// Formats a Luma response as a standalone markdown note for the Journal vault.
+// Formats a Ophelia response as a standalone markdown note for the Journal vault.
 function formatVaultNote(prompt, res, timestamp) {
     const lines = [
-        "# " + (res?.summary || "Luma note"),
+        "# " + (res?.summary || "Ophelia note"),
         "",
         "> " + String(prompt || "").replace(/\n+/g, " "),
         ""

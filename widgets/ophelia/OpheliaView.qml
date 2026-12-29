@@ -3,11 +3,11 @@ import QtQuick.Layouts
 import Quickshell
 import "../../services"
 import "../../services/data"
-import "../../services/LumaParse.js" as LumaParse
+import "../../services/OpheliaParse.js" as OpheliaParse
 import "../common"
 
-// Shared Luma chat, Context Strip/Drawer, attachment tray, and auto-wrapping multiline
-// prompt view hosted by both the overlay `LumaPanel` and the detached `FloatingWindow`.
+// Shared Ophelia chat, Context Strip/Drawer, attachment tray, and auto-wrapping multiline
+// prompt view hosted by both the overlay `OpheliaPanel` and the detached `FloatingWindow`.
 Item {
     id: root
 
@@ -34,16 +34,16 @@ Item {
     readonly property color userFill: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.13)
 
     readonly property string draft: promptInput.text.trim()
-    readonly property bool willClip: LumaParse.needsClipboard(draft)
-    readonly property bool willFiles: UserSettings.lumaFileTree && LumaParse.needsFiles(draft)
-    readonly property bool willWindows: LumaParse.needsWindows(draft)
-    readonly property bool willScreen: UserSettings.lumaScreenVision && LumaParse.needsScreen(draft)
-    readonly property string cmdDirective: LumaParse.parseCommandDirective(draft)
+    readonly property bool willClip: OpheliaParse.needsClipboard(draft)
+    readonly property bool willFiles: UserSettings.opheliaFileTree && OpheliaParse.needsFiles(draft)
+    readonly property bool willWindows: OpheliaParse.needsWindows(draft)
+    readonly property bool willScreen: UserSettings.opheliaScreenVision && OpheliaParse.needsScreen(draft)
+    readonly property string cmdDirective: OpheliaParse.parseCommandDirective(draft)
     // Always included when enabled (in-memory & compact, no brittle keyword guessing).
-    readonly property bool willStudy: UserSettings.lumaStudyContext && Luma.studyContextTokens > 0
+    readonly property bool willStudy: UserSettings.opheliaStudyContext && Ophelia.studyContextTokens > 0
 
     // Reactive live context-window budget breakdown
-    readonly property var ctx: Luma.contextStats(draft, willClip, willFiles, willWindows, willScreen, willStudy)
+    readonly property var ctx: Ophelia.contextStats(draft, willClip, willFiles, willWindows, willScreen, willStudy)
     readonly property color budgetTint: ctx.ratio >= 0.85 ? Theme.alert : Theme.primary
 
     function flash(msg) {
@@ -57,20 +57,49 @@ Item {
     }
 
     function focusPrompt() {
-        if (promptInput.text !== Luma.draftText)
-            promptInput.text = Luma.draftText
+        if (promptInput.text !== Ophelia.draftText)
+            promptInput.text = Ophelia.draftText
         promptInput.cursorPosition = promptInput.text.length
         promptInput.forceActiveFocus()
         feed.positionViewAtEnd()
     }
 
+    function pendingConfirmEntry() {
+        if (Ophelia.busy || Ophelia.history.length === 0)
+            return null
+        const entry = Ophelia.history[Ophelia.history.length - 1]
+        if (entry && entry.result?.kind === "command" && !!entry.result.run
+                && entry.cmdPolicy === "confirm" && !entry.applied)
+            return entry
+        return null
+    }
+
+    function confirmPendingCommand() {
+        if (Ophelia.waitingForUser) {
+            const res = Ophelia.confirmActiveTask()
+            if (res.ok)
+                root.flash(res.kind === "step" ? "Running step…" : "Running…")
+            else if (res.reason === "blocked")
+                root.flash("Blocked by command policy")
+            return true
+        }
+        const entry = pendingConfirmEntry()
+        if (!entry)
+            return false
+        if ((Date.now() - (entry.createdMs || 0)) < 500)
+            return true
+        if (Ophelia.runEntryCommand(entry.result.command, entry.id))
+            root.flash("Running…")
+        return true
+    }
+
     function submitDraft() {
         const q = promptInput.text.trim()
-        if (q === "" && Luma.attachments.length === 0)
+        if (q === "" && Ophelia.attachments.length === 0)
             return
         promptInput.text = ""
-        Luma.draftText = ""
-        Luma.ask(q)
+        Ophelia.draftText = ""
+        Ophelia.ask(q)
         Qt.callLater(() => feed.positionViewAtEnd())
     }
 
@@ -82,6 +111,9 @@ Item {
     function kindBadgeLabel(entry) {
         if (entry.error) return "Error"
         if (entry.muted) return "Muted"
+        if (entry.limitReason) return "Limit"
+        if (entry.actInfo && Array.isArray(entry.actInfo.commands) && entry.actInfo.commands.length > 0)
+            return "Ran ✓"
         if (entry.result?.kind === "command") {
             if (entry.applied) return entry.cmdRanManually ? "Ran ✓" : "Auto-ran ✓"
             if (entry.result.run) {
@@ -105,8 +137,8 @@ Item {
     }
 
     Component.onCompleted: {
-        if (Luma.draftText !== "") {
-            promptInput.text = Luma.draftText
+        if (Ophelia.draftText !== "") {
+            promptInput.text = Ophelia.draftText
             promptInput.cursorPosition = promptInput.text.length
         }
     }
@@ -118,12 +150,16 @@ Item {
     }
 
     Connections {
-        target: Luma
+        target: Ophelia
         function onHistoryChanged() {
             Qt.callLater(() => feed.positionViewAtEnd())
         }
         function onBusyChanged() {
-            if (Luma.busy)
+            if (Ophelia.busy)
+                Qt.callLater(() => feed.positionViewAtEnd())
+        }
+        function onTaskRevisionChanged() {
+            if (Ophelia.busy || Ophelia.taskActive)
                 Qt.callLater(() => feed.positionViewAtEnd())
         }
         function onPastePlainText(text) {
@@ -133,6 +169,197 @@ Item {
         function onAttachmentNotice(msg) {
             if (root.activeHost && msg)
                 root.flash(msg)
+        }
+    }
+
+    // One quiet line per sandboxed step (shared by the live active card and finished history cards).
+    component StepLines: ColumnLayout {
+        id: stepList
+        property var steps: []
+        visible: Array.isArray(steps) && steps.length > 0
+        Layout.fillWidth: true
+        spacing: 3
+
+        Repeater {
+            model: Array.isArray(stepList.steps) ? stepList.steps : []
+
+            RowLayout {
+                id: stepRow
+                required property var modelData
+                Layout.fillWidth: true
+                spacing: 6
+
+                readonly property string st: stepRow.modelData.status || "done"
+                readonly property string metaLabel: st === "error"
+                    ? ("exit " + (stepRow.modelData.exitCode ?? 1))
+                    : stepRow.modelData.truncated
+                        ? "cut"
+                        : ((stepRow.modelData.durationMs || 0) >= 1000
+                            ? ((stepRow.modelData.durationMs / 1000).toFixed(1) + "s")
+                            : "")
+
+                Text {
+                    text: stepRow.st === "running" ? "󰑐"
+                        : stepRow.st === "error" ? "󰅖"
+                        : "󰄬"
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fs(10)
+                    color: stepRow.st === "running" ? Theme.accent
+                        : stepRow.st === "error" ? Qt.alpha(Theme.alert, 0.85)
+                        : Qt.alpha(Theme.primary, 0.8)
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: stepRow.modelData.reason || stepRow.modelData.command || ""
+                    textFormat: Text.PlainText
+                    maximumLineCount: 1
+                    elide: Text.ElideRight
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fs(10.5)
+                    color: Qt.alpha(Theme.fg, stepRow.st === "running" ? 0.86 : 0.56)
+                }
+
+                Text {
+                    visible: stepRow.metaLabel !== ""
+                    text: stepRow.metaLabel
+                    textFormat: Text.PlainText
+                    font.family: Theme.fontFamilyNum
+                    font.features: ({ "tnum": 1 })
+                    font.pixelSize: Theme.fs(9)
+                    color: stepRow.st === "error" ? Qt.alpha(Theme.alert, 0.8) : Qt.alpha(Theme.fg, 0.38)
+                }
+            }
+        }
+    }
+
+    // Full-command list for `act` confirmation and execution history (never truncates command text).
+    component ActCommandList: ColumnLayout {
+        id: actList
+        property var commands: []
+        visible: Array.isArray(commands) && commands.length > 0
+        Layout.fillWidth: true
+        spacing: 6
+
+        Repeater {
+            model: Array.isArray(actList.commands) ? actList.commands : []
+
+            Rectangle {
+                id: cmdCard
+                required property var modelData
+                required property int index
+
+                readonly property string st: cmdCard.modelData.status || "pending"
+                readonly property bool isBlocked: !!cmdCard.modelData.blocked || st === "blocked"
+                readonly property bool showHeader: (cmdCard.modelData.reason && cmdCard.modelData.reason !== "")
+                    || actList.commands.length > 1
+                    || st !== "pending"
+
+                Layout.fillWidth: true
+                radius: Theme.r(8)
+                color: root.wellSurface
+                border.width: root.edgeWidth
+                border.color: (isBlocked || st === "error") ? Qt.alpha(Theme.alert, 0.55)
+                    : (st === "running" || st === "done") ? Qt.alpha(Theme.primary, 0.5)
+                    : Qt.alpha(Theme.primary, 0.35)
+                implicitHeight: cmdCol.implicitHeight + 14 + 2 * border.width
+
+                ColumnLayout {
+                    id: cmdCol
+                    anchors {
+                        top: parent.top
+                        left: parent.left
+                        right: parent.right
+                        margins: 7 + cmdCard.border.width
+                    }
+                    spacing: 4
+
+                    RowLayout {
+                        visible: cmdCard.showHeader
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Text {
+                            text: cmdCard.isBlocked ? "󰂭"
+                                : cmdCard.st === "running" ? "󰑐"
+                                : cmdCard.st === "done" ? "󰄬"
+                                : cmdCard.st === "error" ? "󰅖"
+                                : cmdCard.st === "skipped" ? "󰒭"
+                                : "󰆍"
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(10)
+                            color: (cmdCard.isBlocked || cmdCard.st === "error") ? Theme.alert
+                                : (cmdCard.st === "done" || cmdCard.st === "running") ? Theme.primary
+                                : Qt.alpha(Theme.fg, 0.55)
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: (actList.commands.length > 1 ? ((cmdCard.index + 1) + ". ") : "")
+                                + (cmdCard.modelData.reason || "Command")
+                            textFormat: Text.PlainText
+                            maximumLineCount: 1
+                            elide: Text.ElideRight
+                            font.family: Theme.fontFamilySans
+                            font.pixelSize: Theme.fs(10.5)
+                            font.weight: Font.Medium
+                            color: Qt.alpha(Theme.fg, cmdCard.st === "skipped" ? 0.42 : 0.72)
+                        }
+
+                        Text {
+                            visible: cmdCard.st !== "pending"
+                            text: cmdCard.isBlocked ? "Blocked"
+                                : cmdCard.st === "running" ? "Running…"
+                                : cmdCard.st === "done" ? "Done"
+                                : cmdCard.st === "error" ? ("Exit " + (cmdCard.modelData.exitCode ?? 1))
+                                : "Skipped"
+                            textFormat: Text.PlainText
+                            font.family: Theme.fontFamilyAlt
+                            font.pixelSize: Theme.fs(9.5)
+                            color: (cmdCard.isBlocked || cmdCard.st === "error") ? Theme.alert
+                                : cmdCard.st === "done" ? Theme.primary
+                                : cmdCard.st === "running" ? Theme.accent
+                                : Qt.alpha(Theme.fg, 0.45)
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: "$ " + (cmdCard.modelData.command || "")
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WrapAnywhere
+                        lineHeight: 1.3
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(11.5)
+                        color: (cmdCard.isBlocked || cmdCard.st === "skipped")
+                            ? Qt.alpha(Theme.fg, 0.52)
+                            : Theme.fg
+                    }
+
+                    Text {
+                        visible: cmdCard.isBlocked && !!cmdCard.modelData.blockReason
+                        Layout.fillWidth: true
+                        text: "Blocked: " + (cmdCard.modelData.blockReason || "")
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                        font.family: Theme.fontFamilyAlt
+                        font.pixelSize: Theme.fs(10)
+                        color: Qt.alpha(Theme.alert, 0.88)
+                    }
+
+                    Text {
+                        visible: !!cmdCard.modelData.output && cmdCard.modelData.output.trim() !== ""
+                        Layout.fillWidth: true
+                        text: (cmdCard.modelData.output || "").trim()
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WrapAnywhere
+                        lineHeight: 1.25
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(10)
+                        color: cmdCard.st === "error" ? Qt.alpha(Theme.alert, 0.85) : Qt.alpha(Theme.fg, 0.68)
+                    }
+                }
+            }
         }
     }
 
@@ -208,25 +435,18 @@ Item {
         anchors.margins: 14
         spacing: 10
 
-        // ── 1. Header (calm static brand icon — draggable in detached window mode) ──
+        // ── 1. Header (draggable in detached window mode) ──
         RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: false
             spacing: 8
 
             Text {
-                text: "󱜙"
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.iconMd
-                color: Luma.error !== "" ? Theme.alert : Theme.accent
-            }
-
-            Text {
-                text: "Luma"
+                text: "Ophelia"
                 font.family: Theme.fontFamilySans
                 font.pixelSize: Theme.fs(15)
                 font.weight: Font.Medium
-                color: Theme.fg
+                color: Ophelia.error !== "" ? Theme.alert : Theme.fg
             }
 
             Rectangle {
@@ -241,7 +461,7 @@ Item {
                     id: metaText
                     anchors.centerIn: parent
                     text: root.feedback !== "" ? root.feedback
-                        : (Luma.activeModel !== "" ? Luma.activeModel : "cli default")
+                        : (Ophelia.activeModel !== "" ? Ophelia.activeModel : "cli default")
                     textFormat: Text.PlainText
                     font.family: Theme.fontFamilyAlt
                     font.pixelSize: Theme.fs(10)
@@ -264,9 +484,9 @@ Item {
             }
 
             IconBtn {
-                visible: Luma.history.length > 0
+                visible: Ophelia.history.length > 0
                 glyph: "󰃢"
-                onClicked: Luma.clear()
+                onClicked: Ophelia.clear()
             }
 
             // Pop out to floating window / dock back into overlay panel (`Ctrl+D`).
@@ -356,7 +576,7 @@ Item {
                         }
 
                         Text {
-                            text: LumaParse.fmtTokens(root.ctx.totalTok) + "/" + LumaParse.fmtTokens(root.ctx.budgetTok)
+                            text: OpheliaParse.fmtTokens(root.ctx.totalTok) + "/" + OpheliaParse.fmtTokens(root.ctx.budgetTok)
                             font.family: Theme.fontFamilyNum
                             font.pixelSize: Theme.fs(10)
                             color: root.ctx.ratio >= 0.85 ? Theme.alert : Qt.alpha(Theme.fg, 0.65)
@@ -371,20 +591,20 @@ Item {
                     }
 
                     Chip {
-                        label: UserSettings.lumaMemory ? "Mem" : "1-shot"
-                        active: UserSettings.lumaMemory
+                        label: UserSettings.opheliaMemory ? "Mem" : "1-shot"
+                        active: UserSettings.opheliaMemory
                         onClicked: {
-                            UserSettings.set("lumaMemory", !UserSettings.lumaMemory)
+                            UserSettings.set("opheliaMemory", !UserSettings.opheliaMemory)
                             Sounds.play("toggle")
                         }
                     }
 
                     Chip {
-                        visible: root.ctx.includedTurns > 0 || Luma.compacting
-                        label: Luma.compacting ? "Compacting…" : "Compact"
-                        primary: root.ctx.ratio >= 0.5 && !Luma.compacting
-                        dimmed: Luma.compacting
-                        onClicked: if (Luma.compactContext()) root.flash("Compacting…")
+                        visible: root.ctx.includedTurns > 0 || Ophelia.compacting
+                        label: Ophelia.compacting ? "Compacting…" : "Compact"
+                        primary: root.ctx.ratio >= 0.5 && !Ophelia.compacting
+                        dimmed: Ophelia.compacting
+                        onClicked: if (Ophelia.compactContext()) root.flash("Compacting…")
                     }
                 }
 
@@ -406,40 +626,40 @@ Item {
                         spacing: 6
 
                         Text {
-                            text: "Sys " + LumaParse.fmtTokens(root.ctx.systemTok)
+                            text: "Sys " + OpheliaParse.fmtTokens(root.ctx.systemTok)
                             font.family: Theme.fontFamilyNum
                             font.pixelSize: Theme.fs(10)
                             color: Qt.alpha(Theme.fg, 0.5)
                         }
                         Text {
-                            text: "· Pins(" + root.ctx.activePinsCount + ") " + LumaParse.fmtTokens(root.ctx.pinsTok)
+                            text: "· Pins(" + root.ctx.activePinsCount + ") " + OpheliaParse.fmtTokens(root.ctx.pinsTok)
                             font.family: Theme.fontFamilyNum
                             font.pixelSize: Theme.fs(10)
                             color: Theme.primary
                         }
                         Text {
-                            text: "· Turns(" + root.ctx.includedTurns + "/" + root.ctx.totalTurns + ") " + LumaParse.fmtTokens(root.ctx.turnsTok)
+                            text: "· Turns(" + root.ctx.includedTurns + "/" + root.ctx.totalTurns + ") " + OpheliaParse.fmtTokens(root.ctx.turnsTok)
                             font.family: Theme.fontFamilyNum
                             font.pixelSize: Theme.fs(10)
                             color: Theme.accent
                         }
                         Text {
                             visible: root.willStudy
-                            text: "· Planner " + LumaParse.fmtTokens(Luma.studyContextTokens)
+                            text: "· Planner " + OpheliaParse.fmtTokens(Ophelia.studyContextTokens)
                             font.family: Theme.fontFamilyNum
                             font.pixelSize: Theme.fs(10)
                             color: Qt.alpha(Theme.fg, 0.55)
                         }
                         Text {
-                            visible: Luma.lastUsage !== null && Luma.lastUsage.total > 0
-                            text: "· Last API " + LumaParse.fmtTokens(Luma.lastUsage?.input) + "↑ " + LumaParse.fmtTokens(Luma.lastUsage?.output) + "↓"
+                            visible: Ophelia.lastUsage !== null && Ophelia.lastUsage.total > 0
+                            text: "· Last API " + OpheliaParse.fmtTokens(Ophelia.lastUsage?.input) + "↑ " + OpheliaParse.fmtTokens(Ophelia.lastUsage?.output) + "↓"
                             font.family: Theme.fontFamilyNum
                             font.pixelSize: Theme.fs(10)
                             color: Qt.alpha(Theme.fg, 0.5)
                         }
                     }
 
-                    // Pinned context list (`~/.local/xdg/config/luma-context.md`)
+                    // Pinned context list (`~/.local/xdg/config/ophelia-context.md`)
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 4
@@ -461,22 +681,22 @@ Item {
                             Chip {
                                 visible: root.ctx.includedTurns > 0
                                 label: "Drop turns"
-                                onClicked: if (Luma.dropTurnsFromContext()) root.flash("Turns muted")
+                                onClicked: if (Ophelia.dropTurnsFromContext()) root.flash("Turns muted")
                             }
 
                             Chip {
                                 label: "Cmd policy"
-                                onClicked: Luma.openCommandPolicyInNvim()
+                                onClicked: Ophelia.openCommandPolicyInNvim()
                             }
 
                             Chip {
                                 label: "nvim"
-                                onClicked: Luma.openPinsInNvim()
+                                onClicked: Ophelia.openPinsInNvim()
                             }
                         }
 
                         Text {
-                            visible: Luma.pins.length === 0
+                            visible: Ophelia.pins.length === 0
                             Layout.fillWidth: true
                             text: "No pins yet — add persistent rules or compact a session."
                             wrapMode: Text.WordWrap
@@ -486,7 +706,7 @@ Item {
                         }
 
                         Flickable {
-                            visible: Luma.pins.length > 0
+                            visible: Ophelia.pins.length > 0
                             Layout.fillWidth: true
                             Layout.preferredHeight: Math.min(136, pinsListCol.implicitHeight)
                             contentWidth: width
@@ -500,7 +720,7 @@ Item {
                                 spacing: 4
 
                                 Repeater {
-                                    model: Luma.pins
+                                    model: Ophelia.pins
 
                                     Rectangle {
                                         id: pinRow
@@ -531,7 +751,7 @@ Item {
                                                 font.family: Theme.fontFamily
                                                 font.pixelSize: Theme.iconSm
                                                 color: pinRow.modelData.enabled ? Theme.primary : Qt.alpha(Theme.fg, 0.5)
-                                                TapHandler { onTapped: Luma.togglePin(pinRow.index) }
+                                                TapHandler { onTapped: Ophelia.togglePin(pinRow.index) }
                                             }
 
                                             Text {
@@ -544,11 +764,11 @@ Item {
                                                 font.family: Theme.fontFamily
                                                 font.pixelSize: Theme.fs(11)
                                                 color: Theme.fg
-                                                TapHandler { onTapped: Luma.togglePin(pinRow.index) }
+                                                TapHandler { onTapped: Ophelia.togglePin(pinRow.index) }
                                             }
 
                                             Text {
-                                                text: LumaParse.fmtTokens(LumaParse.estimateTokens(pinRow.modelData.text))
+                                                text: OpheliaParse.fmtTokens(OpheliaParse.estimateTokens(pinRow.modelData.text))
                                                 font.family: Theme.fontFamilyNum
                                                 font.pixelSize: Theme.fs(9)
                                                 color: Qt.alpha(Theme.fg, 0.4)
@@ -559,7 +779,7 @@ Item {
                                                 font.family: Theme.fontFamily
                                                 font.pixelSize: Theme.fs(11)
                                                 color: Qt.alpha(Theme.fg, 0.45)
-                                                TapHandler { onTapped: Luma.removePin(pinRow.index) }
+                                                TapHandler { onTapped: Ophelia.removePin(pinRow.index) }
                                             }
                                         }
                                     }
@@ -602,13 +822,13 @@ Item {
                                     }
 
                                     Keys.onReturnPressed: {
-                                        if (Luma.addPin(pinInput.text)) {
+                                        if (Ophelia.addPin(pinInput.text)) {
                                             pinInput.text = ""
                                             root.flash("Pinned")
                                         }
                                     }
                                     Keys.onEnterPressed: {
-                                        if (Luma.addPin(pinInput.text)) {
+                                        if (Ophelia.addPin(pinInput.text)) {
                                             pinInput.text = ""
                                             root.flash("Pinned")
                                         }
@@ -633,19 +853,19 @@ Item {
 
             // Empty welcome state with clickable starter prompts
             ColumnLayout {
-                visible: Luma.history.length === 0 && !Luma.busy
+                visible: Ophelia.history.length === 0 && !Ophelia.busy && !Ophelia.taskActive
                 anchors.centerIn: parent
                 width: parent.width - 12
                 spacing: 12
 
-                LumaSpark {
+                OpheliaSpark {
                     Layout.alignment: Qt.AlignHCenter
-                    size: 18
+                    size: 24
                 }
 
                 Text {
                     Layout.alignment: Qt.AlignHCenter
-                    text: "Ask Luma anything"
+                    text: "Ask Ophelia anything"
                     font.family: Theme.fontFamilySans
                     font.pixelSize: Theme.fs(14)
                     font.weight: Font.Medium
@@ -726,24 +946,43 @@ Item {
             ListView {
                 id: feed
                 anchors.fill: parent
-                visible: Luma.history.length > 0 || Luma.busy
-                model: Luma.history
+                visible: Ophelia.history.length > 0 || Ophelia.busy || Ophelia.taskActive
+                model: Ophelia.history
                 spacing: 12
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
 
-                // THE single active thinking/watching animation while Luma is open
+                // Single active task / thinking / watching / confirm card (same card, no new panel, no key hints)
                 footer: Item {
+                    id: activeFooter
+                    readonly property bool shown: Ophelia.busy || Ophelia.taskActive
                     width: feed.width
-                    height: Luma.busy ? (thinkingCard.implicitHeight + 12) : 0
-                    visible: Luma.busy
+                    height: shown ? (thinkingCard.implicitHeight + 12) : 0
+                    visible: shown
 
                     Rectangle {
                         id: thinkingCard
                         y: 12
                         width: parent.width
+
+                        readonly property var task: { Ophelia.taskRevision; return Ophelia.activeTask }
+                        readonly property string taskStatus: task ? task.status : ""
+                        readonly property var taskSteps: (task && Array.isArray(task.steps)) ? task.steps : []
+                        readonly property var pendingStep: task ? task.pendingStep : null
+                        readonly property var pendingAct: task ? task.pendingAct : null
+                        readonly property bool isRunningStep: taskStatus === "running_step"
+                        readonly property bool isRunningAct: taskStatus === "running_act"
+                        readonly property bool isWaitingStep: taskStatus === "waiting_step_confirm" && pendingStep !== null
+                        readonly property bool isWaitingAct: taskStatus === "waiting_act_confirm" && pendingAct !== null
+                        readonly property bool isWaiting: isWaitingStep || isWaitingAct
+                        readonly property bool isActBlocked: isWaitingAct && !!pendingAct.anyBlocked
+                        readonly property bool isUnsandboxedStep: isWaitingStep && !!pendingStep.unsandboxed
+
                         border.width: root.edgeWidth
-                        border.color: Qt.alpha(Theme.accent, 0.4)
+                        border.color: (isActBlocked || isUnsandboxedStep || Ophelia.watching)
+                            ? Qt.alpha(Theme.alert, 0.55)
+                            : isWaiting ? Qt.alpha(Theme.primary, 0.55)
+                            : Qt.alpha(Theme.accent, 0.4)
                         implicitHeight: thinkCol.implicitHeight + 20 + 2 * border.width
                         radius: Theme.r(12)
                         color: root.cardSurface
@@ -756,43 +995,66 @@ Item {
                                 right: parent.right
                                 margins: 10 + thinkingCard.border.width
                             }
-                            spacing: 6
+                            spacing: 7
 
                             RowLayout {
                                 Layout.fillWidth: true
-                                spacing: 8
+                                spacing: 9
 
-                                LumaSpark {
-                                    size: 14
-                                    watching: Luma.watching
-                                    thinking: !Luma.watching
+                                OpheliaSpark {
+                                    size: 20
+                                    watching: Ophelia.watching
+                                    runningStep: !Ophelia.watching && (thinkingCard.isRunningStep || thinkingCard.isRunningAct)
+                                    thinking: Ophelia.busy && !Ophelia.watching && !thinkingCard.isRunningStep && !thinkingCard.isRunningAct
+                                    waiting: thinkingCard.isWaiting && !thinkingCard.isActBlocked
+                                    errored: thinkingCard.isActBlocked
+                                    tint: (Ophelia.watching || thinkingCard.isActBlocked || thinkingCard.isUnsandboxedStep)
+                                        ? Theme.alert : Theme.accent
                                 }
-                                Text {
-                                    text: Luma.watching
-                                        ? ("Watching · " + Luma.watchLeftSec + "s left")
-                                        : ("Thinking" + (Luma.elapsedSec > 0 ? (" · " + Luma.elapsedSec + "s") : "…"))
-                                    font.family: Theme.fontFamilySans
-                                    font.pixelSize: Theme.fs(12)
-                                    font.weight: Font.Medium
-                                    color: Luma.watching ? Theme.alert : Theme.fg
+
+                                ShimmerText {
+                                    Layout.fillWidth: true
+                                    text: Ophelia.watching
+                                        ? ("Watching · " + Ophelia.watchLeftSec + "s left")
+                                        : thinkingCard.isWaitingAct
+                                            ? (thinkingCard.pendingAct.summary || "Confirm action")
+                                            : thinkingCard.isWaitingStep
+                                                ? (thinkingCard.isUnsandboxedStep ? "Confirm unsandboxed step" : "Confirm step")
+                                                : thinkingCard.isRunningAct
+                                                    ? ("Running " + (thinkingCard.pendingAct.activeIndex + 1) + "/" + thinkingCard.pendingAct.commands.length)
+                                                    : thinkingCard.isRunningStep
+                                                        ? ("Step " + thinkingCard.taskSteps.length + "/" + (thinkingCard.task?.maxSteps || 10))
+                                                        : ("Thinking" + (Ophelia.elapsedSec > 0 ? (" · " + Ophelia.elapsedSec + "s") : ""))
+                                    fontFamily: Theme.fontFamilySans
+                                    pixelSize: Theme.fs(12)
+                                    fontWeight: Font.Medium
+                                    shimmering: Ophelia.busy && !Ophelia.watching && !thinkingCard.isWaiting
+                                    color: (Ophelia.watching || thinkingCard.isActBlocked || thinkingCard.isUnsandboxedStep)
+                                        ? Theme.alert : Theme.fg
                                 }
-                                Item { Layout.fillWidth: true }
+
                                 Chip {
-                                    visible: Luma.watching
+                                    visible: Ophelia.watching
                                     label: "Send now"
                                     primary: true
-                                    onClicked: Luma.stopWatchEarly()
+                                    onClicked: Ophelia.stopWatchEarly()
                                 }
                                 Chip {
-                                    label: "Cancel"
-                                    onClicked: Luma.cancel()
+                                    visible: thinkingCard.isWaiting && !thinkingCard.isActBlocked
+                                    label: "Run"
+                                    primary: true
+                                    onClicked: root.confirmPendingCommand()
+                                }
+                                Chip {
+                                    label: thinkingCard.isWaiting ? "Stop" : "Cancel"
+                                    onClicked: Ophelia.cancel()
                                 }
                             }
 
                             Text {
                                 Layout.fillWidth: true
-                                visible: Luma.prompt !== ""
-                                text: Luma.prompt
+                                visible: Ophelia.prompt !== ""
+                                text: Ophelia.prompt
                                 textFormat: Text.PlainText
                                 wrapMode: Text.WordWrap
                                 maximumLineCount: 2
@@ -800,6 +1062,83 @@ Item {
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fs(11)
                                 color: Qt.alpha(Theme.fg, 0.58)
+                            }
+
+                            // Quiet one-line-per-step progress log
+                            StepLines {
+                                steps: thinkingCard.taskSteps
+                            }
+
+                            // Pending sandbox / fallback step confirmation
+                            ColumnLayout {
+                                visible: thinkingCard.isWaitingStep
+                                Layout.fillWidth: true
+                                spacing: 5
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: thinkingCard.isUnsandboxedStep
+                                        ? ("Sandbox unavailable (" + (thinkingCard.pendingStep?.whyConfirm || "bwrap error") + ") — will run unsandboxed")
+                                        : (thinkingCard.pendingStep?.reason || "Step awaiting confirmation")
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.WordWrap
+                                    font.family: Theme.fontFamilyAlt
+                                    font.pixelSize: Theme.fs(10.5)
+                                    color: thinkingCard.isUnsandboxedStep
+                                        ? Qt.alpha(Theme.alert, 0.9)
+                                        : Qt.alpha(Theme.fg, 0.68)
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    radius: Theme.r(8)
+                                    color: root.wellSurface
+                                    border.width: root.edgeWidth
+                                    border.color: thinkingCard.isUnsandboxedStep
+                                        ? Qt.alpha(Theme.alert, 0.5)
+                                        : Qt.alpha(Theme.primary, 0.35)
+                                    implicitHeight: pendingStepCmd.implicitHeight + 14 + 2 * border.width
+
+                                    Text {
+                                        id: pendingStepCmd
+                                        anchors {
+                                            left: parent.left
+                                            right: parent.right
+                                            verticalCenter: parent.verticalCenter
+                                            margins: 7 + parent.border.width
+                                        }
+                                        text: "$ " + (thinkingCard.pendingStep?.command || "")
+                                        textFormat: Text.PlainText
+                                        wrapMode: Text.WrapAnywhere
+                                        lineHeight: 1.3
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Theme.fs(11.5)
+                                        color: Theme.fg
+                                    }
+                                }
+                            }
+
+                            // Unified `act` confirmation & live sequential execution list (every command in full)
+                            ColumnLayout {
+                                visible: (thinkingCard.isWaitingAct || thinkingCard.isRunningAct) && thinkingCard.pendingAct !== null
+                                Layout.fillWidth: true
+                                spacing: 6
+
+                                Text {
+                                    visible: !!thinkingCard.pendingAct?.answer && thinkingCard.pendingAct.answer !== ""
+                                    Layout.fillWidth: true
+                                    text: thinkingCard.pendingAct ? OpheliaParse.renderStyledText(thinkingCard.pendingAct.answer, String(Theme.primary)) : ""
+                                    textFormat: Text.StyledText
+                                    wrapMode: Text.WordWrap
+                                    lineHeight: 1.35
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fs(11.5)
+                                    color: Qt.alpha(Theme.fg, 0.88)
+                                }
+
+                                ActCommandList {
+                                    commands: thinkingCard.pendingAct ? thinkingCard.pendingAct.commands : []
+                                }
                             }
                         }
                     }
@@ -815,7 +1154,7 @@ Item {
                     spacing: 6
 
                     readonly property var res: modelData.result
-                    readonly property bool isLast: index === Luma.history.length - 1
+                    readonly property bool isLast: index === Ophelia.history.length - 1
                     readonly property bool isMuted: !!modelData.muted
                     readonly property bool isPinned: !!modelData.pinned
 
@@ -904,7 +1243,7 @@ Item {
                         }
                     }
 
-                    // Left-anchored elevated Luma reply card
+                    // Left-anchored elevated Ophelia reply card
                     Rectangle {
                         id: replyCard
                         Layout.fillWidth: true
@@ -953,7 +1292,7 @@ Item {
                                 Text {
                                     Layout.fillWidth: true
                                     text: modelData.error ? "Couldn't finish"
-                                        : (entryItem.res?.summary || "Luma")
+                                        : (entryItem.res?.summary || "Ophelia")
                                     textFormat: Text.PlainText
                                     elide: Text.ElideRight
                                     font.family: Theme.fontFamilySans
@@ -969,7 +1308,7 @@ Item {
                                     font.family: Theme.fontFamily
                                     font.pixelSize: Theme.iconSm
                                     color: entryItem.isPinned ? Theme.primary : Qt.alpha(Theme.fg, 0.45)
-                                    TapHandler { onTapped: Luma.toggleTurnPin(entryItem.modelData.id) }
+                                    TapHandler { onTapped: Ophelia.toggleTurnPin(entryItem.modelData.id) }
                                 }
 
                                 // Per-turn Mute/Exclude from context button
@@ -979,7 +1318,7 @@ Item {
                                     font.family: Theme.fontFamily
                                     font.pixelSize: Theme.iconSm
                                     color: entryItem.isMuted ? Theme.accent : Qt.alpha(Theme.fg, 0.45)
-                                    TapHandler { onTapped: Luma.toggleTurnMute(entryItem.modelData.id) }
+                                    TapHandler { onTapped: Ophelia.toggleTurnMute(entryItem.modelData.id) }
                                 }
 
                                 Rectangle {
@@ -1042,23 +1381,28 @@ Item {
                                     Chip {
                                         label: "Hint"
                                         active: modelData.mode === "hint"
-                                        onClicked: Luma.reanalyzeImage(modelData.imagePath, "hint")
+                                        onClicked: Ophelia.reanalyzeImage(modelData.imagePath, "hint")
                                     }
                                     Chip {
                                         label: "Explain"
                                         active: modelData.mode === "explain"
-                                        onClicked: Luma.reanalyzeImage(modelData.imagePath, "explain")
+                                        onClicked: Ophelia.reanalyzeImage(modelData.imagePath, "explain")
                                     }
                                     Chip {
                                         label: "LaTeX"
                                         active: modelData.mode === "latex"
-                                        onClicked: Luma.reanalyzeImage(modelData.imagePath, "latex")
+                                        onClicked: Ophelia.reanalyzeImage(modelData.imagePath, "latex")
                                     }
                                     Chip {
                                         label: "Attach"
-                                        onClicked: if (Luma.attachImage(modelData.imagePath, "Screenshot", false)) root.flash("Attached")
+                                        onClicked: if (Ophelia.attachImage(modelData.imagePath, "Screenshot", false)) root.flash("Attached")
                                     }
                                 }
+                            }
+
+                            // Quiet completed step lines from multi-step sandbox runs
+                            StepLines {
+                                steps: Array.isArray(entryItem.modelData.steps) ? entryItem.modelData.steps : []
                             }
 
                             // Error detail
@@ -1081,13 +1425,19 @@ Item {
                                         || (entryItem.res.kind === "command" && entryItem.res.answer !== entryItem.res.command)
                                         || (entryItem.res.kind === "planner" && entryItem.res.answer.indexOf("\n") < 0 && !entryItem.res.answer.startsWith("Project: ") && !entryItem.res.answer.startsWith("Goal: ") && !entryItem.res.answer.startsWith("Habit: ")))
                                 Layout.fillWidth: true
-                                text: entryItem.res ? LumaParse.renderStyledText(entryItem.res.answer, String(Theme.primary)) : ""
+                                text: entryItem.res ? OpheliaParse.renderStyledText(entryItem.res.answer, String(Theme.primary)) : ""
                                 textFormat: Text.StyledText
                                 wrapMode: Text.WordWrap
                                 lineHeight: 1.38
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fs(12)
                                 color: Qt.alpha(Theme.fg, 0.92)
+                            }
+
+                            // Completed or failed `act` commands list (shows full command, exit code & output)
+                            ActCommandList {
+                                commands: (entryItem.modelData.actInfo && Array.isArray(entryItem.modelData.actInfo.commands))
+                                    ? entryItem.modelData.actInfo.commands : []
                             }
 
                             // Recessed monospace block for Shell commands and LaTeX transcriptions
@@ -1124,21 +1474,21 @@ Item {
                                 TapHandler {
                                     onTapped: {
                                         if (entryItem.res?.kind === "command")
-                                            Luma.loadCommandToLauncher(entryItem.res.command)
-                                        else if (Luma.copyResult(entryItem.res))
+                                            Ophelia.loadCommandToLauncher(entryItem.res.command)
+                                        else if (Ophelia.copyResult(entryItem.res))
                                             root.flash("Copied")
                                     }
                                 }
                             }
 
-                            // Policy note shown only when Luma was asked to run a command that was not auto-allowed
+                            // Policy note shown only when Ophelia was asked to run a command that was not auto-allowed
                             Text {
                                 visible: !modelData.error && entryItem.res?.kind === "command"
                                     && !!entryItem.res.run && !modelData.applied
                                     && !!modelData.cmdReason && modelData.cmdReason !== ""
                                 Layout.fillWidth: true
                                 text: modelData.cmdPolicy === "blocked"
-                                    ? ("Luma blocked (" + modelData.cmdReason + ") · load in > to run yourself")
+                                    ? ("Ophelia blocked (" + modelData.cmdReason + ") · load in > to run yourself")
                                     : ("Not auto-run (" + modelData.cmdReason + ")")
                                 textFormat: Text.PlainText
                                 wrapMode: Text.WordWrap
@@ -1496,36 +1846,36 @@ Item {
                                         && modelData.cmdPolicy === "confirm" && !modelData.applied
                                     label: "Run"
                                     primary: true
-                                    onClicked: if (Luma.runEntryCommand(entryItem.res.command, modelData.id)) root.flash("Running…")
+                                    onClicked: if (Ophelia.runEntryCommand(entryItem.res.command, modelData.id)) root.flash("Running…")
                                 }
                                 Chip {
                                     visible: entryItem.res?.kind === "command"
                                     label: "Load > run"
                                     primary: !modelData.applied && !(!!entryItem.res?.run && modelData.cmdPolicy === "confirm")
-                                    onClicked: Luma.loadCommandToLauncher(entryItem.res.command)
+                                    onClicked: Ophelia.loadCommandToLauncher(entryItem.res.command)
                                 }
                                 Chip {
                                     visible: entryItem.res?.kind === "answer" || entryItem.res?.kind === "lens" || entryItem.res?.kind === "command"
                                     label: "Copy"
-                                    onClicked: if (Luma.copyResult(entryItem.res)) root.flash("Copied")
+                                    onClicked: if (Ophelia.copyResult(entryItem.res)) root.flash("Copied")
                                 }
                                 Chip {
                                     visible: entryItem.res?.kind === "answer" || entryItem.res?.kind === "lens" || entryItem.res?.kind === "command"
                                     label: "Save note"
-                                    onClicked: if (Luma.saveEntryToVault(modelData.prompt, entryItem.res) !== "") root.flash("Saved note")
+                                    onClicked: if (Ophelia.saveEntryToVault(modelData.prompt, entryItem.res) !== "") root.flash("Saved note")
                                 }
                                 Chip {
                                     visible: entryItem.res?.kind === "planner" && !modelData.applied
                                     label: "Add to Planner"
                                     primary: true
-                                    onClicked: if (Luma.applyPlanner(entryItem.res, modelData.id)) root.flash("Added to Planner")
+                                    onClicked: if (Ophelia.applyPlanner(entryItem.res, modelData.id)) root.flash("Added to Planner")
                                 }
                                 Chip {
                                     visible: entryItem.res?.kind === "planner" && modelData.applied
                                     label: "Open in Planner"
                                     onClicked: {
-                                        if (root.detached) Luma.closeWindow()
-                                        else Luma.closePanel()
+                                        if (root.detached) Ophelia.closeWindow()
+                                        else Ophelia.closePanel()
                                         Planner.show(
                                             modelData.plannerTab || "today",
                                             modelData.plannerTab === "goals" ? (modelData.plannerGoalId || "") : (modelData.plannerProjectId || "")
@@ -1536,18 +1886,18 @@ Item {
                                     visible: entryItem.res?.kind === "workspaces" && !modelData.applied
                                     label: "Apply moves"
                                     primary: true
-                                    onClicked: if (Luma.applyWorkspaces(entryItem.res, modelData.id)) root.flash("Applied")
+                                    onClicked: if (Ophelia.applyWorkspaces(entryItem.res, modelData.id)) root.flash("Applied")
                                 }
                                 Chip {
                                     visible: entryItem.res?.kind === "action" && !modelData.applied
                                     label: "Run toggle"
                                     primary: true
-                                    onClicked: if (Luma.applyActions(entryItem.res, modelData.id)) root.flash("Applied")
+                                    onClicked: if (Ophelia.applyActions(entryItem.res, modelData.id)) root.flash("Applied")
                                 }
                                 Chip {
-                                    visible: entryItem.isLast && Luma.canUndo
-                                    label: Luma.undoLabel
-                                    onClicked: if (Luma.undoLast()) root.flash("Undone")
+                                    visible: entryItem.isLast && Ophelia.canUndo
+                                    label: Ophelia.undoLabel
+                                    onClicked: if (Ophelia.undoLast()) root.flash("Undone")
                                 }
                             }
                         }
@@ -1558,12 +1908,12 @@ Item {
 
         // ── 4. Multi-Item Attachments Tray (files, images, pasted clips) ──
         Flow {
-            visible: Luma.attachments.length > 0
+            visible: Ophelia.attachments.length > 0
             Layout.fillWidth: true
             spacing: 5
 
             Repeater {
-                model: Luma.attachments
+                model: Ophelia.attachments
 
                 Rectangle {
                     id: attChip
@@ -1624,7 +1974,7 @@ Item {
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "~" + LumaParse.fmtTokens(attChip.modelData.tokens)
+                            text: "~" + OpheliaParse.fmtTokens(attChip.modelData.tokens)
                             font.family: Theme.fontFamilyNum
                             font.pixelSize: Theme.fs(9)
                             color: Qt.alpha(Theme.primary, 0.85)
@@ -1636,16 +1986,16 @@ Item {
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fs(10)
                             color: Qt.alpha(Theme.fg, 0.65)
-                            TapHandler { onTapped: Luma.removeAttachment(attChip.modelData.id) }
+                            TapHandler { onTapped: Ophelia.removeAttachment(attChip.modelData.id) }
                         }
                     }
                 }
             }
 
             Chip {
-                visible: Luma.attachments.length >= 2
+                visible: Ophelia.attachments.length >= 2
                 label: "Clear all"
-                onClicked: Luma.clearAttachments()
+                onClicked: Ophelia.clearAttachments()
             }
         }
 
@@ -1731,8 +2081,8 @@ Item {
                         }
 
                         onTextChanged: {
-                            if (Luma.draftText !== text)
-                                Luma.draftText = text
+                            if (Ophelia.draftText !== text)
+                                Ophelia.draftText = text
                         }
 
                         Text {
@@ -1741,9 +2091,9 @@ Item {
                             anchors.top: parent.top
                             visible: promptInput.text === ""
                             elide: Text.ElideRight
-                            text: Luma.attachments.length > 0
+                            text: Ophelia.attachments.length > 0
                                 ? "Ask about attachments…"
-                                : "Ask Luma…"
+                                : "Ask Ophelia…"
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fs(12)
                             color: Theme.fgFaint
@@ -1755,10 +2105,14 @@ Item {
                             const shift = (event.modifiers & Qt.ShiftModifier) !== 0
 
                             if (k === Qt.Key_Return || k === Qt.Key_Enter) {
-                                if (shift)
+                                if (shift) {
                                     promptInput.insert(promptInput.cursorPosition, "\n")
-                                else
+                                } else if (promptInput.text.trim() === "" && Ophelia.attachments.length === 0) {
+                                    if (!event.isAutoRepeat)
+                                        root.confirmPendingCommand()
+                                } else {
                                     root.submitDraft()
+                                }
                             } else if (k === Qt.Key_Escape) {
                                 if (root.contextOpen)
                                     root.contextOpen = false
@@ -1771,25 +2125,26 @@ Item {
                             } else if (ctrl && k === Qt.Key_V) {
                                 // Smart paste: files, images, multiline/long text (or ^⇧V) attach as chips
                                 // without cluttering the prompt box.
-                                Luma.pasteFromClipboard(shift)
+                                Ophelia.pasteFromClipboard(shift)
                             } else if (ctrl && k === Qt.Key_D) {
                                 root.toggleDetachRequested()
                             } else if (ctrl && k === Qt.Key_K) {
                                 root.contextOpen = !root.contextOpen
                                 Sounds.play("slide")
-                            } else if (ctrl && (k === Qt.Key_Y || (k === Qt.Key_C && promptInput.selectedText === "")) && Luma.result) {
-                                if (Luma.copyAnswer()) root.flash("Copied")
-                            } else if (ctrl && k === Qt.Key_S && Luma.result) {
-                                if (Luma.saveToVault() !== "") root.flash("Saved note")
-                            } else if (ctrl && k === Qt.Key_Z && Luma.canUndo && (shift || promptInput.text === "")) {
-                                if (Luma.undoLast()) root.flash("Undone")
-                            } else if (ctrl && k === Qt.Key_X && Luma.busy) {
-                                Luma.cancel()
+                            } else if (ctrl && (k === Qt.Key_Y || (k === Qt.Key_C && promptInput.selectedText === "")) && Ophelia.result) {
+                                if (Ophelia.copyAnswer()) root.flash("Copied")
+                            } else if (ctrl && k === Qt.Key_S && Ophelia.result) {
+                                if (Ophelia.saveToVault() !== "") root.flash("Saved note")
+                            } else if (ctrl && k === Qt.Key_Z && Ophelia.canUndo && (shift || promptInput.text === "")) {
+                                if (Ophelia.undoLast()) root.flash("Undone")
+                            } else if (ctrl && k === Qt.Key_X && (Ophelia.busy || Ophelia.taskActive)) {
+                                Ophelia.cancel()
+                                root.flash("Stopped")
                             } else if (ctrl && k === Qt.Key_L) {
-                                if (Luma.history.length > 0 || Luma.result !== null || Luma.attachments.length > 0) {
+                                if (Ophelia.history.length > 0 || Ophelia.result !== null || Ophelia.attachments.length > 0) {
                                     if (clearConfirmTimer.running) {
                                         clearConfirmTimer.stop()
-                                        Luma.clear()
+                                        Ophelia.clear()
                                         root.flash("Cleared · ^z undo")
                                     } else {
                                         clearConfirmTimer.restart()
@@ -1812,19 +2167,19 @@ Item {
                 IconBtn {
                     Layout.alignment: Qt.AlignBottom
                     glyph: "󰅌"
-                    onClicked: Luma.pasteFromClipboard(true)
+                    onClicked: Ophelia.pasteFromClipboard(true)
                 }
 
                 IconBtn {
                     Layout.alignment: Qt.AlignBottom
                     glyph: "󰄀"
-                    onClicked: Luma.startScreenshot()
+                    onClicked: Ophelia.startScreenshot()
                 }
 
                 IconBtn {
                     Layout.alignment: Qt.AlignBottom
                     glyph: "󰁔"
-                    accent: root.draft !== "" || Luma.attachments.length > 0
+                    accent: root.draft !== "" || Ophelia.attachments.length > 0
                     onClicked: root.submitDraft()
                 }
             }
@@ -1832,20 +2187,20 @@ Item {
     }
 
     // Full-view file drag-and-drop catcher (supports dropping multiple files from
-    // file managers, AppLauncher, or Focus Notch Tray directly onto Luma).
+    // file managers, AppLauncher, or Focus Notch Tray directly onto Ophelia).
     DropArea {
         id: dropCatcher
         anchors.fill: parent
         keys: ["text/uri-list"]
         onDropped: drop => {
-            const n = Luma.attachFiles(drop.urls)
+            const n = Ophelia.attachFiles(drop.urls)
             if (n > 0)
                 root.flash("Attached " + n + (n === 1 ? " file" : " files"))
             drop.accept(Qt.CopyAction)
         }
     }
 
-    // Visual drop highlight while dragging files over Luma
+    // Visual drop highlight while dragging files over Ophelia
     Rectangle {
         visible: dropCatcher.containsDrag
         anchors.fill: parent
@@ -1868,7 +2223,7 @@ Item {
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: "Drop files to attach to Luma"
+                text: "Drop files to attach to Ophelia"
                 font.family: Theme.fontFamilySans
                 font.pixelSize: Theme.fs(13)
                 font.weight: Font.Medium

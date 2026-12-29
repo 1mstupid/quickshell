@@ -45,13 +45,21 @@ Rectangle {
 
     Connections {
         target: RssService
-        function onFeedAdded(ok, message) {
+        function onFeedAdded(ok, message, failedTargets) {
             if (!root.active)
                 return
-            if (ok)
+            if (ok) {
                 root.close()
-            else
-                root.errorText = message
+                return
+            }
+            root.errorText = message || "Failed to add feed"
+            if (Array.isArray(failedTargets) && failedTargets.length > 0) {
+                urlInput.text = failedTargets.join("\n")
+                Qt.callLater(() => {
+                    urlInput.forceActiveFocus()
+                    urlInput.cursorPosition = urlInput.text.length
+                })
+            }
         }
     }
 
@@ -134,6 +142,7 @@ Rectangle {
                         id: urlInput
                         width: inputFlick.width
                         height: Math.max(inputFlick.height, contentHeight)
+                        textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.WrapAnywhere
                         font.family: Theme.fontFamilySans
                         font.pixelSize: Theme.fs(11)
@@ -207,6 +216,7 @@ Rectangle {
                             id: cLbl
                             anchors.centerIn: parent
                             text: modelData.title
+                            textFormat: Text.PlainText
                             font.family: Theme.fontFamilySans
                             font.pixelSize: Theme.fs(10)
                             font.weight: chosen ? Font.DemiBold : Font.Normal
@@ -226,6 +236,7 @@ Rectangle {
                 visible: root.errorText !== ""
                 Layout.fillWidth: true
                 text: root.errorText
+                textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
                 font.family: Theme.fontFamilySans
                 font.pixelSize: Theme.fs(10)

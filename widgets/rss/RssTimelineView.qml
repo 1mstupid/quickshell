@@ -267,6 +267,7 @@ ColumnLayout {
 
                                 Text {
                                     text: !isHeader ? modelData.entry.feedTitle : ""
+                                    textFormat: Text.PlainText
                                     elide: Text.ElideRight
                                     Layout.maximumWidth: 140
                                     font.family: Theme.fontFamilySans
@@ -286,6 +287,7 @@ ColumnLayout {
                                 Text {
                                     Layout.fillWidth: true
                                     text: !isHeader ? modelData.entry.title : ""
+                                    textFormat: Text.PlainText
                                     elide: Text.ElideRight
                                     font.family: Theme.fontFamilySans
                                     font.pixelSize: Theme.fs(11)
@@ -297,6 +299,7 @@ ColumnLayout {
                             Text {
                                 Layout.fillWidth: true
                                 text: !isHeader ? (modelData.entry.excerpt || modelData.entry.url) : ""
+                                textFormat: Text.PlainText
                                 elide: Text.ElideRight
                                 font.family: Theme.fontFamilySans
                                 font.pixelSize: Theme.fs(10)

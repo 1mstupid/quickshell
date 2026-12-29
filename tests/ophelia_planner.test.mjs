@@ -16,7 +16,7 @@ function loadPragmaLib(relPath) {
 }
 
 const Core = loadPragmaLib("services/data/PlannerCore.js")
-const LumaParse = loadPragmaLib("services/LumaParse.js")
+const OpheliaParse = loadPragmaLib("services/OpheliaParse.js")
 
 let passed = 0
 function test(name, fn) {
@@ -25,7 +25,7 @@ function test(name, fn) {
     console.log("  ✓", name)
 }
 
-console.log("Luma ↔ Planner integration tests:")
+console.log("Ophelia ↔ Planner integration tests:")
 
 test("formatStudyContext serializes active projects, milestones, tasks, inbox, events, and routine", () => {
     const st = Core.normalizeState({
@@ -55,7 +55,7 @@ test("formatStudyContext serializes active projects, milestones, tasks, inbox, e
         }
     })
 
-    const ctx = LumaParse.formatStudyContext({
+    const ctx = OpheliaParse.formatStudyContext({
         currentBlock: "Calculus",
         activeFocus: "Solve list 4 (15m)",
         plannerState: st,
@@ -105,7 +105,7 @@ test("parseResponse validates unified planner payload and keeps legacy todo fall
         }
     })
 
-    const res = LumaParse.parseResponse(raw, [], "2026-04-01")
+    const res = OpheliaParse.parseResponse(raw, [], "2026-04-01")
     assert.equal(res.kind, "planner")
     assert.equal(res.planner.projects.length, 1)
     assert.deepEqual([...res.planner.projects[0].milestones], ["Lexer", "Parser"])
@@ -123,7 +123,7 @@ test("parseResponse validates unified planner payload and keeps legacy todo fall
     assert.equal(res.planner.events[0].end, "16:00")
 
     // Legacy `kind: "todo"` transparently normalizes into `kind: "planner"`
-    const legacyRes = LumaParse.parseResponse(JSON.stringify({
+    const legacyRes = OpheliaParse.parseResponse(JSON.stringify({
         kind: "todo",
         summary: "Add groceries",
         todos: [{ due: "2026-04-02", text: "Buy coffee p2" }]
@@ -138,7 +138,7 @@ test("applyBatchToState commits projects, milestones, tasks, subtasks, events, a
     const initial = Core.emptyState()
     const snapshot = JSON.stringify(initial)
 
-    const parsed = LumaParse.parseResponse(JSON.stringify({
+    const parsed = OpheliaParse.parseResponse(JSON.stringify({
         kind: "planner",
         planner: {
             projects: [
@@ -213,7 +213,7 @@ test("applyBatchToState commits projects, milestones, tasks, subtasks, events, a
 })
 
 test("formatTurnForContext and notifyBody summarize planner turns cleanly", () => {
-    const res = LumaParse.parseResponse(JSON.stringify({
+    const res = OpheliaParse.parseResponse(JSON.stringify({
         kind: "planner",
         summary: "Plan Physics",
         planner: {
@@ -223,18 +223,18 @@ test("formatTurnForContext and notifyBody summarize planner turns cleanly", () =
         }
     }), [], "2026-04-01")
 
-    const turnTxt = LumaParse.formatTurnForContext({ prompt: "plan physics", result: res })
+    const turnTxt = OpheliaParse.formatTurnForContext({ prompt: "plan physics", result: res })
     assert.match(turnTxt, /Projects: Physics Final/)
     assert.match(turnTxt, /Tasks: Review kinematics/)
     assert.match(turnTxt, /Events: Midterm \(2026-04-10 09:00\)/)
 
-    const body = LumaParse.notifyBody(res)
+    const body = OpheliaParse.notifyBody(res)
     assert.match(body, /• Project: Physics Final/)
     assert.match(body, /• Review kinematics/)
     assert.match(body, /• 09:00 Midterm/)
 })
 
-test("Luma context, parser, and batch apply handle Goals and Habits end-to-end", () => {
+test("Ophelia context, parser, and batch apply handle Goals and Habits end-to-end", () => {
     const st = Core.normalizeState({
         projects: [{ id: "p1", name: "Thesis", mode: "tasks" }],
         goals: [
@@ -247,7 +247,7 @@ test("Luma context, parser, and batch apply handle Goals and Habits end-to-end",
         ]
     })
 
-    const ctx = LumaParse.formatStudyContext({ plannerState: st, today: "2026-04-01" })
+    const ctx = OpheliaParse.formatStudyContext({ plannerState: st, today: "2026-04-01" })
     assert.match(ctx, /Active Goals:/)
     assert.match(ctx, /Read 24 Books \(numeric; 6\/24 books; target 2026-12-31\)/)
     assert.doesNotMatch(ctx, /Old Goal/)
@@ -256,7 +256,7 @@ test("Luma context, parser, and batch apply handle Goals and Habits end-to-end",
     assert.match(ctx, /Gym \(pending today; 4\/w\)/)
 
     // Parse response creating a new habit, a linked goal, and updating an existing numeric goal
-    const parsed = LumaParse.parseResponse(JSON.stringify({
+    const parsed = OpheliaParse.parseResponse(JSON.stringify({
         kind: "planner",
         summary: "Track reading & fitness",
         planner: {
@@ -303,10 +303,10 @@ test("Luma context, parser, and batch apply handle Goals and Habits end-to-end",
     assert.equal(next.ui.pinnedGoalKey, "goal:" + healthy.id)
 
     // Turn summary & notification body include Goals and Habits
-    const turnTxt = LumaParse.formatTurnForContext({ prompt: "track goals", result: parsed })
+    const turnTxt = OpheliaParse.formatTurnForContext({ prompt: "track goals", result: parsed })
     assert.match(turnTxt, /Goals: Read 24 Books, Healthy Year, Birthday/)
     assert.match(turnTxt, /Habits: Run 5k, Gym/)
-    const notif = LumaParse.notifyBody(parsed)
+    const notif = OpheliaParse.notifyBody(parsed)
     assert.match(notif, /• Goal: Read 24 Books/)
     assert.match(notif, /• Habit: Run 5k/)
 
@@ -317,40 +317,61 @@ test("Luma context, parser, and batch apply handle Goals and Habits end-to-end",
     assert.equal(restored.habits.length, 2)
 })
 
-test("defaultCommandPolicyText whitelists herdr-task report while gating chains/pipes", () => {
-    const policyText = LumaParse.defaultCommandPolicyText()
-    assert.match(policyText, /^\+ herdr-task report$/m)
-    assert.match(policyText, /^\+ \/home\/waltz\/\.local\/bin\/herdr-task report$/m)
+test("defaultCommandPolicyText requires confirmation for herdr-task report and gates chains/pipes", () => {
+    const policyText = OpheliaParse.defaultCommandPolicyText()
+    assert.doesNotMatch(policyText, /^\+ .*herdr-task report$/m)
 
-    const policy = LumaParse.parseCommandPolicy(policyText)
+    const policy = OpheliaParse.parseCommandPolicy(policyText)
     assert.equal(
-        LumaParse.evaluateCommandPolicy('herdr-task report --repo quickshell --from luma "Blur flicker at 0:04"', policy).decision,
+        OpheliaParse.evaluateCommandPolicy('herdr-task report --repo quickshell --from ophelia "Blur flicker at 0:04"', policy).decision,
+        "confirm"
+    )
+    assert.equal(
+        OpheliaParse.evaluateCommandPolicy('/home/waltz/.local/bin/herdr-task report --repo quickshell --from ophelia "Thumb pop-in"', policy).decision,
+        "confirm"
+    )
+    assert.equal(
+        OpheliaParse.evaluateCommandPolicy('ls ~/Projects && rm -rf /tmp/x', policy).decision,
+        "confirm"
+    )
+    assert.equal(
+        OpheliaParse.evaluateCommandPolicy('ls ~/Projects | cat', policy).decision,
+        "confirm"
+    )
+    assert.equal(
+        OpheliaParse.evaluateCommandPolicy('git status', policy).decision,
         "allow"
-    )
-    assert.equal(
-        LumaParse.evaluateCommandPolicy('/home/waltz/.local/bin/herdr-task report --repo quickshell --from luma "Thumb pop-in"', policy).decision,
-        "allow"
-    )
-    assert.equal(
-        LumaParse.evaluateCommandPolicy('herdr-task report --repo quickshell "ok" && rm -rf /tmp/x', policy).decision,
-        "confirm"
-    )
-    assert.equal(
-        LumaParse.evaluateCommandPolicy('/home/waltz/.local/bin/herdr-task report --repo quickshell "ok" | cat', policy).decision,
-        "confirm"
-    )
-    assert.equal(
-        LumaParse.evaluateCommandPolicy('herdr-task finish 007 --summary "done"', policy).decision,
-        "confirm"
     )
 })
 
 test("buildPrompt includes Lead/worker workflow and herdr-task report guidance", () => {
-    const prompt = LumaParse.buildPrompt("report this animation bug to the lead agent", {})
+    const prompt = OpheliaParse.buildPrompt("report this animation bug to the lead agent", {})
     assert.match(prompt, /Herdr \(`hc`\) Lead \+ warm-worker workflow/)
     assert.match(prompt, /~\/Projects\/tasks\/<repo>\//)
-    assert.match(prompt, /\/home\/waltz\/\.local\/bin\/herdr-task report --repo quickshell --from luma/)
+    assert.match(prompt, /\/home\/waltz\/\.local\/bin\/herdr-task report --repo quickshell --from ophelia/)
     assert.match(prompt, /hc send/)
 })
 
-console.log(`\nAll ${passed} Luma ↔ Planner test suites passed!`)
+test("buildPrompt allows web search only and buildAgyArgs pins non-auto plan mode", () => {
+    const plainPrompt = OpheliaParse.buildPrompt("what is the latest bubblewrap version?", {})
+    assert.match(plainPrompt, /search_web/)
+    assert.match(plainPrompt, /Do NOT read URLs directly/)
+    assert.match(plainPrompt, /do NOT run commands/i)
+
+    const mediaPrompt = OpheliaParse.buildPrompt("describe this image", { screenImage: "/tmp/ophelia-screen-1.png" })
+    assert.match(mediaPrompt, /read_file/)
+    assert.match(mediaPrompt, /\/tmp\/ophelia-screen-1\.png/)
+    assert.match(mediaPrompt, /search_web/)
+
+    const args = OpheliaParse.buildAgyArgs("hello", "Gemini Helium (Low)")
+    assert.equal(args[0], "agy")
+    assert.ok(args.includes("--mode"))
+    assert.equal(args[args.indexOf("--mode") + 1], "plan")
+    assert.ok(args.includes("--settings"))
+    const settingsObj = JSON.parse(args[args.indexOf("--settings") + 1])
+    assert.equal(settingsObj.allowNonWorkspaceAccess, false)
+    assert.deepEqual(settingsObj.permissions.allow, [])
+    assert.equal(args[args.indexOf("--model") + 1], "Gemini Helium (Low)")
+})
+
+console.log(`\nAll ${passed} Ophelia ↔ Planner test suites passed!`)

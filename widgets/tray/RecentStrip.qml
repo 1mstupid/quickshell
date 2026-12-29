@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Effects
 import "../../services"
-import "../focus_notch/TrayGlyphs.js" as TrayGlyphs
+import "TrayGlyphs.js" as TrayGlyphs
 import "../app_launcher"
 
 // Horizontal RECENT thumbnail strip at the bottom of TrayPanel.

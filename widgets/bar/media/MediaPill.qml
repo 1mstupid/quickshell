@@ -4,7 +4,7 @@ import "../../../services"
 
 // Compact bar now-playing pill: rounded album art thumbnail and 2-line title & artist
 // over a GPU-blurred cover-tinted backdrop.
-// Left click opens FocusNotch Home; right click stops the player.
+// Left click opens the control drawer; right click stops the player.
 Item {
     id: root
 
@@ -92,7 +92,7 @@ Item {
             : (root.artReady ? Qt.alpha("#ffffff", 0.18) : Theme.surfaceBorder)
     }
 
-    // Click on cover/title opens FocusNotch Home; right click stops playback.
+    // Click on cover/title opens the control drawer; right click stops playback.
     MouseArea {
         anchors.fill: parent
         cursorShape: Qt.PointingHandCursor
@@ -101,7 +101,7 @@ Item {
             if (m.button === Qt.RightButton)
                 media.kill()
             else
-                FocusNotchState.toggleHome()
+                DrawerState.toggle()
         }
         Accessible.role: Accessible.Button
         Accessible.name: "Now playing"

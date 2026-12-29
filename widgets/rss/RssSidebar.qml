@@ -17,6 +17,7 @@ Rectangle {
     signal selectFeed(int feedId, string title)
     signal toggleCollapse(int categoryId)
     signal markFeedReadRequested(int feedId)
+    signal addFeedRequested()
     signal paneActivated()
 
     readonly property var flatRows: {
@@ -86,11 +87,16 @@ Rectangle {
             selectFeed(row.id, row.title)
     }
 
-    function focusedFeedId() {
+    function focusedFeed() {
         if (cursorIndex < 0 || cursorIndex >= flatRows.length)
-            return 0
+            return null
         const row = flatRows[cursorIndex]
-        return row.kind === "feed" ? row.id : 0
+        return row.kind === "feed" ? { id: row.id, title: row.title } : null
+    }
+
+    function focusedFeedId() {
+        const f = focusedFeed()
+        return f ? f.id : 0
     }
 
     color: Theme.softSkin ? Theme.surfaceRecessed : Qt.alpha(Theme.fg, 0.04)
@@ -126,6 +132,29 @@ Rectangle {
                 font.pixelSize: Theme.fs(9)
                 font.weight: Font.DemiBold
                 color: Theme.fgMuted
+            }
+
+            Rectangle {
+                width: 18
+                height: 18
+                radius: Theme.r(5)
+                color: addFeedMa.containsMouse ? Qt.alpha(Theme.accent, 0.18) : "transparent"
+
+                Text {
+                    anchors.centerIn: parent
+                    text: "󰐕"
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fs(11)
+                    color: addFeedMa.containsMouse ? Theme.accent : Theme.fgFaint
+                }
+
+                MouseArea {
+                    id: addFeedMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.addFeedRequested()
+                }
             }
         }
 
@@ -218,6 +247,7 @@ Rectangle {
                     Text {
                         Layout.fillWidth: true
                         text: modelData.title
+                        textFormat: Text.PlainText
                         elide: Text.ElideRight
                         font.family: Theme.fontFamilySans
                         font.pixelSize: isCategory ? Theme.fs(10) : Theme.fs(11)

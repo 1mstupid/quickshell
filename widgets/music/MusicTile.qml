@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Effects
 import "../../services"
-import "../focus_notch"
+import "../common"
 
 // Dual-mode music item: big square cover-art card (Grid mode, inspired by record-crate
 // browsing) or compact horizontal row (List & Queue modes). Lazily requests MPD cover
@@ -244,20 +244,34 @@ Item {
         anchors.topMargin: 2
         anchors.bottomMargin: 2
         radius: Theme.r(10)
-        color: tile.selected
-            ? Qt.alpha(Theme.accent, Theme.light ? 0.16 : 0.20)
+        color: tile.focused && tile.selected
+            ? Qt.alpha(Theme.accent, Theme.light ? 0.26 : 0.30)
             : tile.focused
-                ? Qt.alpha(Theme.accent, Theme.light ? 0.12 : 0.16)
-                : tile.hovered ? Qt.alpha(Theme.fg, 0.07) : "transparent"
-        border.width: tile.focused ? Theme.bw(1.4) : 0
-        border.color: Theme.accent
+                ? Qt.alpha(Theme.accent, Theme.light ? 0.20 : 0.24)
+                : tile.selected
+                    ? Qt.alpha(Theme.accent, Theme.light ? 0.14 : 0.18)
+                    : tile.hovered ? Qt.alpha(Theme.fg, 0.07) : "transparent"
+        border.width: tile.focused ? Theme.bw(1.5) : (tile.selected ? Theme.bw(1) : 0)
+        border.color: tile.focused ? Theme.accent : Qt.alpha(Theme.accent, 0.55)
         Behavior on color { ColorAnimation { duration: 100 } }
+
+        // Crisp left accent bar while keyboard-focused
+        Rectangle {
+            visible: tile.focused
+            anchors.left: parent.left
+            anchors.leftMargin: 3
+            anchors.verticalCenter: parent.verticalCenter
+            width: 3
+            height: parent.height - 14
+            radius: Theme.full(width)
+            color: Theme.accent
+        }
 
         // Left square thumbnail
         Rectangle {
             id: rowArt
             anchors.left: parent.left
-            anchors.leftMargin: 6
+            anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
             width: 34
             height: 34
@@ -323,7 +337,7 @@ Item {
                 visible: tile.subtitle !== ""
                 text: tile.subtitle
                 elide: Text.ElideRight
-                color: Theme.fgMuted
+                color: tile.focused ? Qt.alpha(Theme.fg, 0.78) : Theme.fgMuted
                 font.family: Theme.fontFamilySans
                 font.pixelSize: Theme.fs(10)
             }
@@ -355,7 +369,7 @@ Item {
                 visible: tile.duration !== "" || tile.badgeText !== ""
                 anchors.verticalCenter: parent.verticalCenter
                 text: tile.duration !== "" ? tile.duration : tile.badgeText
-                color: Theme.fgFaint
+                color: tile.focused ? Theme.fgMuted : Theme.fgFaint
                 font.family: Theme.fontFamilyNum
                 font.pixelSize: Theme.fs(10)
                 font.features: ({ "tnum": 1 })

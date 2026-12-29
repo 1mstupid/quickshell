@@ -202,4 +202,37 @@ test("parseFeedTargets trims lines, skips blanks and comments, and deduplicates"
     assert.deepEqual(Array.from(RssCore.parseFeedTargets("  \n# only comment\n")), [])
 })
 
+test("mergeEntries deduplicates by numeric id, prefers incoming, and sorts newest first", () => {
+    const existing = [
+        { id: 10, title: "Older", status: "unread", starred: false, publishedAt: 1000 },
+        { id: 20, title: "Existing Version", status: "unread", starred: false, publishedAt: 3000 },
+        { id: 30, title: "Preserved", status: "read", starred: true, publishedAt: 2000 }
+    ]
+    const incoming = [
+        { id: "20", title: "Incoming Version", status: "read", starred: true, publishedAt: 3000 },
+        { id: 40, title: "Newest", status: "unread", starred: false, publishedAt: 5000 },
+        { id: 25, title: "Same Time Higher Id", status: "unread", starred: false, publishedAt: 2000 }
+    ]
+
+    const merged = RssCore.mergeEntries(existing, incoming)
+    assert.deepEqual(Array.from(merged.map(e => Number(e.id))), [40, 20, 30, 25, 10])
+    const updated = merged.find(e => Number(e.id) === 20)
+    assert.equal(updated.title, "Incoming Version")
+    assert.equal(updated.status, "read")
+    assert.equal(updated.starred, true)
+    // Non-mutating
+    assert.equal(existing.length, 3)
+    assert.equal(incoming.length, 3)
+    assert.equal(existing[1].title, "Existing Version")
+
+    // Supports publishedMs field as well and skips invalid entries
+    const byPublishedMs = RssCore.mergeEntries(
+        [{ id: 1, title: "A", publishedMs: 100 }, null, { title: "NoId", publishedMs: 999 }],
+        [{ id: 2, title: "B", publishedMs: 200 }, { id: 1, title: "A2", publishedMs: 150 }]
+    )
+    assert.deepEqual(Array.from(byPublishedMs.map(e => e.id)), [2, 1])
+    assert.equal(byPublishedMs[1].title, "A2")
+    assert.deepEqual(Array.from(RssCore.mergeEntries(null, undefined)), [])
+})
+
 console.log(`All ${passed} RssCore tests passed.`)

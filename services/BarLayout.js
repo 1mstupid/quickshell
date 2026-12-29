@@ -15,7 +15,7 @@
 // the recorder, the pomodoro and media's album art, which sits apart from the wave: they keep to
 // the right end of the notch's center. In a corner the art goes right after the wave, and it has
 // no chip in the order editor: it is on the side of the wave and is not placed on its own.
-const ACTIVITY = ["recording", "pomo", "luma", "waveArt"]
+const ACTIVITY = ["recording", "pomo", "ophelia", "waveArt"]
 // in the center, media is first and these two last, whatever the order says
 const FIXED_CENTER = ["wave"].concat(ACTIVITY)
 // the modules that take no click of their own
@@ -26,7 +26,7 @@ function sideOf(name, chosen, style) {
         return chosen
     if (name === "workspaces")
         return "left"
-    if (name === "wave" || name === "luma")
+    if (name === "wave" || name === "ophelia")
         return "center"
     if (name === "clock")
         return style === "pill" ? "center" : "right"
@@ -38,13 +38,13 @@ function sideOf(name, chosen, style) {
 // left to right
 function orderOf(side, style) {
     if (side === "left")
-        return ["clock", "battery", "network", "bluetooth", "stats", "quota", "tray", "workspaces", "wave", "waveArt", "recording", "pomo", "luma"]
+        return ["clock", "battery", "network", "bluetooth", "stats", "quota", "tray", "workspaces", "wave", "waveArt", "recording", "pomo", "ophelia"]
     if (side === "center")
-        return ["wave", "workspaces", "tray", "network", "bluetooth", "stats", "quota", "battery", "clock", "recording", "pomo", "luma", "waveArt"]
+        return ["wave", "workspaces", "tray", "network", "bluetooth", "stats", "quota", "battery", "clock", "recording", "pomo", "ophelia", "waveArt"]
     // in a corner the modules that take no click stay together beside the clock
     return style === "pill"
-        ? ["workspaces", "wave", "waveArt", "tray", "network", "bluetooth", "stats", "quota", "battery", "recording", "pomo", "luma", "clock"]
-        : ["workspaces", "wave", "waveArt", "recording", "pomo", "luma", "tray", "network", "bluetooth", "stats", "quota", "battery", "clock"]
+        ? ["workspaces", "wave", "waveArt", "tray", "network", "bluetooth", "stats", "quota", "battery", "recording", "pomo", "ophelia", "clock"]
+        : ["workspaces", "wave", "waveArt", "recording", "pomo", "ophelia", "tray", "network", "bluetooth", "stats", "quota", "battery", "clock"]
 }
 
 // the order of a side: the user's where they set one, then what they did not name as default
@@ -160,7 +160,7 @@ function sideChips(names, widths, m) {
     const stackedClock = !!m.stackedClock
     const stackedH = m.stackedH ?? chipH
     const selfStyled = m.selfStyled ?? []
-    const circleModules = m.circleModules ?? ["network", "bluetooth", "recording", "pomo", "luma", "waveArt"]
+    const circleModules = m.circleModules ?? ["network", "bluetooth", "recording", "pomo", "ophelia", "waveArt"]
     let w = 0
     const at = {}
     const chips = []

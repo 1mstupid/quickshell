@@ -398,29 +398,52 @@ def parse_uri_arg(raw):
     return []
 
 
+def _playlist_entries():
+    raw = run_mpc(["playlist", "-f", "%id%\t%position%\t%file%"], timeout=3.0)
+    entries = []
+    for line in raw.splitlines():
+        parts = line.split("\t", 2)
+        if len(parts) == 3:
+            entries.append((parts[0].strip(), parts[1].strip(), parts[2].strip()))
+    return entries
+
+
 def cmd_play(uris):
     if not uris:
         return
+    before = _playlist_entries()
     # Check if the first track is already in the current queue; if single track, jump right to it!
     if len(uris) == 1:
-        pl = run_mpc(["playlist", "-f", "%position%\t%file%"], timeout=3.0)
-        for line in pl.splitlines():
-            parts = line.split("\t", 1)
-            if len(parts) == 2 and parts[1].strip() == uris[0]:
-                run_mpc(["-q", "play", parts[0].strip()], timeout=3.0)
+        for _, pos, path in before:
+            if path == uris[0]:
+                run_mpc(["-q", "play", pos], timeout=3.0)
                 mark_seen(uris)
                 return
-    # Otherwise insert right after current (or append if empty) and play the first inserted track
+    # Otherwise insert right after current (or append if empty), then resolve the exact
+    # inserted position from MPD — when `random` is enabled, `mpc insert` places songs in
+    # MPD's shuffled order rather than at `cur_pos + 1`.
+    before_ids = {sid for sid, _, _ in before}
     cur_raw = run_mpc(["-f", "%position%", "current"], timeout=2.0).strip()
     cur_pos = int(cur_raw) if cur_raw.isdigit() else 0
     payload = ("\n".join(uris) + "\n").encode("utf-8")
     if cur_pos > 0:
         run_mpc(["-q", "insert"], timeout=4.0, stdin_bytes=payload)
-        run_mpc(["-q", "play", str(cur_pos + 1)], timeout=3.0)
     else:
-        before = len([l for l in run_mpc(["playlist"], timeout=3.0).splitlines() if l.strip()])
         run_mpc(["-q", "add"], timeout=4.0, stdin_bytes=payload)
-        run_mpc(["-q", "play", str(before + 1)], timeout=3.0)
+    after = _playlist_entries()
+    target_pos = ""
+    for sid, pos, path in after:
+        if sid not in before_ids and path == uris[0]:
+            target_pos = pos
+            break
+    if not target_pos:
+        for _, pos, path in reversed(after):
+            if path == uris[0]:
+                target_pos = pos
+                break
+    if not target_pos:
+        target_pos = str(cur_pos + 1 if cur_pos > 0 else len(before) + 1)
+    run_mpc(["-q", "play", target_pos], timeout=3.0)
     mark_seen(uris)
 
 

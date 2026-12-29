@@ -271,6 +271,53 @@ function normalizeEntries(rawList, feeds, categories) {
     return out
 }
 
+function _entryPublishedMs(e) {
+    if (!e)
+        return 0
+    if (typeof e.publishedAt === "number" && isFinite(e.publishedAt))
+        return e.publishedAt
+    if (typeof e.publishedMs === "number" && isFinite(e.publishedMs))
+        return e.publishedMs
+    return parseTimestampMs(e.published_at || e.created_at)
+}
+
+function mergeEntries(existing, incoming) {
+    const byId = {}
+    const existingList = Array.isArray(existing) ? existing : []
+    const incomingList = Array.isArray(incoming) ? incoming : []
+
+    for (let i = 0; i < existingList.length; i++) {
+        const e = existingList[i]
+        if (!e || e.id === undefined || e.id === null)
+            continue
+        const id = Number(e.id)
+        if (!isFinite(id))
+            continue
+        byId[String(id)] = e
+    }
+    for (let i = 0; i < incomingList.length; i++) {
+        const e = incomingList[i]
+        if (!e || e.id === undefined || e.id === null)
+            continue
+        const id = Number(e.id)
+        if (!isFinite(id))
+            continue
+        byId[String(id)] = e
+    }
+
+    const out = Object.keys(byId).map(function (k) {
+        return byId[k]
+    })
+    out.sort(function (a, b) {
+        const pa = _entryPublishedMs(a)
+        const pb = _entryPublishedMs(b)
+        if (pb !== pa)
+            return pb - pa
+        return Number(b.id) - Number(a.id)
+    })
+    return out
+}
+
 function groupFeedsByCategory(categories, feeds, counters) {
     const unreadMap = (counters && counters.unreads) ? counters.unreads : (counters || {})
     const groupsById = {}

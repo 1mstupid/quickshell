@@ -24,12 +24,13 @@ Singleton {
 
     property bool online: false
     property bool loading: false
+    property bool loadingScope: false
     property bool refreshingFeeds: false
     property bool addingFeed: false
     property string error: ""
     property string toastMessage: ""
     property int revision: 0
-    property real lastSyncMs: 0
+    property double lastSyncMs: 0
     property int totalUnread: 0
 
     property var categories: []
@@ -43,17 +44,24 @@ Singleton {
     property var _iconQueue: []
     property int _currentIconFeedId: 0
     property bool _configLoaded: false
+    property var _fetchedScopes: ({})
+    property string _activeScopeKey: ""
+    property string _pendingScopeKey: ""
+    property string _pendingScopeUrl: ""
+    property bool _annotatedRefetchPending: false
     property var _addQueue: []
     property string _addCategory: ""
     property int _addOk: 0
     property int _addFail: 0
     property int _addTotal: 0
     property string _addLastErr: ""
+    property string _addCurrentTarget: ""
+    property var _addFailedTargets: []
     property int addProgressDone: 0
     property int addProgressTotal: 0
 
     signal openRequested(string view)
-    signal feedAdded(bool ok, string message)
+    signal feedAdded(bool ok, string message, var failedTargets)
 
     function show(view) {
         openRequested(view || "today")
@@ -166,6 +174,62 @@ Singleton {
             annotations = ({})
         }
         _bump()
+        if (online && configured) {
+            const missing = _findMissingAnnotatedIds(entries)
+            if (missing.length > 0)
+                _fetchAnnotatedEntries(missing)
+        }
+    }
+
+    function _findMissingAnnotatedIds(entryList) {
+        const present = {}
+        const list = Array.isArray(entryList) ? entryList : []
+        for (let i = 0; i < list.length; i++) {
+            if (list[i] && list[i].id !== undefined)
+                present[String(list[i].id)] = true
+        }
+        const missing = []
+        const map = annotations || {}
+        const keys = Object.keys(map)
+        for (let i = 0; i < keys.length; i++) {
+            const k = keys[i]
+            if (String(map[k] || "").trim() === "")
+                continue
+            const id = Number(k)
+            if (!isFinite(id) || id <= 0 || Math.floor(id) !== id)
+                continue
+            if (!present[String(id)])
+                missing.push(id)
+        }
+        return missing
+    }
+
+    function _fetchAnnotatedEntries(ids) {
+        if (!configured || !Array.isArray(ids) || ids.length === 0)
+            return
+        if (annotatedProc.running) {
+            _annotatedRefetchPending = true
+            return
+        }
+        annotatedProc._stdout = ""
+        annotatedProc._requestedIds = ids.slice()
+        const cmd = [
+            "sh", "-c",
+            'u="$1"; t="$2"; shift 2; ' +
+            'printf "["; sep=""; ' +
+            'for id in "$@"; do ' +
+                'resp=$(curl -fsS --max-time 6 -H "X-Auth-Token: $t" "$u/v1/entries/$id" 2>/dev/null) || continue; ' +
+                'case "$resp" in ' +
+                    '\\{*) printf "%s%s" "$sep" "$resp"; sep="," ;; ' +
+                'esac; ' +
+            'done; ' +
+            'printf "]"',
+            "sh", root.baseUrl, root.apiToken
+        ]
+        for (let i = 0; i < ids.length; i++)
+            cmd.push(String(ids[i]))
+        annotatedProc.command = cmd
+        annotatedProc.running = true
     }
 
     function refresh() {
@@ -187,10 +251,60 @@ Singleton {
             'f=$(curl -fsS --max-time 10 -H "X-Auth-Token: $t" "$u/v1/feeds") || exit 12; ' +
             'k=$(curl -fsS --max-time 10 -H "X-Auth-Token: $t" "$u/v1/feeds/counters") || exit 13; ' +
             'e=$(curl -fsS --max-time 12 -H "X-Auth-Token: $t" "$u/v1/entries?order=published_at&direction=desc&limit=200") || exit 14; ' +
-            'printf "{\\"categories\\":%s,\\"feeds\\":%s,\\"counters\\":%s,\\"entries\\":%s}" "$c" "$f" "$k" "$e"',
+            's=$(curl -fsS --max-time 12 -H "X-Auth-Token: $t" "$u/v1/entries?starred=true&order=published_at&direction=desc&limit=200") || exit 15; ' +
+            'printf "{\\"categories\\":%s,\\"feeds\\":%s,\\"counters\\":%s,\\"entries\\":%s,\\"starred\\":%s}" "$c" "$f" "$k" "$e" "$s"',
             "sh", root.baseUrl, root.apiToken
         ]
         syncProc.running = true
+    }
+
+    function _fetchScopeEntries(key, url, force) {
+        if (!configured)
+            return
+        const now = Date.now()
+        if (!force) {
+            if (scopeProc.running && _activeScopeKey === key)
+                return
+            if (_pendingScopeKey === key)
+                return
+            const lastMs = Number(_fetchedScopes[key] || 0)
+            if (lastMs > 0 && (now - lastMs) < 15000)
+                return
+        }
+        if (scopeProc.running) {
+            _pendingScopeKey = key
+            _pendingScopeUrl = url
+            return
+        }
+        _startScopeFetch(key, url)
+    }
+
+    function _startScopeFetch(key, url) {
+        _activeScopeKey = key
+        loadingScope = true
+        scopeProc._stdout = ""
+        scopeProc.command = [
+            "curl", "-fsS", "--max-time", "12",
+            "-H", "X-Auth-Token: " + root.apiToken,
+            url
+        ]
+        scopeProc.running = true
+    }
+
+    function fetchFeedEntries(feedId, force) {
+        const fid = Number(feedId)
+        if (!configured || !isFinite(fid) || fid <= 0 || Math.floor(fid) !== fid)
+            return
+        const url = root.baseUrl + "/v1/feeds/" + fid + "/entries?order=published_at&direction=desc&limit=100"
+        _fetchScopeEntries("feed:" + fid, url, Boolean(force))
+    }
+
+    function fetchCategoryEntries(categoryId, force) {
+        const cid = Number(categoryId)
+        if (!configured || !isFinite(cid) || cid <= 0 || Math.floor(cid) !== cid)
+            return
+        const url = root.baseUrl + "/v1/categories/" + cid + "/entries?order=published_at&direction=desc&limit=100"
+        _fetchScopeEntries("category:" + cid, url, Boolean(force))
     }
 
     function refreshFeeds() {
@@ -360,11 +474,11 @@ Singleton {
             return
         const targets = RssCore.parseFeedTargets(rawText)
         if (targets.length === 0) {
-            feedAdded(false, "Enter at least one feed URL or YouTube @handle")
+            feedAdded(false, "Enter at least one feed URL or YouTube @handle", [])
             return
         }
         if (!configured) {
-            feedAdded(false, "Miniflux is not configured")
+            feedAdded(false, "Miniflux is not configured", targets.slice())
             return
         }
         _addQueue = targets.slice()
@@ -373,6 +487,8 @@ Singleton {
         _addFail = 0
         _addTotal = targets.length
         _addLastErr = ""
+        _addCurrentTarget = ""
+        _addFailedTargets = []
         addProgressDone = 0
         addProgressTotal = targets.length
         addingFeed = true
@@ -401,31 +517,36 @@ Singleton {
             const fail = _addFail
             const total = _addTotal
             const lastErr = _addLastErr
+            const failedTargets = _addFailedTargets.slice()
             addingFeed = false
             addProgressDone = 0
             addProgressTotal = 0
+            _addCurrentTarget = ""
+            _addFailedTargets = []
             if (total === 1 && fail === 1) {
-                feedAdded(false, lastErr || "Failed to add feed")
+                feedAdded(false, lastErr || "Failed to add feed", failedTargets)
                 return
             }
             if (fail === 0) {
                 const msg = ok === 1 ? "Feed added" : ("Added " + ok + " feeds")
                 showToast(msg)
-                feedAdded(true, msg)
+                feedAdded(true, msg, [])
                 refresh()
             } else if (ok > 0) {
-                const msg = "Added " + ok + ", " + fail + " failed"
-                showToast(msg)
-                feedAdded(true, msg)
+                const baseMsg = "Added " + ok + ", " + fail + " failed"
+                const detailMsg = lastErr !== "" ? (baseMsg + " (" + lastErr + ")") : baseMsg
+                showToast(baseMsg)
+                feedAdded(false, detailMsg, failedTargets)
                 refresh()
             } else {
                 const msg = "Failed to add " + fail + " feeds"
-                feedAdded(false, lastErr !== "" ? (msg + " (" + lastErr + ")") : msg)
+                feedAdded(false, lastErr !== "" ? (msg + " (" + lastErr + ")") : msg, failedTargets)
             }
             return
         }
 
         const nextTarget = _addQueue.shift()
+        _addCurrentTarget = nextTarget
         addFeedProc._out = ""
         addFeedProc._err = ""
 
@@ -530,21 +651,145 @@ Singleton {
                 const rawEntries = payload.entries && Array.isArray(payload.entries.entries)
                     ? payload.entries.entries
                     : (Array.isArray(payload.entries) ? payload.entries : [])
+                const rawStarred = payload.starred && Array.isArray(payload.starred.entries)
+                    ? payload.starred.entries
+                    : (Array.isArray(payload.starred) ? payload.starred : [])
+
+                const normLatest = RssCore.normalizeEntries(rawEntries, fds, cats)
+                const normStarred = RssCore.normalizeEntries(rawStarred, fds, cats)
+                const freshMerged = RssCore.mergeEntries(normStarred, normLatest)
+
+                const missingAnnotatedIds = root._findMissingAnnotatedIds(freshMerged)
+                const preservedAnnotated = []
+                if (missingAnnotatedIds.length > 0 && root.entries.length > 0) {
+                    const missingMap = {}
+                    for (let i = 0; i < missingAnnotatedIds.length; i++)
+                        missingMap[String(missingAnnotatedIds[i])] = true
+                    for (let i = 0; i < root.entries.length; i++) {
+                        if (missingMap[String(root.entries[i].id)])
+                            preservedAnnotated.push(root.entries[i])
+                    }
+                }
 
                 root.categories = cats
                 root.feeds = fds
                 root.counters = cnts
-                root.entries = RssCore.normalizeEntries(rawEntries, fds, cats)
+                root.entries = preservedAnnotated.length > 0
+                    ? RssCore.mergeEntries(preservedAnnotated, freshMerged)
+                    : freshMerged
+                root._fetchedScopes = ({})
                 root._recomputeGroups()
                 root.online = true
                 root.error = ""
                 root.lastSyncMs = Date.now()
                 root._bump()
                 root._enqueueIcons()
+                if (missingAnnotatedIds.length > 0)
+                    root._fetchAnnotatedEntries(missingAnnotatedIds)
             } catch (e) {
                 root.online = false
                 root.error = "Failed to parse Miniflux response"
                 root._bump()
+            }
+        }
+    }
+
+    Process {
+        id: annotatedProc
+        property string _stdout: ""
+        property var _requestedIds: []
+        stdout: StdioCollector {
+            onStreamFinished: annotatedProc._stdout = text
+        }
+        onExited: (code, status) => {
+            const requested = Array.isArray(annotatedProc._requestedIds) ? annotatedProc._requestedIds.slice() : []
+            const rawOut = annotatedProc._stdout.trim()
+            annotatedProc._stdout = ""
+            annotatedProc._requestedIds = []
+            if (code === 0 && rawOut !== "") {
+                try {
+                    const parsed = JSON.parse(rawOut)
+                    const rawList = Array.isArray(parsed) ? parsed : []
+                    const norm = RssCore.normalizeEntries(rawList, root.feeds, root.categories)
+                    const returnedMap = {}
+                    for (let i = 0; i < norm.length; i++)
+                        returnedMap[String(norm[i].id)] = true
+                    const missingOnServer = {}
+                    let hasMissing = false
+                    for (let i = 0; i < requested.length; i++) {
+                        const k = String(requested[i])
+                        if (!returnedMap[k]) {
+                            missingOnServer[k] = true
+                            hasMissing = true
+                        }
+                    }
+                    let baseEntries = root.entries
+                    let pruned = false
+                    if (hasMissing) {
+                        const kept = []
+                        for (let i = 0; i < baseEntries.length; i++) {
+                            if (missingOnServer[String(baseEntries[i].id)]) {
+                                pruned = true
+                                continue
+                            }
+                            kept.push(baseEntries[i])
+                        }
+                        baseEntries = kept
+                    }
+                    if (norm.length > 0 || pruned) {
+                        root.entries = RssCore.mergeEntries(baseEntries, norm)
+                        root._bump()
+                    }
+                } catch (e) {
+                    // Ignore malformed annotated entry batch gracefully.
+                }
+            }
+            if (root._annotatedRefetchPending) {
+                root._annotatedRefetchPending = false
+                const stillMissing = root._findMissingAnnotatedIds(root.entries)
+                if (stillMissing.length > 0)
+                    root._fetchAnnotatedEntries(stillMissing)
+            }
+        }
+    }
+
+    Process {
+        id: scopeProc
+        property string _stdout: ""
+        stdout: StdioCollector {
+            onStreamFinished: scopeProc._stdout = text
+        }
+        onExited: (code, status) => {
+            const doneKey = root._activeScopeKey
+            root._activeScopeKey = ""
+            const rawOut = scopeProc._stdout.trim()
+            scopeProc._stdout = ""
+            if (code === 0 && rawOut !== "") {
+                try {
+                    const payload = JSON.parse(rawOut)
+                    const rawList = payload && Array.isArray(payload.entries)
+                        ? payload.entries
+                        : (Array.isArray(payload) ? payload : [])
+                    const norm = RssCore.normalizeEntries(rawList, root.feeds, root.categories)
+                    root.entries = RssCore.mergeEntries(root.entries, norm)
+                    if (doneKey !== "") {
+                        const nextScopes = Object.assign({}, root._fetchedScopes)
+                        nextScopes[doneKey] = Date.now()
+                        root._fetchedScopes = nextScopes
+                    }
+                    root._bump()
+                } catch (e) {
+                    // Ignore malformed scope payload gracefully.
+                }
+            }
+            if (root._pendingScopeKey !== "" && root._pendingScopeUrl !== "") {
+                const nextKey = root._pendingScopeKey
+                const nextUrl = root._pendingScopeUrl
+                root._pendingScopeKey = ""
+                root._pendingScopeUrl = ""
+                root._startScopeFetch(nextKey, nextUrl)
+            } else {
+                root.loadingScope = false
             }
         }
     }
@@ -629,9 +874,15 @@ Singleton {
             if (failed) {
                 root._addFail += 1
                 root._addLastErr = errMsg
+                if (root._addCurrentTarget !== "") {
+                    const nextFailed = root._addFailedTargets.slice()
+                    nextFailed.push(root._addCurrentTarget)
+                    root._addFailedTargets = nextFailed
+                }
             } else {
                 root._addOk += 1
             }
+            root._addCurrentTarget = ""
             root.addProgressDone += 1
             root._pumpAddQueue()
         }

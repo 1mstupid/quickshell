@@ -4,11 +4,11 @@ import Quickshell.Wayland
 import "../../services"
 import "../common"
 
-// Hosts Luma in either its default overlay `PanelWindow` (positioned by `UserSettings.lumaPos`)
-// or an on-demand Hyprland-managed `FloatingWindow` (`title: "Luma"`) when popped out via
-// the header button, `Ctrl+D`, or `qs ipc call luma toggleWindow`.
+// Hosts Ophelia in either its default overlay `PanelWindow` (positioned by `UserSettings.opheliaPos`)
+// or an on-demand Hyprland-managed `FloatingWindow` (`title: "Ophelia"`) when popped out via
+// the header button, `Ctrl+D`, or `qs ipc call ophelia toggleWindow`.
 Scope {
-    id: lumaHost
+    id: opheliaHost
 
     // ── 1. Overlay panel host (`PanelWindow` + `PanelFrame`) ──
     PanelWindow {
@@ -26,12 +26,12 @@ Scope {
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.keyboardFocus: panel.visible && PillState.owner === "luma"
+        WlrLayershell.keyboardFocus: panel.visible && PillState.owner === "ophelia"
             ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-        WlrLayershell.namespace: "quickshell-luma"
+        WlrLayershell.namespace: "quickshell-ophelia"
 
         property real t: 0
-        readonly property bool isSide: UserSettings.lumaPos === "left" || UserSettings.lumaPos === "right"
+        readonly property bool isSide: UserSettings.opheliaPos === "left" || UserSettings.opheliaPos === "right"
         readonly property real screenH: screen ? screen.height : 900
         readonly property real panelW: isSide ? 430 : 540
         readonly property real panelH: isSide
@@ -39,11 +39,11 @@ Scope {
             : Math.min(560, Math.max(430, Math.round(screenH * 0.64)))
 
         function openPanel() {
-            if (!PillState.claim("luma"))
+            if (!PillState.claim("ophelia"))
                 return
             Sounds.play("open")
             panelView.resetTransientState()
-            Luma.markRead()
+            Ophelia.markRead()
             visible = true
             morph.stop()
             morph.from = panel.t
@@ -73,16 +73,16 @@ Scope {
             onFinished: {
                 if (panel.t < 0.5) {
                     panel.visible = false
-                    if (PillState.owner === "luma")
+                    if (PillState.owner === "ophelia")
                         PillState.owner = ""
                 }
             }
         }
 
         Connections {
-            target: Luma
+            target: Ophelia
             function onPanelOpenChanged() {
-                if (Luma.panelOpen) panel.openPanel()
+                if (Ophelia.panelOpen) panel.openPanel()
                 else panel.closePanel()
             }
         }
@@ -90,35 +90,35 @@ Scope {
         Connections {
             target: PillState
             function onOwnerChanged() {
-                if (PillState.owner !== "luma" && panel.visible)
-                    Luma.closePanel()
+                if (PillState.owner !== "ophelia" && panel.visible)
+                    Ophelia.closePanel()
             }
             function onLockingChanged() {
                 if (PillState.locking && panel.visible)
-                    Luma.closePanel()
+                    Ophelia.closePanel()
             }
         }
 
         // Click outside closes the overlay panel cleanly.
         MouseArea {
             anchors.fill: parent
-            onClicked: Luma.closePanel()
+            onClicked: Ophelia.closePanel()
         }
 
         PanelFrame {
             id: frame
-            position: UserSettings.lumaPos
+            position: UserSettings.opheliaPos
             contentW: panel.panelW
             contentH: panel.panelH
             progress: panel.t
 
-            LumaView {
+            OpheliaView {
                 id: panelView
                 anchors.fill: parent
                 detached: false
                 activeHost: panel.visible
-                onCloseRequested: Luma.closePanel()
-                onToggleDetachRequested: Luma.detach()
+                onCloseRequested: Ophelia.closePanel()
+                onToggleDetachRequested: Ophelia.detach()
             }
         }
     }
@@ -126,32 +126,32 @@ Scope {
     // ── 2. Detached Hyprland window (`FloatingWindow` instantiated only while detached) ──
     // Created/destroyed on demand via `Variants` so no hidden ghost window sits in `hyprctl clients`.
     Variants {
-        model: Luma.detached ? [1] : []
+        model: Ophelia.detached ? [1] : []
 
         FloatingWindow {
             id: win
             property var modelData
 
-            title: "Luma"
+            title: "Ophelia"
             implicitWidth: 460
             implicitHeight: 680
             minimumSize: Qt.size(360, 420)
             color: Qt.alpha(Theme.notchBg, Theme.barAlpha)
             visible: true
 
-            // Keep Luma.detached in sync if Hyprland closes the window directly.
+            // Keep Ophelia.detached in sync if Hyprland closes the window directly.
             onVisibleChanged: {
-                if (!visible && Luma.detached)
-                    Luma.detached = false
+                if (!visible && Ophelia.detached)
+                    Ophelia.detached = false
             }
 
-            LumaView {
+            OpheliaView {
                 id: winView
                 anchors.fill: parent
                 detached: true
                 activeHost: win.visible
-                onCloseRequested: Luma.closeWindow()
-                onToggleDetachRequested: Luma.dock()
+                onCloseRequested: Ophelia.closeWindow()
+                onToggleDetachRequested: Ophelia.dock()
                 onStartDrag: win.startSystemMove()
             }
 

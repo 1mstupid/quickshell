@@ -11,11 +11,11 @@ import "./widgets/bar/media"
 import "./widgets/clipboard"
 import "./widgets/clock"
 import "./widgets/drawer"
-import "./widgets/focus_notch"
 import "./widgets/frame"
 import "./widgets/notify"
+import "./widgets/record"
 import "./widgets/layout"
-import "./widgets/luma"
+import "./widgets/ophelia"
 import "./widgets/lyrics"
 import "./widgets/metrics"
 import "./widgets/quota"
@@ -63,6 +63,10 @@ ShellRoot {
 
     NotifyStack {}
 
+    NotifyPanel {}
+
+    RecordPanel {}
+
     EdgeOsd {}
 
     SettingsWindow {}
@@ -95,7 +99,7 @@ ShellRoot {
 
     Screenshot {}
 
-    LumaPanel {}
+    OpheliaPanel {}
 
     Lock {}
 

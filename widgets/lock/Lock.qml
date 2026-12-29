@@ -65,7 +65,8 @@ Scope {
         AppLauncherState.hide()
         ClipboardHistory.hide()
         PowerMenuState.hide()
-        FocusNotchState.hide()
+        Recorder.hidePanel()
+        Notifications.hidePanel()
         DrawerState.hide()
         ShareService.close()
         if (PillState.active) {

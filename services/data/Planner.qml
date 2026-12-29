@@ -35,8 +35,6 @@ Singleton {
     property string focusedTaskId: ""
 
     function show(tab, itemId) {
-        if (FocusMode.active)
-            return
         if (tab === "goals") {
             activeTab = "projects"
             projectsSubView = "goals"
@@ -55,8 +53,6 @@ Singleton {
     }
 
     function openTask(taskOrId) {
-        if (FocusMode.active)
-            return
         const id = typeof taskOrId === "string" ? taskOrId : (taskOrId ? taskOrId.id : "")
         if (!id)
             return
@@ -77,10 +73,6 @@ Singleton {
     }
 
     function toggle() {
-        if (FocusMode.active) {
-            open = false
-            return
-        }
         open = !open
     }
 
@@ -1127,7 +1119,7 @@ Singleton {
         })
     }
 
-    // ── Atomic Batch Apply & Snapshot Restore (used by Luma assistant) ───────
+    // ── Atomic Batch Apply & Snapshot Restore (used by Ophelia assistant) ───────
     function applyBatch(payload) {
         if (!payload || typeof payload !== "object")
             return { ok: false }

@@ -26,8 +26,8 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "qs-share"
 
-    readonly property int panelW: 240
-    readonly property int panelH: 96
+    readonly property int panelW: 256
+    readonly property int panelH: (ShareService.selectedDevice !== "" || ShareService.queuedFiles.length > 0) ? 124 : 96
 
     // 0 = the bar pill, 1 = the full panel
     property real t: 0
@@ -147,100 +147,197 @@ PanelWindow {
         }
 
         // content fades in during the second half of the morph
-        Row {
+        Column {
             anchors.centerIn: parent
-            spacing: 10
+            spacing: 8
             opacity: Math.max(0, (root.t - 0.5) * 2)
 
-            // the Taildrop area: a click sends the whole queue
-            Rectangle {
-                width: 110
-                height: 64
-                radius: Theme.r(14)
-                color: sendMa.containsMouse && ShareService.queuedFiles.length > 0
-                    ? Qt.alpha(Theme.fg, 0.12) : Qt.alpha(Theme.fg, 0.08)
+            Row {
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 10
 
-                Column {
-                    anchors.centerIn: parent
-                    spacing: 3
+                // the Taildrop area: left-click sends the queue; right-click opens full queue in Tray
+                Rectangle {
+                    width: 112
+                    height: 64
+                    radius: Theme.r(14)
+                    color: sendMa.containsMouse && ShareService.queuedFiles.length > 0
+                        ? Qt.alpha(Theme.fg, 0.12) : Qt.alpha(Theme.fg, 0.08)
 
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: "Taildrop"
-                        color: Theme.fg
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fs(13)
-                        font.weight: Font.Medium
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: 3
+
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: "Taildrop"
+                            color: Theme.fg
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(13)
+                            font.weight: Font.Medium
+                        }
+
+                        Text {
+                            width: 100
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
+                            text: ShareService.sending ? "Sending…"
+                                : ShareService.selectedDevice === "" ? "no Taildrop peer"
+                                : ShareService.lastError !== "" ? ShareService.lastError
+                                : ShareService.queuedFiles.length > 0
+                                    ? ShareService.queuedFiles.length + (ShareService.queuedFiles.length === 1 ? " file, click to send" : " files, click to send")
+                                : (ShareService.selectedTargetLabel || "drop files here")
+                            color: Qt.alpha(Theme.fg, 0.5)
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(10)
+                        }
                     }
 
-                    Text {
-                        width: 100
-                        horizontalAlignment: Text.AlignHCenter
-                        elide: Text.ElideRight
-                        text: ShareService.sending ? "Sending…"
-                            : ShareService.selectedDevice === "" ? "no Taildrop peer"
-                            : ShareService.lastError !== "" ? ShareService.lastError
-                            : ShareService.queuedFiles.length > 0
-                                ? ShareService.queuedFiles.length + (ShareService.queuedFiles.length === 1 ? " file, click to send" : " files, click to send")
-                            : (ShareService.selectedTargetLabel || "drop files here")
-                        color: Qt.alpha(Theme.fg, 0.5)
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fs(10)
+                    MouseArea {
+                        id: sendMa
+                        anchors.fill: parent
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: mouse => {
+                            if (mouse.button === Qt.RightButton) {
+                                ShareService.close()
+                                TrayService.taildropRequested = true
+                                TrayService.show()
+                            } else {
+                                ShareService.send()
+                            }
+                        }
                     }
                 }
 
-                MouseArea {
-                    id: sendMa
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: ShareService.send()
+                // the tray area: a file dropped here joins Drops; click opens Tray
+                Rectangle {
+                    id: trayArea
+                    width: 112
+                    height: 64
+                    radius: Theme.r(14)
+                    color: trayDrop.containsDrag || trayAreaMa.containsMouse
+                        ? Qt.alpha(Theme.fg, 0.12) : Qt.alpha(Theme.fg, 0.08)
+
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: 3
+
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: "Tray"
+                            color: Theme.fg
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(13)
+                            font.weight: Font.Medium
+                        }
+
+                        Text {
+                            width: 100
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
+                            text: TrayService.dropsCount === 0 ? "drop to keep"
+                                : TrayService.dropsCount + (TrayService.dropsCount === 1 ? " file kept" : " files kept")
+                            color: Qt.alpha(Theme.fg, 0.5)
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(10)
+                        }
+                    }
+
+                    MouseArea {
+                        id: trayAreaMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            ShareService.close()
+                            TrayService.show()
+                        }
+                    }
+
+                    DropArea {
+                        id: trayDrop
+                        anchors.fill: parent
+                        keys: ["text/uri-list"]
+                        onEntered: ShareService.cancelClose()
+                        onExited: ShareService.scheduleClose()
+                        onDropped: drop => {
+                            ShareService.dropped = true
+                            TrayService.addToDrops(drop.urls)
+                            drop.accept(Qt.CopyAction)
+                        }
+                    }
                 }
             }
 
-            // the tray area: a file dropped here becomes a favourite, kept for later
-            Rectangle {
-                id: trayArea
-                width: 110
-                height: 64
-                radius: Theme.r(14)
-                color: trayDrop.containsDrag ? Qt.alpha(Theme.fg, 0.12) : Qt.alpha(Theme.fg, 0.08)
+            // Target peer switcher + queue clear strip
+            Row {
+                visible: ShareService.selectedDevice !== "" || ShareService.queuedFiles.length > 0
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 6
 
-                Column {
-                    anchors.centerIn: parent
-                    spacing: 3
+                Rectangle {
+                    visible: ShareService.selectedDevice !== ""
+                    height: 22
+                    width: Math.min(184, spPeerRow.implicitWidth + 14)
+                    radius: Theme.full(height)
+                    color: spPeerMa.containsMouse && ShareService.targets.length > 1
+                        ? Qt.alpha(Theme.fg, 0.14) : Qt.alpha(Theme.fg, 0.08)
 
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: "Tray"
-                        color: Theme.fg
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fs(13)
-                        font.weight: Font.Medium
+                    Row {
+                        id: spPeerRow
+                        anchors.centerIn: parent
+                        spacing: 5
+
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 6
+                            height: 6
+                            radius: Theme.full(width)
+                            color: ShareService.selectedTarget && ShareService.selectedTarget.online
+                                ? Theme.green : Theme.disabled
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(154, implicitWidth)
+                            elide: Text.ElideRight
+                            text: ShareService.selectedTargetLabel
+                            color: Qt.alpha(Theme.fg, 0.85)
+                            font.family: Theme.fontFamilySans
+                            font.pixelSize: Theme.fs(10)
+                        }
                     }
 
-                    Text {
-                        width: 100
-                        horizontalAlignment: Text.AlignHCenter
-                        elide: Text.ElideRight
-                        text: TrayService.dropsCount === 0 ? "drop to keep"
-                            : TrayService.dropsCount + (TrayService.dropsCount === 1 ? " file kept" : " files kept")
-                        color: Qt.alpha(Theme.fg, 0.5)
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fs(10)
+                    MouseArea {
+                        id: spPeerMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: ShareService.targets.length > 1 ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        onClicked: ShareService.cycleTarget()
                     }
                 }
 
-                DropArea {
-                    id: trayDrop
-                    anchors.fill: parent
-                    keys: ["text/uri-list"]
-                    onEntered: ShareService.cancelClose()
-                    onExited: ShareService.scheduleClose()
-                    onDropped: drop => {
-                        ShareService.dropped = true
-                        TrayService.addToDrops(drop.urls)
-                        drop.accept(Qt.CopyAction)
+                Rectangle {
+                    visible: ShareService.queuedFiles.length > 0 && !ShareService.sending && !ShareService.expanding
+                    height: 22
+                    width: 22
+                    radius: Theme.full(height)
+                    color: spClearMa.containsMouse ? Qt.alpha(Theme.alert, 0.22) : Qt.alpha(Theme.fg, 0.08)
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "󰅖"
+                        color: spClearMa.containsMouse ? Theme.alert : Qt.alpha(Theme.fg, 0.7)
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(10)
+                    }
+                    MouseArea {
+                        id: spClearMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: ShareService.clearQueue()
                     }
                 }
             }

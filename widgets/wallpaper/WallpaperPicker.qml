@@ -585,7 +585,7 @@ Scope {
     // the colorscheme in use; applying a wallpaper makes it "wallpaper" or the subfolder name
     readonly property string schemeFile: Quickshell.env("HOME") + "/.local/state/lumin/colorscheme-current"
     readonly property string modeFile: Quickshell.env("HOME") + "/.local/state/lumin/colorscheme-mode"
-    property bool lightMode: false
+    property bool lightMode: Theme.light
     Connections {
         target: root
 
@@ -605,7 +605,11 @@ Scope {
         path: root.modeFile
         watchChanges: true
         onFileChanged: reload()
-        onLoaded: root.lightMode = text().trim() === "light"
+        onLoaded: {
+            const m = text().trim()
+            if (m === "light" || m === "dark")
+                root.lightMode = m === "light"
+        }
     }
 
     // Watches the active scheme id so System keeps its full wallpaper pool and is not
@@ -828,6 +832,14 @@ Scope {
         }
     }
 
+    function writeStateAtomic(path, value) {
+        Quickshell.execDetached([
+            "sh", "-c",
+            "mkdir -p \"$(dirname \"$2\")\" && tmp=\"$2.tmp.$$\" && printf '%s\\n' \"$1\" > \"$tmp\" && mv -f \"$tmp\" \"$2\" || rm -f \"$2.tmp.$$\"",
+            "sh", value, path
+        ])
+    }
+
     // Applies `path` with the resolved static scheme (works silently for headless IPC too).
     function apply(path) {
         if (FocusMode.active || !path)
@@ -859,12 +871,9 @@ Scope {
 
         Sounds.play("apply")
         root.currentPath = path
-        Quickshell.execDetached(["sh", "-c", "printf '%s\\n' \"$1\" >| \"$2\"",
-                                   "sh", modeName, root.modeFile])
-        Quickshell.execDetached(["sh", "-c", "printf '%s\\n' \"$1\" >| \"$2\"",
-                                   "sh", path, root.stateFile])
-        Quickshell.execDetached(["sh", "-c", "printf '%s\\n' \"$1\" >| \"$2\"",
-                                   "sh", targetScheme, root.schemeFile])
+        writeStateAtomic(root.modeFile, modeName)
+        writeStateAtomic(root.stateFile, path)
+        writeStateAtomic(root.schemeFile, targetScheme)
         root.close()
     }
 

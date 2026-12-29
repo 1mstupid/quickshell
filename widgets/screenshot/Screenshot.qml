@@ -8,7 +8,7 @@ import "../../services"
 // Screenshots: `qs ipc call screenshot capture` freezes every screen with grim,
 // then shows a keyboard- and mouse-driven overlay to pick a region, a window,
 // or a whole screen. Supports saving/copying/editing via screenshot.sh as well
-// as cropping straight into Luma's visual Study Lens (`Hint`, `Explain`, `LaTeX`, `Ask`).
+// as cropping straight into Ophelia's visual Study Lens (`Hint`, `Explain`, `LaTeX`, `Ask`).
 Scope {
     id: root
 
@@ -199,21 +199,21 @@ Scope {
         Quickshell.execDetached([root.finishScript, action, root.tempPath(root.activeName), geometry, "", "", ...temps]);
     }
 
-    // Crops the selection into `/tmp/luma-shot-<stamp>.png`, releases the frozen overlay
-    // immediately, and triggers Luma's visual Study Lens once ImageMagick finishes writing.
-    function finishLuma(lumaMode: string, customPrompt: string) {
+    // Crops the selection into `/tmp/ophelia-shot-<stamp>.png`, releases the frozen overlay
+    // immediately, and triggers Ophelia's visual Study Lens once ImageMagick finishes writing.
+    function finishOphelia(opheliaMode: string, customPrompt: string) {
         if (!root.hasSelection)
             return;
         const scale = root.scaleFor(root.activeName);
         const geometry = Math.round(root.selW * scale) + "x" + Math.round(root.selH * scale) + "+" + Math.round(root.selX * scale) + "+" + Math.round(root.selY * scale);
         const src = root.tempPath(root.activeName);
         const temps = Quickshell.screens.map(s => root.tempPath(s.name));
-        const outPath = "/tmp/luma-shot-" + root.stamp + ".png";
+        const outPath = "/tmp/ophelia-shot-" + root.stamp + ".png";
         root.active = false;
         Sounds.play("launch");
 
         lensCrop.outPath = outPath;
-        lensCrop.lumaMode = lumaMode;
+        lensCrop.opheliaMode = opheliaMode;
         lensCrop.customPrompt = customPrompt || "";
         lensCrop.command = [
             "sh", "-c",
@@ -237,7 +237,7 @@ Scope {
     }
 
     Connections {
-        target: Luma
+        target: Ophelia
         function onScreenshotRequested() { root.capture() }
     }
 
@@ -256,13 +256,13 @@ Scope {
     Process {
         id: lensCrop
         property string outPath: ""
-        property string lumaMode: "explain"
+        property string opheliaMode: "explain"
         property string customPrompt: ""
         onExited: exitCode => {
             if (exitCode === 0 && outPath !== "") {
-                Luma.askImage(outPath, lumaMode, customPrompt);
+                Ophelia.askImage(outPath, opheliaMode, customPrompt);
             } else {
-                Quickshell.execDetached(["notify-send", "-a", "Luma", "Screenshot crop failed"]);
+                Quickshell.execDetached(["notify-send", "-a", "Ophelia", "Screenshot crop failed"]);
             }
         }
     }

@@ -13,7 +13,7 @@ Item {
     readonly property var modules: [
         { name: "workspaces", label: "Spaces" }, { name: "wave", label: "Media" },
         { name: "recording", label: "Rec" }, { name: "pomo", label: "Timer" },
-        { name: "luma", label: "Luma" },
+        { name: "ophelia", label: "Ophelia" },
         { name: "tray", label: "Tray" }, { name: "network", label: "Network" },
         { name: "bluetooth", label: "Bluetooth" }, { name: "stats", label: "Stats" },
         { name: "quota", label: "Quota" },
@@ -30,7 +30,7 @@ Item {
     readonly property var on: ({
         workspaces: UserSettings.workspaces, wave: UserSettings.wave,
         recording: UserSettings.recording, pomo: UserSettings.pomo,
-        luma: UserSettings.lumaModule,
+        ophelia: UserSettings.opheliaModule,
         tray: UserSettings.systemTray, network: UserSettings.network,
         bluetooth: UserSettings.bluetoothModule, stats: UserSettings.statsModule,
         quota: UserSettings.quotaModule,

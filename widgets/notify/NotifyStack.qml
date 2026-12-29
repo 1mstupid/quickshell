@@ -8,8 +8,8 @@ import "../../services"
 // The notification cards: the newest toasts as pill cards under the notch, three at most, and a
 // count for the rest. A card shows the notification's image (or app icon, falling back to a bell),
 // summary and body as plain single-line text, and buttons for any non-default actions. Clicking the
-// card runs the `default` action (when present) and ends the toast; the notification stays on the
-// Home list until it is dismissed there. Critical toasts stay until clicked.
+// card runs the `default` action (when present) and ends the toast; the notification stays in
+// NotifyPanel until it is dismissed there. Critical toasts stay until clicked.
 PanelWindow {
     id: root
 
@@ -27,8 +27,8 @@ PanelWindow {
     readonly property color cardFill: Qt.alpha(Theme.notchBg, Theme.barAlpha)
 
     screen: PillState.originScreen
-    // the focus notch's strip and panel cover these cards, so they step aside while it holds the pill
-    visible: toasts.length > 0 && PillState.owner !== "focus"
+    // NotifyPanel covers these cards when open, so toasts step aside while it holds the pill
+    visible: toasts.length > 0 && PillState.owner !== "notify"
     anchors {
         top: !UserSettings.atBottom
         bottom: UserSettings.atBottom

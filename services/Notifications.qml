@@ -7,11 +7,31 @@ import QtQuick
 import "NotificationMeta.js" as Meta
 
 // Notifications. A notification is kept until it is dismissed; its toast is a
-// shorter life: a pill card under the notch (widgets/notify). The toast ends when it
-// times out, and the notification stays in the list on the focus notch's Home page.
+// shorter life: a pill card under the notch (widgets/notify/NotifyStack.qml). The toast
+// ends when it times out, and the notification stays in NotifyPanel until dismissed there.
 // While `muted`, new notifications skip the toast and go straight to that list.
 Singleton {
     id: root
+
+    // Notification history panel visibility (widgets/notify/NotifyPanel.qml)
+    property bool panelOpen: false
+
+    function showPanel() {
+        if (!FocusMode.active)
+            panelOpen = true
+    }
+
+    function hidePanel() {
+        panelOpen = false
+    }
+
+    function togglePanel() {
+        if (FocusMode.active) {
+            panelOpen = false
+            return
+        }
+        panelOpen = !panelOpen
+    }
 
     // everything not dismissed, oldest first
     property var notifications: server.trackedNotifications
@@ -162,11 +182,12 @@ Singleton {
         }
     }
 
-    // qs ipc call notifications toggle | toggleMute | clear | invoke | dismiss
+    // qs ipc call notifications toggle | show | hide | toggleMute | clear | invoke | dismiss
     IpcHandler {
         target: "notifications"
-        // opens the focus notch on Home, where the list now lives
-        function toggle(): void { FocusNotchState.toggleHome() }
+        function toggle(): void { root.togglePanel() }
+        function show(): void { root.showPanel() }
+        function hide(): void { root.hidePanel() }
         function toggleMute(): void { root.muted = !root.muted }
         function clear(): void { root.clearAll() }
         function invoke(): void { root.invokeNewestToast() }

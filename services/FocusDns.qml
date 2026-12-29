@@ -2,12 +2,13 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "FocusLogic.js" as FocusLogic
 
 // Hybrid self-binding DNS blocklist controller backed by the root `focus-dns`
 // NixOS service (`/var/lib/focus-dns/state.json`):
 //   - "active" (default, including after reboot): hosts.txt blocklist is ON
 //   - "locked": blocklist is ON and breaks are refused at the root level until `untilMs`
-//   - "paused": temporary timed break; systemd auto-re-enables the blocklist at `untilMs`
+//   - "paused": temporary timed break (2/day, max 10m, reset 04:00); systemd auto-re-enables at `untilMs`
 Singleton {
     id: root
 
@@ -18,12 +19,23 @@ Singleton {
     property string mode: "active"
     property double untilMs: 0
     property int remainingSeconds: 0
+    property int breaksLeft: 2
     property bool busy: false
+    property bool lockFailed: false
     property string lastError: ""
+
+    property bool _wasPaused: false
+    property bool _warnedEnding: false
+    property string _pendingCmd: ""
+    property int _queuedLockMinutes: 0
+
+    signal breakEndingSoon()
+    signal breakEnded()
+    signal lockAttemptFinished(bool ok)
 
     readonly property bool locked: available && mode === "locked" && remainingSeconds > 0
     readonly property bool paused: available && mode === "paused" && remainingSeconds > 0
-    readonly property bool blocked: available && !paused
+    readonly property bool blocked: available && mode !== "paused"
 
     readonly property string remainingLabel: {
         const total = Math.max(0, remainingSeconds)
@@ -50,10 +62,31 @@ Singleton {
             const doc = JSON.parse(String(raw || "").trim())
             const m = String(doc?.mode || "active")
             const u = Number(doc?.untilMs || 0)
-            mode = (m === "locked" || m === "paused" || m === "active") ? m : "active"
-            untilMs = isFinite(u) && u > 0 ? u : 0
+            const nextMode = (m === "locked" || m === "paused" || m === "active") ? m : "active"
+            const nextUntil = isFinite(u) && u > 0 ? u : 0
+            const bl = doc?.breaksLeft
+            if (bl !== undefined && bl !== null && isFinite(Number(bl)))
+                breaksLeft = Math.max(0, Math.floor(Number(bl)))
+
+            const prevPaused = _wasPaused
+            const nowPaused = nextMode === "paused" && nextUntil > Date.now()
+            mode = nextMode
+            untilMs = nextUntil
             available = true
+            _wasPaused = nowPaused
+
+            if (nextMode === "locked" && nextUntil > Date.now())
+                lockFailed = false
+            if (!prevPaused && nowPaused)
+                _warnedEnding = false
+
             _syncRemaining()
+
+            // Emit only once root focus-dns confirms the hosts blocklist is active/locked again.
+            if (prevPaused && nextMode !== "paused") {
+                _warnedEnding = false
+                breakEnded()
+            }
         } catch (e) {
             // Keep previous state on partial read
         }
@@ -67,19 +100,24 @@ Singleton {
         const left = Math.ceil((untilMs - Date.now()) / 1000)
         if (left <= 0) {
             remainingSeconds = 0
-            untilMs = 0
-            mode = "active"
             recheckTimer.restart()
+            if (left <= -3 && !probeProc.running)
+                probeProc.running = true
         } else {
             remainingSeconds = left
+            if (mode === "paused" && left <= 10 && !_warnedEnding) {
+                _warnedEnding = true
+                breakEndingSoon()
+            }
         }
     }
 
-    function _run(args, playSound) {
+    function _run(cmd, args, playSound) {
         if (!available || busy)
             return false
         lastError = ""
         busy = true
+        _pendingCmd = cmd
         actionProc._playSound = !!playSound
         actionProc.command = ["sudo", "-n", helperBin].concat(args)
         actionProc.running = true
@@ -88,26 +126,36 @@ Singleton {
 
     function lock(minutes) {
         const m = Math.max(1, Math.min(480, Math.round(minutes > 0 ? minutes : UserSettings.dnsLockMinutes)))
-        return _run(["lock", String(m)], true)
+        if (!available) {
+            lockFailed = true
+            lockAttemptFinished(false)
+            return false
+        }
+        if (busy) {
+            _queuedLockMinutes = m
+            return true
+        }
+        lockFailed = false
+        return _run("lock", ["lock", String(m)], true)
     }
 
     function pause(minutes) {
-        if (locked || paused) {
+        if (locked || paused || breaksLeft <= 0) {
             Sounds.play("slide")
             return false
         }
-        const m = Math.max(1, Math.min(60, Math.round(minutes > 0 ? minutes : UserSettings.dnsBreakMinutes)))
-        return _run(["pause", String(m)], true)
+        const m = FocusLogic.clampBreakMinutes(minutes > 0 ? minutes : UserSettings.dnsBreakMinutes)
+        return _run("pause", ["pause", String(m)], true)
     }
 
     function resume() {
         if (!paused)
             return false
-        return _run(["resume"], true)
+        return _run("resume", ["resume"], true)
     }
 
     function refresh() {
-        if (!available)
+        if (!available && !probeProc.running)
             probeProc.running = true
         stateView.reload()
     }
@@ -170,18 +218,33 @@ Singleton {
             }
         }
         onExited: (code, status) => {
+            const cmd = root._pendingCmd
+            root._pendingCmd = ""
             root.busy = false
             if (code === 0) {
+                if (cmd === "lock") {
+                    root.lockFailed = false
+                    root.lockAttemptFinished(true)
+                }
                 if (_playSound)
                     Sounds.play("toggle")
                 stateView.reload()
             } else {
+                if (cmd === "lock") {
+                    root.lockFailed = true
+                    root.lockAttemptFinished(false)
+                }
                 if (_playSound)
                     Sounds.play("slide")
                 if (root.lastError === "") {
                     root.lastError = "Needs NixOS rebuild"
                     errorClearTimer.restart()
                 }
+            }
+            if (root._queuedLockMinutes > 0) {
+                const mins = root._queuedLockMinutes
+                root._queuedLockMinutes = 0
+                root.lock(mins)
             }
         }
     }
@@ -211,7 +274,9 @@ Singleton {
                 mode: root.mode,
                 blocked: root.blocked,
                 untilMs: root.untilMs,
-                remainingSeconds: root.remainingSeconds
+                remainingSeconds: root.remainingSeconds,
+                breaksLeft: root.breaksLeft,
+                lockFailed: root.lockFailed
             })
         }
         function lock(minutes: int): void { root.lock(minutes) }

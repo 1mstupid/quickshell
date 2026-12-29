@@ -1,5 +1,6 @@
 import QtQuick
 import "../../services"
+import "../../services/FocusLogic.js" as FocusLogic
 
 // Focus sub-panel inside Control Center (ControlPage.qml):
 // separates full distraction-free Focus Mode, hybrid self-binding DNS shield,
@@ -82,6 +83,8 @@ Item {
             disarmFocus()
         if (selectedIndex !== 1)
             disarmDnsLock()
+        else if (FocusDns.breaksLeft <= 0)
+            dnsActionIdx = 1
     }
     onDnsActionIdxChanged: if (dnsActionIdx !== 1) disarmDnsLock()
     onDnsCanChooseChanged: if (!dnsCanChoose) disarmDnsLock()
@@ -197,7 +200,7 @@ Item {
         signal toggled()
 
         width: parent.width
-        height: 46
+        height: Math.max(46, rowTextCol.implicitHeight + 16)
         radius: Theme.r(10)
         color: row.armed
             ? Qt.alpha(Theme.alert, 0.16)
@@ -222,6 +225,7 @@ Item {
         }
 
         Column {
+            id: rowTextCol
             anchors.left: rowIcon.right
             anchors.leftMargin: 10
             anchors.right: pillSwitch.left
@@ -241,8 +245,10 @@ Item {
             Text {
                 width: parent.width
                 text: row.subtitle
+                wrapMode: row.armed ? Text.WordWrap : Text.NoWrap
+                maximumLineCount: row.armed ? 2 : 1
                 elide: Text.ElideRight
-                color: Theme.fgFaint
+                color: row.armed ? Theme.fg : Theme.fgFaint
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fs(10)
                 font.features: ({ "tnum": 1 })
@@ -349,7 +355,11 @@ Item {
             subtitle: FocusMode.locked
                 ? ("Locked for " + FocusMode.remainingLabel + " before exit")
                 : panel.focusArmed
-                    ? "Press again to hide shell & lock for 29m"
+                    ? FocusLogic.buildArmSubtitle(
+                        Math.ceil(FocusMode.cooldownSeconds / 60),
+                        AppUsage.focusApps,
+                        AppUsage.focusRestartApps,
+                        FocusMode.desktopNameMap())
                     : "Hide shell · solid backdrop · 29m lock"
             on: FocusMode.active
             locked: FocusMode.locked
@@ -365,14 +375,14 @@ Item {
             width: parent.width
             height: 46
             radius: Theme.r(10)
-            opacity: FocusDns.available ? 1 : 0.6
-            color: panel.dnsLockArmed
+            opacity: (FocusDns.available || FocusDns.lockFailed) ? 1 : 0.6
+            color: (panel.dnsLockArmed || FocusDns.lockFailed)
                 ? Qt.alpha(Theme.alert, 0.16)
                 : panel.selectedIndex === 1
                     ? Qt.alpha(Theme.fg, 0.08)
                     : (Theme.softSkin ? Theme.surfaceElevated : Qt.alpha(Theme.fg, 0.04))
-            border.width: (panel.dnsLockArmed || panel.selectedIndex === 1) ? Theme.bw(1.5) : (Theme.softSkin ? Theme.bw(1) : 0)
-            border.color: panel.dnsLockArmed ? Theme.alert : (panel.selectedIndex === 1 ? Theme.accent : Theme.surfaceBorder)
+            border.width: (panel.dnsLockArmed || FocusDns.lockFailed || panel.selectedIndex === 1) ? Theme.bw(1.5) : (Theme.softSkin ? Theme.bw(1) : 0)
+            border.color: (panel.dnsLockArmed || FocusDns.lockFailed) ? Theme.alert : (panel.selectedIndex === 1 ? Theme.accent : Theme.surfaceBorder)
             Behavior on color { ColorAnimation { duration: 120 } }
 
             Text {
@@ -381,7 +391,8 @@ Item {
                 anchors.leftMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
                 text: (FocusDns.locked || panel.dnsLockArmed) ? "󰌾" : (FocusDns.paused ? "󰦞" : "󰒃")
-                color: !FocusDns.available ? Theme.fgFaint
+                color: FocusDns.lockFailed ? Theme.alert
+                    : !FocusDns.available ? Theme.fgFaint
                     : (panel.dnsLockArmed || FocusDns.paused) ? Theme.alert
                     : FocusDns.locked ? Theme.accent
                     : Qt.alpha(Theme.fg, 0.8)
@@ -411,6 +422,8 @@ Item {
                 Text {
                     width: parent.width
                     text: {
+                        if (FocusDns.lockFailed)
+                            return "DNS not locked"
                         if (FocusDns.lastError !== "")
                             return FocusDns.lastError
                         if (!FocusDns.available)
@@ -421,11 +434,10 @@ Item {
                             return "Break · resumes in " + FocusDns.remainingLabel
                         if (panel.dnsLockArmed)
                             return "Press again to lock (blocks breaks)"
-                        return "Active · " + FocusDns.formatMinutes(UserSettings.dnsBreakMinutes)
-                            + " break / " + FocusDns.formatMinutes(UserSettings.dnsLockMinutes) + " lock"
+                        return "Active · " + FocusLogic.formatBreaksLeft(FocusDns.breaksLeft)
                     }
                     elide: Text.ElideRight
-                    color: (FocusDns.lastError !== "" || FocusDns.paused || panel.dnsLockArmed) ? Theme.alert : Theme.fgFaint
+                    color: (FocusDns.lockFailed || FocusDns.lastError !== "" || FocusDns.paused || panel.dnsLockArmed) ? Theme.alert : Theme.fgFaint
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fs(10)
                     font.features: ({ "tnum": 1 })
@@ -444,7 +456,7 @@ Item {
                     label: "Break"
                     accent: false
                     highlighted: panel.selectedIndex === 1 && panel.dnsActionIdx === 0
-                    disabled: FocusDns.busy
+                    disabled: FocusDns.busy || FocusDns.breaksLeft <= 0
                     onTriggered: {
                         panel.disarmDnsLock()
                         FocusDns.pause()

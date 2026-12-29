@@ -383,7 +383,7 @@ Rectangle {
                 }
             }
 
-            // G. Generic emblem (Apps, Windows, Actions, Web, Shell, Luma, Emoji, Binary/loading files)
+            // G. Generic emblem (Apps, Windows, Actions, Web, Shell, Ophelia, Emoji, Binary/loading files)
             Rectangle {
                 visible: !pane.isCalc
                     && !pane.isMediaFile
@@ -398,7 +398,7 @@ Rectangle {
                 width: 60
                 height: 60
                 radius: Theme.r(16)
-                color: pane.kind === "action" || pane.kind === "web" || pane.kind === "luma"
+                color: pane.kind === "action" || pane.kind === "web" || pane.kind === "ophelia"
                     ? Qt.alpha(Theme.primary, 0.14)
                     : Theme.surfaceRecessed
                 border.width: Theme.bw(1)
@@ -415,18 +415,18 @@ Rectangle {
                     visible: status === Image.Ready
                 }
 
-                LumaSpark {
+                OpheliaSpark {
                     anchors.centerIn: parent
-                    visible: pane.kind === "luma"
+                    visible: pane.kind === "ophelia"
                     size: 20
-                    thinking: Luma.busy
-                    ready: !Luma.busy && Luma.result !== null && Luma.error === ""
-                    errored: !Luma.busy && Luma.error !== ""
+                    thinking: Ophelia.busy
+                    ready: !Ophelia.busy && Ophelia.result !== null && Ophelia.error === ""
+                    errored: !Ophelia.busy && Ophelia.error !== ""
                 }
 
                 Text {
                     anchors.centerIn: parent
-                    visible: appHeroIcon.status !== Image.Ready && pane.kind !== "luma"
+                    visible: appHeroIcon.status !== Image.Ready && pane.kind !== "ophelia"
                     text: pane.item?.glyph && pane.item.glyph !== ""
                         ? pane.item.glyph
                         : (pane.item?.title ? pane.item.title.charAt(0).toUpperCase() : "")
@@ -536,7 +536,7 @@ Rectangle {
                     : pane.isCalc || pane.kind === "emoji" ? "Copy"
                     : pane.kind === "web" ? "Open"
                     : pane.kind === "run" || pane.kind === "action" || pane.kind === "alias" ? "Run"
-                    : pane.kind === "luma" ? "Ask"
+                    : pane.kind === "ophelia" ? "Ask"
                     : pane.kind === "plannerAdd" ? (pane.item?.rawText ? "Add task" : "Open")
                     : "Open"
                 onClicked: pane.actionTriggered("primary")

@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Effects
 import "../../services"
 import "../../services/Format.js" as Format
-import "../focus_notch/TrayGlyphs.js" as TrayGlyphs
+import "TrayGlyphs.js" as TrayGlyphs
 import "../app_launcher"
 import "../app_launcher/FileSearch.js" as FileSearch
 

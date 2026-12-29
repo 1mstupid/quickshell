@@ -4,7 +4,6 @@ import Quickshell.Io
 import Quickshell.Wayland
 import "../../services"
 import "../common"
-import "../focus_notch"
 import "../../services/data/SystemMath.js" as SystemMath
 
 // How busy the machine is, on the wallpaper: a ring each for the processor, the memory

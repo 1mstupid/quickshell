@@ -7,9 +7,8 @@ import "../common"
 
 // One frozen screen for Screenshot. Supports full keyboard control (quadrant
 // grid bisect `g` + `1-4`, vim/arrow move + Alt resize, Tab window cycling,
-// monitor switching `m`) alongside mouse drag/hover, plus a floating tactile
-// action dock with direct Luma Study Lens triggers (`1` Hint, `2` Explain,
-// `3` LaTeX/Text, `a` custom question).
+// monitor switching `m`) alongside mouse drag/hover, plus a locked bottom-center
+// modular pill toolbar with an inline Ophelia Ask trigger (`a`).
 PanelWindow {
     id: root
 
@@ -284,12 +283,6 @@ PanelWindow {
                 root.screenshot.finish("copy");
             } else if (k === Qt.Key_E) {
                 root.screenshot.finish("edit");
-            } else if (k === Qt.Key_1) {
-                root.screenshot.finishLuma("hint", "");
-            } else if (k === Qt.Key_2) {
-                root.screenshot.finishLuma("explain", "");
-            } else if (k === Qt.Key_3) {
-                root.screenshot.finishLuma("latex", "");
             } else if (k === Qt.Key_A || k === Qt.Key_Question || k === Qt.Key_Slash) {
                 root.openAskInput();
             } else {
@@ -497,162 +490,479 @@ PanelWindow {
         onDoubleClicked: root.screenshot.finish("save")
     }
 
-    // Tactile clickable chip used inside the floating selection dock
-    component DockChip: Rectangle {
-        id: chip
-        property string text: ""
-        property bool accent: false
-        signal clicked()
+    // Tactile modular capsule surface matching the pill toolbar aesthetic (Soft + 16-bit).
+    component HudPill: Rectangle {
+        id: pill
+        property bool highlighted: false
+        property bool dimmed: false
 
-        implicitWidth: chipLabel.implicitWidth + 16 + 2 * border.width
-        implicitHeight: Math.max(26, chipLabel.implicitHeight + 10 + 2 * border.width)
+        implicitHeight: 42
         radius: Theme.full(height)
-        color: chipHover.hovered
-            ? (accent ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.28) : Qt.alpha(Theme.fg, 0.14))
-            : (accent ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.15) : Qt.alpha(Theme.fg, 0.06))
-        border.width: Theme.bw(1)
-        border.color: accent ? Qt.alpha(Theme.primary, 0.35) : Qt.alpha(Theme.fg, 0.08)
-        Behavior on color { ColorAnimation { duration: 90 } }
+        color: Theme.outlined
+            ? Theme.notchBg
+            : Qt.alpha(Theme.surfaceElevated, Theme.light ? 0.94 : 0.92)
+        border.width: Theme.outlined ? Theme.outlineWidth : Theme.bw(1)
+        border.color: highlighted
+            ? Qt.alpha(Theme.accent, 0.62)
+            : (Theme.outlined ? Theme.outlineColor : Qt.alpha(Theme.fg, Theme.light ? 0.16 : 0.11))
+        opacity: dimmed ? 0.42 : 1.0
+        Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutQuad } }
+        Behavior on border.color { ColorAnimation { duration: 110 } }
 
-        Text {
-            id: chipLabel
-            anchors.centerIn: parent
-            text: chip.text
-            font.family: Theme.fontFamilySans
-            font.pixelSize: Theme.fs(11)
-            font.weight: chip.accent ? Font.Medium : Font.Normal
-            color: Theme.fg
+        // Shield HUD pills from falling through to the background selection MouseArea
+        MouseArea {
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.ArrowCursor
         }
 
-        HoverHandler { id: chipHover }
-        TapHandler { onTapped: chip.clicked() }
+        // Subtle inner top specular rim on Soft dark skin
+        Rectangle {
+            visible: Theme.softSkin && !Theme.outlined && !Theme.light
+            anchors {
+                top: parent.top
+                left: parent.left
+                right: parent.right
+                topMargin: 1
+                leftMargin: Math.min(parent.width * 0.25, parent.radius * 0.65)
+                rightMargin: Math.min(parent.width * 0.25, parent.radius * 0.65)
+            }
+            height: 1
+            color: Theme.surfaceHighlight
+        }
     }
 
-    // Floating tactile action dock anchored right under (or above) the active selection
-    Rectangle {
-        id: dock
+    // Segmented text option inside a HudPill (active option sits in an elevated inner capsule).
+    component SegItem: Rectangle {
+        id: seg
+        property string label: ""
+        property bool active: false
+        property bool enabledAction: true
+        signal clicked()
 
-        readonly property bool shown: root.cut && !pointer.drawing && !root.gridActive
-        readonly property real pad: 10
-        readonly property real belowY: root.visY + root.visH + pad
-        readonly property real aboveY: root.visY - height - pad
-        // Keep clear of the bottom dimension badge while a selection is active
-        readonly property real maxY: root.height - (dimBadge.visible ? dimBadge.height + Theme.edgeInset * 3 + 8 : 12) - height
-
-        visible: shown
-        width: Math.min(root.width - 24, (root.askOpen ? askRow.implicitWidth : dockRow.implicitWidth) + 20 + 2 * border.width)
-        height: Math.max(38, (root.askOpen ? askRow.implicitHeight : dockRow.implicitHeight) + 12 + 2 * border.width)
+        implicitWidth: segText.implicitWidth + 20
+        implicitHeight: 30
         radius: Theme.full(height)
-        x: Math.max(12, Math.min(root.width - width - 12, Math.round(root.visX + (root.visW - width) / 2)))
-        y: belowY <= maxY ? belowY : (aboveY >= 12 ? aboveY : Math.max(12, maxY))
-        color: Qt.alpha(Theme.notchBg, 0.94)
-        border.width: Theme.bw(1)
-        border.color: root.askOpen ? Qt.alpha(Theme.accent, 0.65) : Qt.alpha(Theme.fg, 0.14)
+        color: active
+            ? (Theme.outlined ? root.activeSegFill : Qt.alpha(Theme.fg, Theme.light ? 0.11 : 0.12))
+            : (segHover.hovered && enabledAction ? Qt.alpha(Theme.fg, Theme.light ? 0.06 : 0.07) : "transparent")
+        border.width: (active && Theme.outlined) ? Theme.bw(1) : 0
+        border.color: Theme.outlineColor
+        Behavior on color { ColorAnimation { duration: 95 } }
 
-        Behavior on width { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-
-        // Standard actions + Luma Study Lens chips
-        Row {
-            id: dockRow
-            visible: !root.askOpen
+        Text {
+            id: segText
             anchors.centerIn: parent
-            spacing: 5
-
-            DockChip { text: "Save"; onClicked: root.screenshot.finish("save") }
-            DockChip { text: "Copy"; onClicked: root.screenshot.finish("copy") }
-            DockChip { text: "Edit"; onClicked: root.screenshot.finish("edit") }
-
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                width: 1
-                height: 16
-                color: Qt.alpha(Theme.fg, 0.15)
-            }
-
-            LumaSpark {
-                anchors.verticalCenter: parent.verticalCenter
-                size: 11
-            }
-
-            DockChip { text: "Hint"; accent: true; onClicked: root.screenshot.finishLuma("hint", "") }
-            DockChip { text: "Explain"; accent: true; onClicked: root.screenshot.finishLuma("explain", "") }
-            DockChip { text: "LaTeX"; accent: true; onClicked: root.screenshot.finishLuma("latex", "") }
-            DockChip { text: "Ask"; accent: true; onClicked: root.openAskInput() }
+            text: seg.label
+            textFormat: Text.PlainText
+            font.family: Theme.fontFamilySans
+            font.pixelSize: Theme.fs(11.5)
+            font.weight: seg.active ? Font.Medium : Font.Normal
+            color: seg.active ? Theme.fg
+                : (segHover.hovered && seg.enabledAction ? Theme.fg : Theme.fgFaint)
+            Behavior on color { ColorAnimation { duration: 95 } }
         }
 
-        // Inline custom prompt input (`a`) right over the frozen screen
+        HoverHandler { id: segHover }
+        TapHandler {
+            enabled: seg.enabledAction
+            onTapped: seg.clicked()
+        }
+    }
+
+    // Recessed circular icon button nested inside a HudPill (optional primary accent fill).
+    component CircleBtn: Rectangle {
+        id: cbtn
+        property string glyph: ""
+        property bool primary: false
+        property bool active: false
+        property bool enabledAction: true
+        signal clicked()
+
+        implicitWidth: 30
+        implicitHeight: 30
+        radius: Theme.full(height)
+        color: (primary || active)
+            ? (cHover.hovered && enabledAction ? Qt.lighter(Theme.accent, 1.08) : Theme.accent)
+            : (cHover.hovered && enabledAction
+                ? Qt.alpha(Theme.fg, Theme.light ? 0.13 : 0.15)
+                : Qt.alpha(Theme.fg, Theme.light ? 0.07 : 0.08))
+        border.width: Theme.outlined ? Theme.bw(1) : 0
+        border.color: (primary || active) ? Theme.accent : Theme.outlineColor
+        Behavior on color { ColorAnimation { duration: 95 } }
+
+        Text {
+            anchors.centerIn: parent
+            text: cbtn.glyph
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fs(13)
+            color: (cbtn.primary || cbtn.active) ? Theme.onAccent
+                : (cHover.hovered && cbtn.enabledAction ? Theme.fg : Theme.fgMuted)
+        }
+
+        HoverHandler { id: cHover }
+        TapHandler {
+            enabled: cbtn.enabledAction
+            onTapped: cbtn.clicked()
+        }
+    }
+
+    // Compact icon + label action button inside the Capture Actions capsule.
+    component ActionItem: Rectangle {
+        id: act
+        property string glyph: ""
+        property string label: ""
+        property bool primary: false
+        property bool enabledAction: true
+        signal clicked()
+
+        implicitWidth: actRow.implicitWidth + (primary ? 20 : 16)
+        implicitHeight: 30
+        radius: Theme.full(height)
+        color: primary
+            ? (actHover.hovered && enabledAction ? Qt.lighter(Theme.accent, 1.08) : Theme.accent)
+            : (actHover.hovered && enabledAction ? Qt.alpha(Theme.fg, Theme.light ? 0.09 : 0.10) : "transparent")
+        border.width: (primary && Theme.outlined) ? Theme.bw(1) : 0
+        border.color: Theme.accent
+        Behavior on color { ColorAnimation { duration: 95 } }
+
         Row {
-            id: askRow
-            visible: root.askOpen
+            id: actRow
+            anchors.centerIn: parent
+            spacing: 6
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: act.glyph
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fs(12)
+                color: act.primary ? Theme.onAccent
+                    : (actHover.hovered && act.enabledAction ? Theme.fg : Theme.fgMuted)
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: act.label
+                textFormat: Text.PlainText
+                font.family: Theme.fontFamilySans
+                font.pixelSize: Theme.fs(11.5)
+                font.weight: act.primary ? Font.Medium : Font.Normal
+                color: act.primary ? Theme.onAccent
+                    : (actHover.hovered && act.enabledAction ? Theme.fg : Theme.fgMuted)
+            }
+        }
+
+        HoverHandler { id: actHover }
+        TapHandler {
+            enabled: act.enabledAction
+            onTapped: act.clicked()
+        }
+    }
+
+    readonly property color activeSegFill: Qt.alpha(Theme.fg, Theme.light ? 0.12 : 0.14)
+
+    // Locked bottom-center modular horizontal HUD toolbar (stays fixed in place, never follows the region).
+    Item {
+        id: bottomHud
+
+        visible: root.current
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: Theme.edgeInset * 3 + 4
+        implicitWidth: root.askOpen ? askPill.implicitWidth : hudRow.implicitWidth
+        implicitHeight: 42
+        width: Math.min(root.width - 24, implicitWidth)
+        height: implicitHeight
+        opacity: pointer.drawing ? 0.28 : 1.0
+        Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutQuad } }
+
+        // Main horizontal toolbar of modular pills
+        Row {
+            id: hudRow
+            visible: !root.askOpen
             anchors.centerIn: parent
             spacing: 8
 
-            LumaSpark {
-                anchors.verticalCenter: parent.verticalCenter
-                size: 12
-                ready: true
+            // 1. Mode segmented control + Quadrant Grid bisect toggle
+            HudPill {
+                implicitWidth: modeRow.implicitWidth + 12 + 2 * border.width
+
+                Row {
+                    id: modeRow
+                    anchors.centerIn: parent
+                    spacing: 2
+
+                    SegItem {
+                        label: "Region"
+                        active: root.screenshot.mode === "region" && !root.gridActive
+                        onClicked: {
+                            root.gridActive = false;
+                            root.screenshot.setMode("region");
+                        }
+                    }
+                    SegItem {
+                        label: "Window"
+                        active: root.screenshot.mode === "window"
+                        onClicked: {
+                            root.gridActive = false;
+                            root.screenshot.setMode("window");
+                        }
+                    }
+                    SegItem {
+                        label: "Screen"
+                        active: root.screenshot.mode === "screen"
+                        onClicked: {
+                            root.gridActive = false;
+                            root.screenshot.setMode("screen");
+                        }
+                    }
+
+                    Item { width: 4; height: 1 }
+
+                    CircleBtn {
+                        glyph: "󰕰"
+                        active: root.gridActive
+                        onClicked: {
+                            if (root.gridActive) {
+                                root.gridActive = false;
+                            } else {
+                                if (root.screenshot.mode !== "region")
+                                    root.screenshot.setMode("region");
+                                root.gridActive = true;
+                                root.gridStack = [];
+                            }
+                            Sounds.play("slide");
+                        }
+                    }
+                }
             }
 
-            TextInput {
-                id: askInput
-                anchors.verticalCenter: parent.verticalCenter
-                width: 280
-                color: Theme.fg
-                selectionColor: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.25)
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fs(12)
-                clip: true
+            // 2. Live readout pill (selection dimensions, bisect step-back, or multi-monitor switcher)
+            HudPill {
+                implicitWidth: readoutRow.implicitWidth + 20 + 2 * border.width
 
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: askInput.text === ""
-                    text: "Ask Luma about this selection…"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fs(12)
-                    color: Qt.alpha(Theme.fg, 0.4)
-                }
+                Row {
+                    id: readoutRow
+                    anchors.centerIn: parent
+                    spacing: 8
 
-                Keys.onReturnPressed: {
-                    const q = askInput.text.trim();
-                    if (q !== "")
-                        root.screenshot.finishLuma("ask", q);
-                    else
-                        root.screenshot.finishLuma("explain", "");
+                    // Status dot (accent when selection active, muted when idle)
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 6
+                        height: 6
+                        radius: Theme.full(height)
+                        color: root.cut ? Theme.accent : Qt.alpha(Theme.fg, 0.28)
+                        Behavior on color { ColorAnimation { duration: 110 } }
+                    }
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.cut
+                            ? (Math.round(root.screenshot.selW) + " × " + Math.round(root.screenshot.selH))
+                            : (root.gridActive ? "Bisect" : "Select")
+                        textFormat: Text.PlainText
+                        font.family: root.cut ? Theme.fontFamilyNum : Theme.fontFamilySans
+                        font.features: root.cut ? ({ "tnum": 1 }) : ({})
+                        font.pixelSize: Theme.fs(11.5)
+                        font.weight: Font.Medium
+                        color: root.cut ? Theme.fg : Theme.fgFaint
+                    }
+
+                    // Step back one quadrant during bisect
+                    CircleBtn {
+                        visible: root.gridActive && root.gridStack.length > 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        implicitWidth: 24
+                        implicitHeight: 24
+                        glyph: "󰕌"
+                        onClicked: root.popQuadrant()
+                    }
+
+                    // Multi-monitor pill switcher (only shown when > 1 screen)
+                    Rectangle {
+                        visible: Quickshell.screens.length > 1
+                        anchors.verticalCenter: parent.verticalCenter
+                        implicitWidth: monLabel.implicitWidth + 12
+                        implicitHeight: 24
+                        radius: Theme.full(height)
+                        color: monHover.hovered ? Qt.alpha(Theme.fg, 0.12) : Qt.alpha(Theme.fg, 0.06)
+
+                        Text {
+                            id: monLabel
+                            anchors.centerIn: parent
+                            text: root.modelData.name
+                            textFormat: Text.PlainText
+                            font.family: Theme.fontFamilyAlt
+                            font.pixelSize: Theme.fs(10)
+                            color: Theme.fgMuted
+                        }
+
+                        HoverHandler { id: monHover }
+                        TapHandler { onTapped: root.screenshot.switchScreen(1) }
+                    }
                 }
-                Keys.onEnterPressed: {
-                    const q = askInput.text.trim();
-                    if (q !== "")
-                        root.screenshot.finishLuma("ask", q);
-                    else
-                        root.screenshot.finishLuma("explain", "");
+            }
+
+            // 3. Capture actions pill (Save primary + Copy + Edit)
+            HudPill {
+                dimmed: !root.cut
+                implicitWidth: capRow.implicitWidth + 12 + 2 * border.width
+
+                Row {
+                    id: capRow
+                    anchors.centerIn: parent
+                    spacing: 3
+
+                    ActionItem {
+                        glyph: "󰆓"
+                        label: "Save"
+                        primary: true
+                        enabledAction: root.cut
+                        onClicked: root.screenshot.finish("save")
+                    }
+                    ActionItem {
+                        glyph: "󰆏"
+                        label: "Copy"
+                        enabledAction: root.cut
+                        onClicked: root.screenshot.finish("copy")
+                    }
+                    ActionItem {
+                        glyph: "󰏫"
+                        label: "Edit"
+                        enabledAction: root.cut
+                        onClicked: root.screenshot.finish("edit")
+                    }
                 }
-                Keys.onEscapePressed: root.closeAskInput()
+            }
+
+            // 4. Icon-only Ophelia Ask capsule (6x6 OpheliaSpark inside a circular button)
+            HudPill {
+                dimmed: !root.cut
+                implicitWidth: 42
+
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 30
+                    height: 30
+                    radius: Theme.full(height)
+                    color: opheliaAskHover.hovered && root.cut
+                        ? Qt.alpha(Theme.accent, 0.22)
+                        : Qt.alpha(Theme.fg, Theme.light ? 0.07 : 0.08)
+                    border.width: Theme.outlined ? Theme.bw(1) : 0
+                    border.color: Theme.outlineColor
+                    Behavior on color { ColorAnimation { duration: 95 } }
+
+                    OpheliaSpark {
+                        anchors.centerIn: parent
+                        size: 16
+                        ready: root.cut
+                    }
+
+                    HoverHandler { id: opheliaAskHover }
+                    TapHandler {
+                        enabled: root.cut
+                        onTapped: root.openAskInput()
+                    }
+                }
+            }
+
+            // 5. Cancel circular capsule
+            HudPill {
+                implicitWidth: 42
+
+                CircleBtn {
+                    anchors.centerIn: parent
+                    glyph: "󰅖"
+                    onClicked: root.screenshot.cancel()
+                }
             }
         }
-    }
 
-    // Minimal selection dimension readout (only shown while a selection exists)
-    Rectangle {
-        id: dimBadge
-        visible: root.cut
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: Theme.edgeInset * 3
-        width: dimText.implicitWidth + 20 + 2 * border.width
-        height: dimText.implicitHeight + 10 + 2 * border.width
-        radius: Theme.full(height)
-        color: Qt.alpha(Theme.notchBg, 0.90)
-        border.width: Theme.outlined ? Theme.outlineWidth : Theme.bw(1)
-        border.color: Theme.outlined ? Theme.outlineColor : Qt.alpha(Theme.fg, 0.14)
-
-        Text {
-            id: dimText
+        // Focused inline Ask capsule (replaces the toolbar in the same locked bottom-center spot)
+        HudPill {
+            id: askPill
+            visible: root.askOpen
             anchors.centerIn: parent
-            color: Theme.fgMuted
-            font.family: Theme.fontFamilyNum
-            font.pixelSize: Theme.fs(11)
-            font.features: ({ "tnum": 1 })
-            text: Math.round(root.screenshot.selW) + " × " + Math.round(root.screenshot.selH)
+            highlighted: true
+            implicitWidth: Math.min(root.width - 32, 460)
+            implicitHeight: 44
+
+            Row {
+                id: askRow
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    verticalCenter: parent.verticalCenter
+                    leftMargin: 12 + askPill.border.width
+                    rightMargin: 7 + askPill.border.width
+                }
+                spacing: 10
+
+                OpheliaSpark {
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 18
+                    waiting: true
+                }
+
+                TextInput {
+                    id: askInput
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.max(120, askRow.width - 18 - 30 - 30 - 30)
+                    color: Theme.fg
+                    selectionColor: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.25)
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fs(12)
+                    clip: true
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: askInput.text === ""
+                        text: "Ask Ophelia about this selection…"
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(12)
+                        color: Theme.fgFaint
+                    }
+
+                    Keys.onReturnPressed: {
+                        const q = askInput.text.trim();
+                        if (q !== "")
+                            root.screenshot.finishOphelia("ask", q);
+                        else
+                            root.screenshot.finishOphelia("explain", "");
+                    }
+                    Keys.onEnterPressed: {
+                        const q = askInput.text.trim();
+                        if (q !== "")
+                            root.screenshot.finishOphelia("ask", q);
+                        else
+                            root.screenshot.finishOphelia("explain", "");
+                    }
+                    Keys.onEscapePressed: event => {
+                        event.accepted = true;
+                        root.closeAskInput();
+                    }
+                }
+
+                CircleBtn {
+                    anchors.verticalCenter: parent.verticalCenter
+                    glyph: "󰁔"
+                    primary: true
+                    onClicked: {
+                        const q = askInput.text.trim();
+                        if (q !== "")
+                            root.screenshot.finishOphelia("ask", q);
+                        else
+                            root.screenshot.finishOphelia("explain", "");
+                    }
+                }
+
+                CircleBtn {
+                    anchors.verticalCenter: parent.verticalCenter
+                    glyph: "󰅖"
+                    onClicked: root.closeAskInput()
+                }
+            }
         }
     }
 }

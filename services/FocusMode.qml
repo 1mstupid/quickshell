@@ -2,16 +2,18 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
+import "FocusLogic.js" as FocusLogic
 
 // Distraction-free Focus Mode. When active:
 //   - Mutes notification toasts (restoring the previous mute state on exit)
 //   - Hides the bar, screen border, and all desktop widgets
 //   - Switches the wallpaper to a calm solid color via `awww clear` without touching
 //     the saved colorscheme/wallpaper state, and restores the previous wallpaper on exit
-//   - Blocks nonessential shell toggles/overlays (app launcher, wallpaper/colorscheme
-//     pickers, focus notch, overview, layout editor, settings, Luma, share, widget toggles)
-//     while keeping essential controls (Control Center drawer, Power Menu, Lock,
-//     Screenshot, Recorder, Clipboard, hardware volume/brightness, and `focusmode` IPC).
+//   - Blocks nonessential shell overlays and closes apps outside `[focus] apps` (via AppUsage)
+//   - Locks DNS via `focus-dns` (and flags `FocusDns.lockFailed` if the lock doesn't take)
+//   - Restarts listed `[focus] restart` browsers (only if running and allowed) at lock start
+//     and after DNS breaks end
 Singleton {
     id: root
 
@@ -58,6 +60,9 @@ Singleton {
 
     property bool _prevMuted: false
     property string _prevWallpaper: ""
+    property bool _restartAfterLock: false
+    property var _restartQueue: []
+    property var _activeRestart: null
 
     signal entered()
     signal exited()
@@ -68,11 +73,14 @@ Singleton {
             remainingSeconds = 0
             return
         }
+        const wasLocked = remainingSeconds > 0
         const left = Math.ceil((unlockAtMs - Date.now()) / 1000)
         if (left <= 0) {
             remainingSeconds = 0
             unlockAtMs = 0
             _clearLockFile()
+            if (wasLocked)
+                Sounds.play("done", true)
         } else {
             remainingSeconds = left
         }
@@ -107,6 +115,93 @@ Singleton {
         Quickshell.execDetached(["awww", "clear", resolvedHex])
     }
 
+    function _desktopEntryFor(appId) {
+        if (!appId || typeof DesktopEntries === "undefined" || !DesktopEntries.applications)
+            return null
+        const vals = DesktopEntries.applications.values || []
+        return vals.find(e => e.startupClass === appId || e.id === appId) ?? null
+    }
+
+    function desktopNameMap() {
+        const map = {}
+        const list = AppUsage.focusRestartApps || []
+        for (let i = 0; i < list.length; i++) {
+            const id = list[i]
+            const entry = _desktopEntryFor(id)
+            if (entry && entry.name)
+                map[id] = entry.name
+        }
+        return map
+    }
+
+    // Returns currently running apps eligible for graceful quit + relaunch.
+    function runningRestartTargets() {
+        const eff = FocusLogic.effectiveRestartApps(AppUsage.focusApps, AppUsage.focusRestartApps)
+        if (eff.length === 0 || typeof Hyprland === "undefined" || !Hyprland.toplevels)
+            return []
+        const toplevels = Hyprland.toplevels.values || []
+        const out = []
+        for (let i = 0; i < eff.length; i++) {
+            const appId = eff[i]
+            const pids = []
+            for (let j = 0; j < toplevels.length; j++) {
+                const t = toplevels[j]
+                const ipc = t.lastIpcObject ?? {}
+                const cls = ipc.class || t.wayland?.appId || ""
+                if (cls !== appId)
+                    continue
+                const pid = Number(ipc.pid || 0)
+                if (pid > 0 && pids.indexOf(pid) < 0)
+                    pids.push(pid)
+            }
+            if (pids.length > 0) {
+                const entry = _desktopEntryFor(appId)
+                out.push({
+                    appId: appId,
+                    name: entry?.name || FocusLogic.displayNameForApp(appId, {}),
+                    pids: pids,
+                    entry: entry
+                })
+            }
+        }
+        return out
+    }
+
+    function restartListedBrowsers() {
+        const targets = runningRestartTargets()
+        if (targets.length === 0)
+            return
+        for (let i = 0; i < targets.length; i++) {
+            const t = targets[i]
+            if (!_restartQueue.some(q => q.appId === t.appId)
+                    && (!_activeRestart || _activeRestart.appId !== t.appId)) {
+                _restartQueue.push(t)
+            }
+        }
+        _pumpRestartQueue()
+    }
+
+    function _pumpRestartQueue() {
+        if (restartProc.running || _restartQueue.length === 0)
+            return
+        const next = _restartQueue.shift()
+        _activeRestart = next
+        // Send SIGTERM to the app's PID(s) so all windows quit together and session restore
+        // persists cleanly, wait up to 6s for clean exit, then relaunch in onExited.
+        restartProc.command = [
+            "sh", "-c",
+            'for p in "$@"; do kill -TERM "$p" 2>/dev/null || true; done; '
+            + 'i=0; while [ "$i" -lt 40 ]; do '
+            + '  alive=0; '
+            + '  for p in "$@"; do if kill -0 "$p" 2>/dev/null; then alive=1; fi; done; '
+            + '  [ "$alive" -eq 0 ] && exit 0; '
+            + '  sleep 0.15; i=$((i + 1)); '
+            + 'done; exit 0',
+            "sh"
+        ].concat(next.pids.map(p => String(p)))
+        restartProc.running = true
+    }
+
     function enter() {
         if (active)
             return
@@ -127,10 +222,8 @@ Singleton {
 
         // Close open shell overlays cleanly before locking out nonessentials.
         DrawerState.hide()
-        FocusNotchState.hide()
+        Notifications.hidePanel()
         ShareService.close()
-        Luma.closePanel()
-        Luma.closeWindow()
         if (Overview.open)
             Overview.toggle()
         if (PillState.owner !== "" && PillState.owner !== "powermenu")
@@ -140,17 +233,19 @@ Singleton {
         unlockAtMs = Date.now() + cooldownSeconds * 1000
         _syncRemaining()
         _writeLockFile()
-        if (FocusDns.available)
-            FocusDns.lock(Math.ceil(cooldownSeconds / 60))
+
+        _restartAfterLock = true
+        FocusDns.lock(Math.ceil(cooldownSeconds / 60))
+
         entered()
         Sounds.play("toggle")
     }
 
-    function exit(force) {
+    function exit() {
         if (!active)
             return false
         _syncRemaining()
-        if (locked && !force) {
+        if (locked) {
             exitBlocked(remainingSeconds)
             Sounds.play("slide")
             return false
@@ -158,6 +253,8 @@ Singleton {
         active = false
         unlockAtMs = 0
         remainingSeconds = 0
+        _restartAfterLock = false
+        FocusDns.lockFailed = false
         _clearLockFile()
         Notifications.muted = _prevMuted
 
@@ -179,9 +276,49 @@ Singleton {
     }
 
     function toggle() {
-        if (active) return exit(false)
+        if (active) return exit()
         enter()
         return true
+    }
+
+    Process {
+        id: restartProc
+        onExited: (code, status) => {
+            const done = root._activeRestart
+            root._activeRestart = null
+            if (done) {
+                if (done.entry)
+                    done.entry.execute()
+                else
+                    Quickshell.execDetached([done.appId])
+            }
+            root._pumpRestartQueue()
+        }
+    }
+
+    Connections {
+        target: FocusDns
+        function onLockAttemptFinished(ok) {
+            if (root._restartAfterLock) {
+                root._restartAfterLock = false
+                root.restartListedBrowsers()
+            }
+        }
+        function onBreakEndingSoon() {
+            const targets = root.runningRestartTargets()
+            if (targets.length === 0)
+                return
+            const names = targets.map(t => t.name).join(", ")
+            Quickshell.execDetached([
+                "notify-send", "-a", "Lumin",
+                "DNS break ending",
+                "Restarting " + names + " in 10s"
+            ])
+            Sounds.play("slide")
+        }
+        function onBreakEnded() {
+            root.restartListedBrowsers()
+        }
     }
 
     // Ticks once per second while the 29-minute cooldown is active so UI countdowns stay live.
@@ -237,12 +374,11 @@ Singleton {
         Quickshell.execDetached(["mkdir", "-p", stateDir])
     }
 
-    // qs ipc call focusmode toggle | on | off | forceOff
+    // qs ipc call focusmode toggle | on | off
     IpcHandler {
         target: "focusmode"
         function toggle(): void { root.toggle() }
         function on(): void { root.enter() }
-        function off(): void { root.exit(false) }
-        function forceOff(): void { root.exit(true) }
+        function off(): void { root.exit() }
     }
 }

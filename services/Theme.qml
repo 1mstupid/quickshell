@@ -38,8 +38,16 @@ Singleton {
         return 0.2126 * lin(col.r) + 0.7152 * lin(col.g) + 0.0722 * lin(col.b)
     }
     function onColor(c) { return relLum(c) > 0.185 ? "#111113" : "#ffffff" }
-    readonly property color onAccent: onColor(accent)
-    readonly property color onAlert: onColor(alert)
+    // Keep the bindings on a child object: in Qt6 QML, `readonly property color onAccent: ...`
+    // alongside `accent` (and `onAlert` alongside `alert`) collides with signal-handler parsing
+    // and leaves both properties stuck at default `#000000`.
+    QtObject {
+        id: contrast
+        readonly property color accentFg: root.onColor(root.accent)
+        readonly property color alertFg: root.onColor(root.alert)
+    }
+    readonly property alias onAccent: contrast.accentFg
+    readonly property alias onAlert: contrast.alertFg
     // Readable text hierarchy: primary `fg` (1.0), secondary `fgMuted`,
     // and subtle hints/captions/placeholders `fgFaint` (boosted in light mode for WCAG 2.1 contrast).
     readonly property color fgMuted: Qt.alpha(fg, light ? 0.82 : 0.78)
@@ -180,6 +188,17 @@ Singleton {
 
 
     FileView {
+        path: Quickshell.env("HOME") + "/.local/state/lumin/colorscheme-mode"
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: {
+            const m = text().trim()
+            if (m === "light" || m === "dark")
+                root.light = (m === "light")
+        }
+    }
+
+    FileView {
         path: root.configDir + "/../.local/state/colors.ini"
         watchChanges: true
         onFileChanged: reload()
@@ -201,6 +220,15 @@ Singleton {
         if (map["secondary"]) secondary = map["secondary"]
         if (map["alert"]) alert = map["alert"]
         if (map["disabled"]) disabled = map["disabled"]
+        // Keep light/dark polarity consistent with the active palette so dark ink
+        // (e.g. monochrome light `#1a1a1a`) never collides with dark fallback surfaces.
+        if (map["background"] && map["foreground"]) {
+            light = relLum(map["background"]) > relLum(map["foreground"])
+        } else if (map["background-alt"] && map["foreground"]) {
+            light = relLum(map["background-alt"]) > relLum(map["foreground"])
+        } else if (map["foreground"]) {
+            light = relLum(map["foreground"]) < 0.25
+        }
     }
 
     // Live-preview snapshot / apply / restore used by ColorschemePicker and WallpaperPicker.

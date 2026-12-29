@@ -14,7 +14,7 @@ Complete keyboard shortcut and `qs ipc call` reference for every panel and widge
 | `qs ipc call music toggle` \| `crate` \| `queue` \| `rescan` | Toggle Music Panel (or jump to Crate / Queue, or update & rescan MPD DB) |
 | `qs ipc call planner toggle` \| `openTab <tab>` \| `openProject <id>` \| `openTask <id>` \| `quickAdd <text>` | Toggle Planner Panel, jump to tab/project/task, or quick-add a task |
 | `qs ipc call rss toggle` \| `openView <today\|readLater\|annotated\|timeline>` \| `refresh` | Toggle RSS Reader Panel, jump to a view, or refresh Miniflux feeds |
-| `qs ipc call luma toggle` \| `toggleWindow` | Toggle Luma overlay panel / floating window |
+| `qs ipc call ophelia toggle` \| `toggleWindow` | Toggle Ophelia overlay panel / floating window |
 | `qs ipc call screenshot capture` | Start frozen Screenshot & Study Lens overlay |
 | `qs ipc call wallpapers toggle` \| `random` | Toggle Wallpaper Picker / apply random wallpaper |
 | `qs ipc call colorschemes toggle` \| `toggleMode` | Toggle Colorscheme Picker / flip Light & Dark mode |
@@ -22,12 +22,13 @@ Complete keyboard shortcut and `qs ipc call` reference for every panel and widge
 | `qs ipc call powermenu toggle` | Toggle Power Menu |
 | `qs ipc call settings toggle` \| `show` \| `hide` | Toggle Settings Window |
 | `qs ipc call layout toggle` | Toggle Desktop & Edge Widget Layout Editor |
-| `qs ipc call focusnotch toggle` | Toggle Focus Notch panel |
+| `qs ipc call recorder panel` \| `toggle` \| `start` \| `stop` | Toggle Screen Recorder Panel, or start/stop recording |
+| `qs ipc call notifications toggle` \| `toggleMute` \| `clear` | Toggle Notifications Panel, DND mute, or clear all |
 | `qs ipc call quota inspect` \| `next` \| `toggle` \| `refresh` | Inspect AI Quota callout / cycle rings / show-hide / refresh |
 | `qs ipc call bar toggle` | Show or hide the bar |
 | `qs ipc call pill toggle` | Switch bar style between `notch` and `pill` |
 | `qs ipc call overview toggle` | Toggle Hyprland overview (`hyprexpo`) |
-| `qs ipc call focusmode toggle` \| `on` \| `off` \| `forceOff` | Control distraction-free Focus Mode |
+| `qs ipc call focusmode toggle` \| `on` \| `off` | Control distraction-free Focus Mode |
 | `qs ipc call power brightnessUp` \| `brightnessDown` | Step screen brightness up / down and show vertical edge OSD |
 | `qs ipc call osd volume` \| `brightness` \| `hide` | Show or hide the vertical edge OSD |
 | `qs ipc call lock lock` | Lock the session |
@@ -37,7 +38,7 @@ Complete keyboard shortcut and `qs ipc call` reference for every panel and widge
 ## App Launcher
 
 Prefixes (every provider is toggleable in **Settings → Launcher**):
-- `:` emoji · `>` shell command (+ history) · `?` Luma AI · `+` Planner quick-capture · `!` shell actions & custom aliases
+- `:` emoji · `>` shell command (+ history) · `?` Ophelia AI · `+` Planner quick-capture · `!` shell actions & custom aliases
 - `@` open windows · `#` MPD music · `%` clipboard history · `f ` files only · `~/` or `/` browse folder
 - `<bang> <query>` web search (`g`, `ddg`, `k`, `br`, `yt`, `gh`, `nix`, `no`, `hm`, `aw`, `w`, `r`, `mdn`, `cr`, `npm`, `maps`, `tr`, plus `~/.local/xdg/config/launcher-bangs.json`) · direct URLs · math (`qalc`)
 
@@ -46,8 +47,8 @@ Prefixes (every provider is toggleable in **Settings → Launcher**):
 | `↑` / `↓`, `Tab` / `Shift+Tab`, `Ctrl+j/k`, `Ctrl+n/p` | Move selection |
 | `PgUp` / `PgDn`, `Ctrl+d`, `Ctrl+u` (empty input) | Jump a page (`Ctrl+u` with text clears before cursor) |
 | `Home` / `End` (empty or with `Ctrl`) | Jump to top / bottom |
-| `Enter` | Primary action (launch app / focus window / open file or browse dir / play music / copy clip, calc or emoji / run action or command / open URL / ask Luma / quick-add task) |
-| `Shift+Enter` | Secondary action (new app instance on window / queue next on music / copy plain on clipboard / open in terminal on file / ask Luma in background / add task & open Planner) |
+| `Enter` | Primary action (launch app / focus window / open file or browse dir / play music / copy clip, calc or emoji / run action or command / open URL / ask Ophelia / quick-add task) |
+| `Shift+Enter` | Secondary action (new app instance on window / queue next on music / copy plain on clipboard / open in terminal on file / ask Ophelia in background / add task & open Planner) |
 | `Ctrl+Enter` | Browse file's parent folder or Tray folder / append track to music queue / open clipboard item externally |
 | `Ctrl+y` / `Ctrl+c` (no text selected) | Copy file URI (`text/uri-list`), clipboard item, Tray shelf files, URL, calc, or emoji |
 | `Ctrl+Shift+Y` | Copy plain file path or plain text |
@@ -182,22 +183,22 @@ Inline task tokens (in Quick-Add, Inbox, and Launcher `+`):
 | **Schedule Day:** `h`/`l` (`0`/`t`), `n`/`a`, `b`, `o`, `r`, `+`/`-` | Step day (jump Today), add event, time-block task, skip/restore routine block, reset override, shift ±15m |
 | **Schedule Week:** `h`/`l` (`0`/`t`), `j`/`k`, `Enter` | Step week (jump Today), pick weekday, open its Day timeline |
 | **Schedule Routine:** `g`, `a`/`n`, `e`/`Enter`, `p`, `d`/`x` | Swap Clock Blocks ↔ Mon–Sun Grid, add/edit block or cell, toggle Task/Fixed, delete/clear |
-| **Projects & Goals:** `[` / `]` | Toggle `Projects` ↔ `Goals` view |
+| **Projects & Goals:** `[` / `]`, `v` | Toggle `Projects` ↔ `Goals` view, toggle Active ↔ Archived items |
 | **Projects:** `Shift+N`, `Shift+E`, `Shift+M`, `Shift+P`, `Shift+A`, `Shift+D`, `+`/`-` | New/Edit project (`Name [50h or 20/unit] [^YYYY-MM-DD]`), add Milestone (`d`/`x`/`Del` deletes focused milestone, `a` adds task to it), pin to ProgressWidget, archive, delete, step metric/hours |
 | **Goals:** `Shift+N`/`a`, `e`, `n`, `Shift+P`, `Shift+A`, `Shift+D`, `+`/`-` (`Shift` = ±5), `Space`/`o` | New/Edit goal (`Name [24/books \| YYYY-MM-DD..YYYY-MM-DD \| MM-DD] [^YYYY-MM-DD]`), note, pin to ProgressWidget, archive, delete, step numeric target, toggle/jump linked projects & habits |
-| **Habits:** `j`/`k`, `Space`/`Enter`, `l`/`→`, `h/j/k/l` (calendar), `[`/`]`, `0`, `t`, `a`/`Shift+N`, `e`, `Shift+A`, `d`/`x` | Select habit, toggle today (or focused calendar day), enter/navigate monthly calendar (`Backspace` or `h` on Mon returns to list), step/reset month, toggle today, new/edit (`Name [5/w]`), archive, delete |
+| **Habits:** `j`/`k`, `Space`/`Enter`, `l`/`→`, `h/j/k/l` (calendar), `[`/`]`, `0`, `t`, `v`, `a`/`Shift+N`, `e`, `Shift+A`, `d`/`x` | Select habit, toggle today (or focused calendar day), enter/navigate monthly calendar (`Backspace` or `h` on Mon returns to list), step/reset month, toggle today, toggle archived, new/edit (`Name [5/w]`), archive, delete |
 | **Inbox:** `t`, `m`, `p`, `s`, `1`–`3`, `e`, `n`, `d` | Send to Today, Tomorrow, cycle Project, time-block Today, set priority `p1`–`p3`, edit, note, delete |
 | `Esc` | Cancel active input, or close Planner panel |
 
 ---
 
-## Luma Assistant
+## Ophelia Assistant
 
 Inline directives in prompt: `@clip` · `@screen` · `@watch 8s` · `@run` · `@cmd`.
 
 | Key | Action |
 |---|---|
-| `Enter` | Send prompt |
+| `Enter` | Send prompt, or confirm & run a pending step or command list when prompt is empty |
 | `Shift+Enter` | Insert newline |
 | `↑` / `↓` (empty prompt) | Scroll conversation feed |
 | `Ctrl+v` | Smart paste (files, images, or long text attach as chips) |
@@ -208,8 +209,8 @@ Inline directives in prompt: `@clip` · `@screen` · `@watch 8s` · `@run` · `@
 | `Ctrl+s` | Save latest answer as a note to vault |
 | `Ctrl+z` (empty prompt) / `Ctrl+Shift+z` | Undo last applied action (todo/workspaces/toggle) |
 | `Ctrl+l` (twice) | Arm & confirm Clear conversation |
-| `Ctrl+x` (while busy) | Cancel active request |
-| `Esc` | Close context drawer, or hide overlay panel |
+| `Ctrl+x` (while active or waiting) | Stop active task |
+| `Esc` | Close context drawer, or hide overlay panel (task keeps running) |
 
 ---
 
@@ -226,8 +227,7 @@ Inline directives in prompt: `@clip` · `@screen` · `@watch 8s` · `@run` · `@
 | `Enter` | Save screenshot |
 | `c` / `y` | Copy screenshot to clipboard |
 | `e` | Open screenshot in editor |
-| `1` / `2` / `3` | Send selection to Luma Study Lens: Hint / Explain / LaTeX |
-| `a` / `?` / `/` | Open inline custom question prompt for Luma (`Enter` send, `Esc` back) |
+| `a` / `?` / `/` | Open inline custom question prompt for Ophelia (`Enter` send, `Esc` back) |
 | `Esc` | Exit quadrant grid, or cancel screenshot |
 
 ---
@@ -264,10 +264,11 @@ Inline directives in prompt: `@clip` · `@screen` · `@watch 8s` · `@run` · `@
 
 | Key | Action |
 |---|---|
-| `1`–`4` | Jump to section: Stateful rows / Quick toggles / Sliders / Power profile |
-| `h/j/k/l` or Arrows | Navigate controls or adjust sliders / power profile |
-| `Enter` / `Space` | Toggle or activate focused control |
-| `→` / `l` / `e` / `o` | Expand sub-panel (Wi-Fi, Bluetooth, VPN, Focus, Per-app mixer) |
+| `1`–`5` | Jump to section: Stateful rows / Quick toggles / Sliders / Power profile / Now Playing |
+| `h/j/k/l` or Arrows | Navigate controls, adjust sliders/profile, or prev/next MPRIS track |
+| `Enter` / `Space` | Toggle/activate control, switch default audio output sink, or play/pause media |
+| `→` / `l` / `e` / `o` | Expand sub-panel (Wi-Fi, Bluetooth, VPN, Focus, Audio outputs & per-app mixer) |
+| `>` / `<` (`Shift+.` / `Shift+,`) | Seek MPRIS media +10s / −10s |
 | `m` | Mute / unmute audio |
 | `r` / `p` (Wi-Fi sub-panel) | Rescan nearby networks / toggle Wi-Fi radio |
 | `s` / `p` (Bluetooth sub-panel) | Scan for new devices / toggle Bluetooth power |
@@ -276,21 +277,35 @@ Inline directives in prompt: `@clip` · `@screen` · `@watch 8s` · `@run` · `@
 
 ---
 
-## Focus Notch
+## Screen Recorder Panel
 
 | Key | Action |
 |---|---|
-| `Tab` / `Shift+Tab` | Step across tabs & subpages (`Home`, `Usage: Day/Week/Month`, `Share`, `Record`) |
-| `Space` (Home) | Play / Pause media |
-| `n` / `→`, `p` / `←` (Home) | Next / Previous track |
-| `>` / `<` (`Shift+.` / `Shift+,`, Home) | Seek +10s / −10s |
-| `q` / `s` (Home) | Toggle MPD Queue subview (`j/k` move, `J/K` reorder, `Enter` play, `d/x` remove, `r/z/y` modes) |
-| `o` (Home) | Toggle Audio Output subview |
-| `a` (Home) | Open Planner (`Today` tab) |
-| `f` (Home) | Start focusing on next agenda item |
-| `c` (Home, twice) | Arm & confirm Clear All notifications |
-| `y` / `Ctrl+y` (Share & Record clips) | Copy selected file / recording clip as `text/uri-list` (`Shift+Y` / `Ctrl+Shift+Y` for plain path) |
-| `Esc` | Leave subview, or close Focus Notch |
+| `1` / `2` / `3` / `4` | Capture mode: Screen / Window / Workspace / Region |
+| `t` | Switch right pane between live Targets and recent Clips |
+| `a` / `m` / `c` | Toggle system audio / microphone / cursor |
+| `f` / `q` / `e` / `d` | Cycle FPS / quality / container (`MP4`/`MKV`) / start delay |
+| `j` / `k` or `↓` / `↑` | Select target or recent clip |
+| `Space` / `r` | Start / stop recording (or cancel countdown) |
+| `Enter` | Start recording target, or play selected clip |
+| `y` / `Shift+Y` | Copy selected clip as `text/uri-list` / plain path |
+| `l` | Send selected clip to Ophelia |
+| `o` | Open `~/Videos/Recordings` folder |
+| `x` / `Del` (twice) | Arm & confirm delete clip |
+| `Esc` | Close recorder panel |
+
+---
+
+## Notifications Panel
+
+| Key | Action |
+|---|---|
+| `j` / `k` or `↓` / `↑`, `g` / `G` | Navigate notifications |
+| `Enter` / `Space` | Invoke default action (if any) and dismiss |
+| `d` / `x` / `Del` | Dismiss selected notification |
+| `c` (twice) | Arm & confirm Clear All notifications |
+| `m` | Toggle Do Not Disturb mute |
+| `Esc` | Disarm clear, or close notifications panel |
 
 ---
 
@@ -361,11 +376,11 @@ Trigger via `qs ipc call rss toggle`, `qs ipc call rss openView <view>`, or `qs 
 | `Space` | Mark focused/open article read/unread (or collapse/expand category in sidebar) |
 | `s` | Toggle Read Later bookmark |
 | `n` | Open inline annotation editor (`Ctrl+Enter` saves, `Esc` cancels) |
-| `o` | Open focused/open article in browser (`xdg-open`) |
-| `p` | Play focused/open entry/video URL in `mpv` |
+| `o` | Open focused/open article in browser (`xdg-open`) and close panel |
+| `p` | Play focused/open entry/video URL in `mpv` and close panel |
 | `y` | Copy article URL to clipboard |
 | `r` / `Shift+R` | Sync entries from Miniflux / trigger Miniflux server feed refresh |
-| `Shift+M` | Mark focused/active feed as all read |
-| `a` | Open Add Feeds popover (one RSS/Atom URL or YouTube `@handle` per line; single-line `Enter` or `Ctrl+Enter` submits, `Tab` cycles category) |
+| `Shift+M` (twice) | Arm & confirm mark focused/open feed as all read |
+| `a` | Open Add Feeds popover (one RSS/Atom URL or YouTube `@handle` per line; `Shift+Enter` adds line, single-line `Enter` or `Ctrl+Enter` submits, `Tab` cycles category) |
 | `/` or `Ctrl+f` | Focus live search bar |
 | `Esc` | Exit input, close popover/reader, clear search, return from sidebar, or close panel |

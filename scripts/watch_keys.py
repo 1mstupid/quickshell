@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Captures Linux evdev keyboard events during a Luma `@watch` session and writes a
+Captures Linux evdev keyboard events during a Ophelia `@watch` session and writes a
 compact, millisecond-accurate typing telemetry & keystroke timeline report.
 
 Stdlib-only (no python-evdev dependency). Requires read access to `/dev/input/event*`

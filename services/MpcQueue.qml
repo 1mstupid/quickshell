@@ -26,20 +26,47 @@ Singleton {
     readonly property bool playing: state === "playing"
     readonly property int currentIndex: tracks.findIndex(t => t.pos === currentPos)
 
+    property var _actionQueue: []
+
+    function _tracksEqual(a, b) {
+        if (a === b)
+            return true
+        if (!a || !b || a.length !== b.length)
+            return false
+        for (let i = 0; i < a.length; i++) {
+            const x = a[i]
+            const y = b[i]
+            if (x.pos !== y.pos || x.file !== y.file || x.title !== y.title
+                || x.artist !== y.artist || x.duration !== y.duration)
+                return false
+        }
+        return true
+    }
+
+    function _hasPendingActions() {
+        return actProc.running || _actionQueue.length > 0
+    }
+
+    function _drainActions() {
+        if (actProc.running || _actionQueue.length === 0)
+            return
+        const next = _actionQueue.shift()
+        actProc.command = ["timeout", "3", "mpc", "-q"].concat(next)
+        actProc.running = true
+    }
+
     // Refreshes queue + playback flags in one guarded `mpc` invocation.
     function refresh() {
-        if (probe.running)
+        if (probe.running || _hasPendingActions())
             return
         probe.running = true
         guard.restart()
     }
 
-    // Runs a single `mpc` action and refreshes queue state immediately on completion.
+    // Serializes `mpc` actions in FIFO order and refreshes queue state once drained.
     function _runAction(args) {
-        if (actProc.running)
-            actProc.running = false
-        actProc.command = ["timeout", "3", "mpc", "-q"].concat(args)
-        actProc.running = true
+        _actionQueue.push(args)
+        _drainActions()
     }
 
     function playPos(pos) {
@@ -52,13 +79,54 @@ Singleton {
     }
 
     function removePos(pos) {
-        if (pos > 0)
-            _runAction(["del", String(pos)])
+        if (pos <= 0 || pos > tracks.length)
+            return
+        const idx = pos - 1
+        if (idx >= 0 && idx < tracks.length) {
+            const next = tracks.slice()
+            next.splice(idx, 1)
+            const updated = next.map((tr, i) => ({
+                pos: i + 1,
+                title: tr.title,
+                artist: tr.artist,
+                duration: tr.duration,
+                file: tr.file
+            }))
+            if (currentPos === pos)
+                root.currentPos = -1
+            else if (currentPos > pos)
+                root.currentPos = currentPos - 1
+            root.tracks = updated
+        }
+        _runAction(["del", String(pos)])
     }
 
     function movePos(fromPos, toPos) {
-        if (fromPos <= 0 || toPos <= 0 || fromPos === toPos || toPos > tracks.length)
+        if (fromPos <= 0 || toPos <= 0 || fromPos === toPos || fromPos > tracks.length || toPos > tracks.length)
             return false
+        const fromIdx = fromPos - 1
+        const toIdx = toPos - 1
+        if (fromIdx >= 0 && fromIdx < tracks.length && toIdx >= 0 && toIdx < tracks.length) {
+            const next = tracks.slice()
+            const moved = next.splice(fromIdx, 1)[0]
+            next.splice(toIdx, 0, moved)
+            const updated = next.map((tr, i) => ({
+                pos: i + 1,
+                title: tr.title,
+                artist: tr.artist,
+                duration: tr.duration,
+                file: tr.file
+            }))
+            let nextCur = currentPos
+            if (currentPos === fromPos)
+                nextCur = toPos
+            else if (fromPos < currentPos && toPos >= currentPos)
+                nextCur = currentPos - 1
+            else if (fromPos > currentPos && toPos <= currentPos)
+                nextCur = currentPos + 1
+            root.currentPos = nextCur
+            root.tracks = updated
+        }
         _runAction(["mv", String(fromPos), String(toPos)])
         return true
     }
@@ -98,10 +166,13 @@ Singleton {
         stdout: StdioCollector {
             onStreamFinished: {
                 guard.stop()
+                if (root._hasPendingActions())
+                    return
                 const res = MpcParse.parse(text)
                 root.loaded = true
                 if (res.ok) {
-                    root.tracks = res.tracks
+                    if (!root._tracksEqual(root.tracks, res.tracks))
+                        root.tracks = res.tracks
                     root.currentPos = res.currentPos
                     root.state = res.state
                     root.repeat = res.repeat
@@ -110,7 +181,8 @@ Singleton {
                     root.consume = res.consume
                     root.error = ""
                 } else {
-                    root.tracks = []
+                    if (root.tracks.length > 0)
+                        root.tracks = []
                     root.currentPos = -1
                     root.state = "stopped"
                     root.error = res.error
@@ -122,6 +194,11 @@ Singleton {
 
     Process {
         id: actProc
-        onExited: root.refresh()
+        onExited: {
+            if (root._actionQueue.length > 0)
+                root._drainActions()
+            else
+                root.refresh()
+        }
     }
 }

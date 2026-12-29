@@ -5,7 +5,6 @@ import Quickshell.Wayland
 import "../../services"
 import "../common"
 import "../bar/media"
-import "../focus_notch"
 import "../wallpaper/Fuzzy.js" as Fuzzy
 
 // Standalone MPD Music Crate & Library panel (`qs ipc call music toggle`), positioned via
@@ -338,9 +337,80 @@ PanelWindow {
         return artistItems
     }
 
+    property bool _pendingQueueJump: false
+
+    // Persistent ListModel for ListView so queue updates / reorders mutate rows in-place
+    // without resetting ListView.contentY or destroying visible delegates.
+    ListModel {
+        id: listModel
+    }
+
+    function syncListModel() {
+        const items = root.effectiveListMode ? root.shownItems : []
+        const targetLen = items.length
+        const curLen = listModel.count
+        const common = Math.min(curLen, targetLen)
+        for (let i = 0; i < common; i++) {
+            const it = items[i]
+            const row = listModel.get(i)
+            const pos = it.pos || 0
+            if (row.itemId !== (it.id || "") || row.title !== (it.title || "")
+                || row.subtitle !== (it.subtitle || "") || row.duration !== (it.duration || "")
+                || row.artUri !== (it.artUri || "") || row.badgeText !== (it.badgeText || "")
+                || row.kind !== (it.kind || "track") || row.file !== (it.file || "")
+                || row.pos !== pos) {
+                listModel.set(i, {
+                    itemId: it.id || "",
+                    kind: it.kind || "track",
+                    title: it.title || "",
+                    subtitle: it.subtitle || "",
+                    duration: it.duration || "",
+                    artUri: it.artUri || "",
+                    badgeText: it.badgeText || "",
+                    file: it.file || "",
+                    pos: pos
+                })
+            }
+        }
+        if (targetLen > curLen) {
+            for (let i = curLen; i < targetLen; i++) {
+                const it = items[i]
+                listModel.append({
+                    itemId: it.id || "",
+                    kind: it.kind || "track",
+                    title: it.title || "",
+                    subtitle: it.subtitle || "",
+                    duration: it.duration || "",
+                    artUri: it.artUri || "",
+                    badgeText: it.badgeText || "",
+                    file: it.file || "",
+                    pos: it.pos || 0
+                })
+            }
+        } else if (curLen > targetLen) {
+            listModel.remove(targetLen, curLen - targetLen)
+        }
+    }
+
+    onEffectiveListModeChanged: syncListModel()
+    Component.onCompleted: syncListModel()
+
     onShownItemsChanged: {
         if (focusedIndex >= shownItems.length)
             focusedIndex = Math.max(0, shownItems.length - 1)
+        syncListModel()
+        if (effectiveListMode)
+            Qt.callLater(ensureFocusedVisible)
+    }
+
+    Connections {
+        target: MpcQueue
+        function onLoadedChanged() {
+            if (MpcQueue.loaded && root._pendingQueueJump && root.visible && root.activeTab === "queue") {
+                root._pendingQueueJump = false
+                Qt.callLater(root.jumpToCurrentQueue)
+            }
+        }
     }
 
     // ── Open / Close Lifecycle ─────────────────────────────────────────────
@@ -366,8 +436,12 @@ PanelWindow {
         morph.start()
         Qt.callLater(() => {
             keyHost.forceActiveFocus()
-            if (activeTab === "queue")
-                jumpToCurrentQueue()
+            if (activeTab === "queue") {
+                if (MpcQueue.loaded)
+                    jumpToCurrentQueue()
+                else
+                    _pendingQueueJump = true
+            }
         })
     }
 
@@ -737,8 +811,14 @@ PanelWindow {
         focusedIndex = 0
         clearQueueArmed = false
         Sounds.play("page")
-        if (key === "queue")
-            Qt.callLater(jumpToCurrentQueue)
+        if (key === "queue") {
+            if (MpcQueue.loaded)
+                Qt.callLater(jumpToCurrentQueue)
+            else
+                _pendingQueueJump = true
+        } else {
+            _pendingQueueJump = false
+        }
     }
 
     function stepTab(delta) {
@@ -760,10 +840,25 @@ PanelWindow {
     function ensureFocusedVisible() {
         if (focusedIndex < 0 || focusedIndex >= shownItems.length)
             return
-        if (effectiveListMode)
-            trackListView.positionViewAtIndex(focusedIndex, ListView.Contain)
-        else
+        if (effectiveListMode) {
+            const itemH = 46
+            const viewH = trackListView.height
+            const contentH = trackListView.contentHeight
+            if (viewH > 0 && contentH > viewH) {
+                const margin = Math.min(itemH, Math.floor(viewH / 4))
+                const itemTop = focusedIndex * itemH
+                const itemBottom = itemTop + itemH
+                const maxY = Math.max(0, contentH - viewH)
+                if (itemTop - margin < trackListView.contentY)
+                    trackListView.contentY = Math.max(0, itemTop - margin)
+                else if (itemBottom + margin > trackListView.contentY + viewH)
+                    trackListView.contentY = Math.min(maxY, itemBottom + margin - viewH)
+            } else {
+                trackListView.positionViewAtIndex(focusedIndex, ListView.Contain)
+            }
+        } else {
             trackGridView.positionViewAtIndex(focusedIndex, GridView.Contain)
+        }
     }
     onFocusedIndexChanged: ensureFocusedVisible()
 
@@ -1026,7 +1121,7 @@ PanelWindow {
                             } else {
                                 root.clearQueueArmed = true
                                 clearQueueTimer.restart()
-                                root.showStatus("Press X again to clear queue")
+                                root.showStatus("Press Shift+X again to clear queue")
                                 Sounds.play("toggle")
                             }
                         }
@@ -1401,6 +1496,9 @@ PanelWindow {
                         anchors.fill: parent
                         clip: true
                         model: !root.effectiveListMode ? root.shownItems : []
+                        currentIndex: root.focusedIndex
+                        highlightFollowsCurrentItem: false
+                        keyNavigationEnabled: false
                         cellWidth: Math.floor(width / root.gridCols)
                         cellHeight: cellWidth + 36
                         boundsBehavior: Flickable.StopAtBounds
@@ -1448,44 +1546,43 @@ PanelWindow {
                         visible: root.effectiveListMode
                         anchors.fill: parent
                         clip: true
-                        model: root.effectiveListMode ? root.shownItems : []
+                        model: listModel
+                        currentIndex: root.focusedIndex
+                        highlightFollowsCurrentItem: false
+                        keyNavigationEnabled: false
                         boundsBehavior: Flickable.StopAtBounds
 
                         delegate: MusicTile {
+                            id: listTile
                             required property int index
-                            required property var modelData
+                            required property string file
+                            required property int pos
 
                             width: trackListView.width
                             height: 46
-                            kind: modelData.kind
-                            title: modelData.title
-                            subtitle: modelData.subtitle
-                            duration: modelData.duration
-                            artUri: modelData.artUri
-                            badgeText: modelData.badgeText
                             listMode: true
                             focused: root.focusedIndex === index
-                            selected: modelData.file !== "" && root.selectedMap[modelData.file] === true
+                            selected: listTile.file !== "" && root.selectedMap[listTile.file] === true
                             playing: ((root.activeTab === "queue" && root.selectedAlbum === "")
-                                ? (modelData.pos === MpcQueue.currentPos)
-                                : (modelData.file !== "" && modelData.file === root.currentFile))
+                                ? (listTile.pos === MpcQueue.currentPos)
+                                : (listTile.file !== "" && listTile.file === root.currentFile))
                                 && MpcQueue.playing
 
                             onClicked: {
                                 root.focusedIndex = index
-                                root.activateItem(modelData)
+                                root.activateItem(root.shownItems[index])
                                 keyHost.forceActiveFocus()
                             }
                             onToggleSelect: {
                                 root.focusedIndex = index
-                                if (modelData.file)
-                                    root.toggleSelectUri(modelData.file)
+                                if (listTile.file)
+                                    root.toggleSelectUri(listTile.file)
                                 keyHost.forceActiveFocus()
                             }
                             onQueueNextRequested: {
                                 root.focusedIndex = index
-                                if (modelData.file)
-                                    MusicService.queueNext([modelData.file])
+                                if (listTile.file)
+                                    MusicService.queueNext([listTile.file])
                             }
                         }
                     }
