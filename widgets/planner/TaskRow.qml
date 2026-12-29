@@ -2,6 +2,7 @@ import QtQuick
 import "../../services"
 import "../../services/Format.js" as Format
 import "../../services/data"
+import "../../services/data/NoteFormat.js" as NoteFormat
 
 // Reusable task row shared by TodayTab, ProjectsTab, and InboxTab:
 // renders tick checkbox, project dot/pill, title, tags, schedule/recurrence/priority/subtask badges,
@@ -50,11 +51,35 @@ Rectangle {
         if (slot) return Planner.subtasksFor(slot.title).length
         return 0
     }
+    // Convert QML color to CSS string for Qt RichText note preview.
+    function _cssColor(c) {
+        const r = Math.round(c.r * 255)
+        const g = Math.round(c.g * 255)
+        const b = Math.round(c.b * 255)
+        if (c.a < 0.999)
+            return "rgba(" + r + "," + g + "," + b + "," + c.a.toFixed(3) + ")"
+        return "#" + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)
+    }
+
+    function _toArray(v) {
+        if (!v || typeof v === "string")
+            return []
+        if (Array.isArray(v))
+            return v
+        if (typeof v.length === "number") {
+            const out = []
+            for (let i = 0; i < v.length; i++)
+                out.push(v[i])
+            return out
+        }
+        return []
+    }
+
     readonly property int subDone: task ? (task.subDone || 0) : 0
-    readonly property var subList: task && Array.isArray(task.subtasks) ? task.subtasks : []
-    readonly property bool hasNote: task !== null && task.notes !== ""
-    readonly property bool isRecurring: task !== null && task.recurrence !== null
-    readonly property var tags: task && Array.isArray(task.tags) ? task.tags : []
+    readonly property var subList: task ? _toArray(task.subtasks) : []
+    readonly property bool hasNote: !!(task && task.notes)
+    readonly property bool isRecurring: !!(task && task.recurrence)
+    readonly property var tags: task ? _toArray(task.tags) : []
 
     width: parent ? parent.width : 300
     height: mainCol.implicitHeight + 8
@@ -354,31 +379,94 @@ Rectangle {
             }
         }
 
-        // ── Collapsible Notes Drawer ─────────────────────────────────────────
+        // ── Collapsible Notes Drawer (bounded & scrollable for long notes) ───
         Rectangle {
+            id: noteDrawer
             visible: row.noteExpanded && row.hasNote
+            readonly property bool overflows: noteText.implicitHeight > 118
             width: parent.width - 24
             x: 24
-            height: noteText.implicitHeight + 12
-            radius: Theme.r(7)
+            height: Math.min(144, noteText.implicitHeight + 14 + (overflows ? 20 : 0))
+            radius: Theme.r(8)
             color: Qt.alpha(Theme.fg, 0.045)
+            border.width: Theme.bw(1)
+            border.color: Theme.surfaceBorder
+            clip: true
 
-            Text {
-                id: noteText
-                anchors.fill: parent
-                anchors.margins: 6
-                textFormat: Text.PlainText
-                wrapMode: Text.WordWrap
-                text: row.task ? row.task.notes : ""
-                color: Theme.fgMuted
-                font.family: Theme.fontFamilySans
-                font.pixelSize: Theme.fs(11)
+            Flickable {
+                id: noteFlick
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: noteDrawer.overflows ? noteMoreBar.top : parent.bottom
+                anchors.margins: 7
+                anchors.bottomMargin: noteDrawer.overflows ? 2 : 7
+                clip: true
+                flickableDirection: Flickable.VerticalFlick
+                boundsBehavior: Flickable.StopAtBounds
+                contentWidth: width
+                contentHeight: noteText.implicitHeight + 2
+
+                MouseArea {
+                    width: noteFlick.width
+                    height: Math.max(noteFlick.height, noteText.implicitHeight)
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: row.editNoteRequested()
+                }
+
+                Text {
+                    id: noteText
+                    width: noteFlick.width
+                    textFormat: Text.RichText
+                    wrapMode: Text.WordWrap
+                    text: row.hasNote ? NoteFormat.toRichHtml(row.task.notes, {
+                        fg: row._cssColor(Theme.fg),
+                        fgMuted: row._cssColor(Theme.fgMuted),
+                        fgFaint: row._cssColor(Theme.fgFaint),
+                        accent: row._cssColor(Theme.accent),
+                        codeBg: row._cssColor(Qt.alpha(Theme.fg, 0.09))
+                    }) : ""
+                    color: Theme.fgMuted
+                    font.family: Theme.fontFamilySans
+                    font.pixelSize: Theme.fs(11)
+                    onLinkActivated: link => Qt.openUrlExternally(link)
+                }
             }
 
-            MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: row.editNoteRequested()
+            // Compact footer cue when note exceeds inline drawer height
+            Rectangle {
+                id: noteMoreBar
+                visible: noteDrawer.overflows
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 20
+                color: Qt.alpha(Theme.bg, 0.35)
+
+                Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Scroll or press Enter to read full note"
+                    color: Theme.fgFaint
+                    font.family: Theme.fontFamilySans
+                    font.pixelSize: Theme.fs(9.5)
+                }
+                Text {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Open →"
+                    color: Theme.accent
+                    font.family: Theme.fontFamilySans
+                    font.pixelSize: Theme.fs(9.5)
+                    font.weight: Font.Medium
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: row.openRequested()
+                }
             }
         }
 
@@ -398,11 +486,13 @@ Rectangle {
                     required property int index
                     readonly property bool subSel: row.selectedSubIdx === index
 
-                    width: parent.width
-                    height: 24
+                    width: parent ? parent.width : 0
+                    height: Math.max(24, subTitle.implicitHeight + 8)
                     radius: Theme.r(6)
                     color: subSel ? Qt.alpha(Theme.accent, 0.16)
                         : (subHover.hovered ? Qt.alpha(Theme.fg, 0.05) : "transparent")
+                    border.width: subSel ? Theme.bw(1) : 0
+                    border.color: Qt.alpha(Theme.accent, 0.45)
 
                     HoverHandler { id: subHover }
 
@@ -447,12 +537,15 @@ Rectangle {
                     }
 
                     Text {
+                        id: subTitle
                         anchors.left: subCheck.right
                         anchors.leftMargin: 7
                         anchors.right: subRight.visible ? subRight.left : parent.right
                         anchors.rightMargin: 6
                         anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: 3
                         elide: Text.ElideRight
                         text: subItem.modelData.displayTitle || subItem.modelData.title
                         color: subItem.modelData.done ? Theme.fgFaint : Theme.fg
@@ -478,7 +571,7 @@ Rectangle {
 
             // Inline "+ Add step" row inside expanded subtasks
             Rectangle {
-                width: parent.width
+                width: parent ? parent.width : 0
                 height: 24
                 radius: Theme.r(6)
                 color: subAddInput.activeFocus ? Qt.alpha(Theme.fg, 0.08) : Qt.alpha(Theme.fg, 0.03)

@@ -13,12 +13,16 @@ Item {
     signal reclaimFocus()
 
     property int selectedSubIdx: 0
-    // Inline prompt mode: "" | "editTitle" | "editTime" | "editNote" | "editSub"
+    // Inline single-line prompt mode: "" | "editTitle" | "editTime" | "editSub"
     property string promptMode: ""
     property string promptSubId: ""
     property string refusedText: ""
+    property bool notesExpanded: false
 
-    readonly property bool textInputActive: promptInput.activeFocus || addStepInput.activeFocus
+    readonly property bool textInputActive: promptInput.activeFocus || addStepInput.activeFocus || noteCard.editActive
+    readonly property bool hasNote: !!(task && task.notes && task.notes.trim() !== "")
+    readonly property bool showNotesPane: hasNote || noteCard.editing
+    readonly property bool wideLayout: width >= 660
 
     readonly property var task: {
         Planner.revision
@@ -38,7 +42,17 @@ Item {
         return (project.milestones || []).find(m => m.id === task.milestoneId) ?? null
     }
 
-    readonly property var subtasks: task && Array.isArray(task.subtasks) ? task.subtasks : []
+    readonly property var subtasks: {
+        const src = task ? task.subtasks : null
+        if (!src || typeof src === "string" || typeof src.length !== "number")
+            return []
+        if (Array.isArray(src))
+            return src
+        const out = []
+        for (let i = 0; i < src.length; i++)
+            out.push(src[i])
+        return out
+    }
     readonly property int subTotal: subtasks.length
     readonly property int subDone: task ? (task.subDone || 0) : 0
     readonly property bool hasSubs: subTotal > 0
@@ -104,12 +118,20 @@ Item {
         promptMode = ""
         promptSubId = ""
         refusedText = ""
+        notesExpanded = false
         selectedSubIdx = 0
         promptInput.text = ""
         addStepInput.text = ""
+        if (noteCard.editing)
+            noteCard.cancelEdit()
+        noteCard.scrollToTop()
     }
 
     function openPrompt(mode, initial, subId) {
+        if (mode === "editNote") {
+            noteCard.startEdit(initial !== undefined ? initial : (task ? (task.notes || "") : ""))
+            return
+        }
         promptMode = mode
         promptSubId = subId || ""
         promptInput.text = initial || ""
@@ -258,8 +280,25 @@ Item {
             openPrompt("editTime", task.time ? (task.endTime ? (task.time + "-" + task.endTime) : task.time) : "")
             return true
         }
+        if (shift && k === Qt.Key_N) {
+            if (hasNote) {
+                notesExpanded = !notesExpanded
+                Sounds.play("slide")
+            } else {
+                noteCard.startEdit("")
+            }
+            return true
+        }
         if (k === Qt.Key_N) {
-            openPrompt("editNote", task.notes || "")
+            noteCard.startEdit(task.notes || "")
+            return true
+        }
+        if (showNotesPane && ((ctrl && k === Qt.Key_D) || k === Qt.Key_PageDown)) {
+            noteCard.scrollBy(140)
+            return true
+        }
+        if (showNotesPane && ((ctrl && k === Qt.Key_U) || k === Qt.Key_PageUp)) {
+            noteCard.scrollBy(-140)
             return true
         }
         if (k === Qt.Key_P) {
@@ -327,7 +366,7 @@ Item {
                         Planner.stepSubtask(sub.id, -1, task.id)
                     return true
                 }
-                if (k === Qt.Key_D || k === Qt.Key_X || k === Qt.Key_Delete) {
+                if (!ctrl && (k === Qt.Key_D || k === Qt.Key_X || k === Qt.Key_Delete)) {
                     if (event.isAutoRepeat) return true
                     Planner.removeSubtask(sub.id, task.id)
                     return true
@@ -454,6 +493,30 @@ Item {
                     }
                 }
 
+                // Quick "+ Notes" pill when task has no notes yet
+                Rectangle {
+                    visible: !view.showNotesPane
+                    width: addNoteTxt.implicitWidth + 12
+                    height: 22
+                    radius: Theme.r(7)
+                    color: Qt.alpha(Theme.fg, addNoteMa.containsMouse ? 0.14 : 0.06)
+                    Text {
+                        id: addNoteTxt
+                        anchors.centerIn: parent
+                        text: "+ Notes"
+                        color: Theme.fgMuted
+                        font.family: Theme.fontFamilySans
+                        font.pixelSize: Theme.fs(10)
+                    }
+                    MouseArea {
+                        id: addNoteMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: noteCard.startEdit("")
+                    }
+                }
+
                 // Due pill (click cycles Today / Tomorrow / Inbox)
                 Rectangle {
                     width: dueTxt.implicitWidth + 12
@@ -557,7 +620,7 @@ Item {
                 // Row A: Checkbox + Title + Focus Controls
                 Item {
                     width: parent.width
-                    height: 26
+                    height: Math.max(26, heroTitle.implicitHeight)
 
                     Rectangle {
                         id: heroCheck
@@ -596,11 +659,14 @@ Item {
                     }
 
                     Text {
+                        id: heroTitle
                         anchors.left: heroCheck.right
                         anchors.leftMargin: 10
                         anchors.right: focusCtrls.left
                         anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: 2
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: view.refusedText !== "" ? view.refusedText : (view.task ? view.task.title : "")
@@ -857,41 +923,7 @@ Item {
             }
         }
 
-        // ── 3. Task Notes Block ──────────────────────────────────────────────
-        Rectangle {
-            visible: view.task !== null && view.task.notes !== ""
-            width: parent.width
-            height: Math.min(72, noteBody.implicitHeight + 14)
-            radius: Theme.r(9)
-            color: Qt.alpha(Theme.fg, noteMa.containsMouse ? 0.07 : 0.04)
-
-            Text {
-                id: noteBody
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.leftMargin: 10
-                anchors.rightMargin: 10
-                wrapMode: Text.WordWrap
-                maximumLineCount: 3
-                elide: Text.ElideRight
-                textFormat: Text.PlainText
-                text: view.task ? view.task.notes : ""
-                color: Theme.fgMuted
-                font.family: Theme.fontFamilySans
-                font.pixelSize: Theme.fs(11)
-            }
-
-            MouseArea {
-                id: noteMa
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: if (view.task) view.openPrompt("editNote", view.task.notes || "")
-            }
-        }
-
-        // ── 4. Inline Edit Prompt Bar ────────────────────────────────────────
+        // ── 3. Inline Edit Prompt Bar (Title / Time / Subtask) ───────────────
         Rectangle {
             visible: view.promptMode !== ""
             width: parent.width
@@ -907,7 +939,6 @@ Item {
                 anchors.leftMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
                 text: view.promptMode === "editTime" ? "Time:"
-                    : view.promptMode === "editNote" ? "Note:"
                     : view.promptMode === "editSub" ? "Step:" : "Edit:"
                 color: Theme.accent
                 font.family: Theme.fontFamilySans
@@ -935,7 +966,6 @@ Item {
                     visible: promptInput.text === ""
                     anchors.verticalCenter: parent.verticalCenter
                     text: view.promptMode === "editTime" ? "14:00 or 14:00-15:30 (blank to clear)"
-                        : view.promptMode === "editNote" ? "Notes, links, or details…"
                         : view.promptMode === "editSub" ? "Step title (e.g. Bench 4x8, List 0/10)…"
                         : "Task title & tokens…"
                     color: Theme.fgFaint
@@ -944,7 +974,7 @@ Item {
             }
         }
 
-        // ── 5. Undo Strip ────────────────────────────────────────────────────
+        // ── 4. Undo Strip ────────────────────────────────────────────────────
         Rectangle {
             visible: Planner.canUndo
             width: parent.width
@@ -979,256 +1009,312 @@ Item {
             }
         }
 
-        // ── 6. Subtasks / Steps Workbench ────────────────────────────────────
+        // ── 5. Adaptive Notes + Subtasks Workbench ───────────────────────────
+        // Wide panels with notes split ~55/45 side-by-side (expandable to 100% Notes);
+        // narrow side-edge panels stack vertically; tasks without notes give Subtasks 100%.
         Item {
+            id: workbench
             width: parent.width
-            height: Math.max(100, parent.height - y)
+            height: Math.max(160, parent.height - y)
 
-            // Subtasks header
-            Item {
-                id: subHead
-                width: parent.width
-                height: 20
-
-                Row {
-                    anchors.left: parent.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 6
-
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "SUBTASKS"
-                        color: Theme.fgMuted
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fs(9)
-                        font.bold: true
-                        font.letterSpacing: 1.2
+            // Left / Top / Full-Width Scrollable Notes Card
+            NoteCard {
+                id: noteCard
+                visible: view.showNotesPane
+                x: 0
+                y: 0
+                width: (view.notesExpanded || !view.wideLayout)
+                    ? workbench.width
+                    : Math.round((workbench.width - 12) * 0.55)
+                height: (view.notesExpanded || view.wideLayout)
+                    ? workbench.height
+                    : Math.round((workbench.height - 10) * 0.48)
+                text: view.task ? (view.task.notes || "") : ""
+                expandable: true
+                expanded: view.notesExpanded
+                onCommitted: newText => {
+                    if (view.task) {
+                        Planner.updateTask(view.task.id, { notes: newText })
+                        Sounds.play("toggle")
+                        if (newText === "")
+                            view.notesExpanded = false
                     }
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: view.hasSubs ? (view.subDone + "/" + view.subTotal) : "0"
-                        color: view.subDone > 0 ? Theme.accent : Theme.fgFaint
-                        font.family: Theme.fontFamilyNum
-                        font.pixelSize: Theme.fs(10)
-                        font.features: ({ "tnum": 1 })
-                    }
+                    view.reclaimFocus()
+                }
+                onCancelled: view.reclaimFocus()
+                onToggleExpandRequested: {
+                    view.notesExpanded = !view.notesExpanded
+                    Sounds.play("slide")
                 }
             }
 
-            // Empty placeholder
-            Text {
-                visible: !view.hasSubs
-                anchors.horizontalCenter: parent.horizontalCenter
-                y: subHead.height + 24
-                text: "No subtasks yet — add ordered steps, sets (4x8), or counters (0/10) below"
-                color: Theme.fgFaint
-                font.family: Theme.fontFamilySans
-                font.pixelSize: Theme.fs(11)
-            }
+            // Right / Bottom / Full-Width Subtasks Workbench
+            Item {
+                id: subPane
+                visible: !view.showNotesPane || !view.notesExpanded
+                x: (view.showNotesPane && view.wideLayout) ? (noteCard.width + 12) : 0
+                y: (view.showNotesPane && !view.wideLayout) ? (noteCard.height + 10) : 0
+                width: (view.showNotesPane && view.wideLayout)
+                    ? Math.max(180, workbench.width - noteCard.width - 12)
+                    : workbench.width
+                height: (view.showNotesPane && !view.wideLayout)
+                    ? Math.max(100, workbench.height - noteCard.height - 10)
+                    : workbench.height
 
-            // Spacious scrollable subtask list
-            ListView {
-                id: subList
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: subHead.bottom
-                anchors.topMargin: 6
-                anchors.bottom: addStepBar.top
-                anchors.bottomMargin: 6
-                clip: true
-                spacing: 4
-                boundsBehavior: Flickable.StopAtBounds
-                model: view.subtasks
+                // Subtasks header
+                Item {
+                    id: subHead
+                    width: parent.width
+                    height: 20
 
-                delegate: Rectangle {
-                    id: sRow
-                    required property var modelData
-                    required property int index
-                    readonly property bool sel: view.selectedSubIdx === index
-                    readonly property real stepFrac: modelData.countTotal > 0
-                        ? Math.max(0, Math.min(1, modelData.countDone / modelData.countTotal))
-                        : (modelData.done ? 1 : 0)
-
-                    width: subList.width
-                    height: 36
-                    radius: Theme.r(9)
-                    color: sel
-                        ? Qt.alpha(Theme.primary, Theme.light ? 0.14 : 0.18)
-                        : (sHover.hovered ? Qt.alpha(Theme.fg, 0.06) : Qt.alpha(Theme.fg, 0.03))
-                    border.width: sel ? Theme.bw(1) : 0
-                    border.color: Qt.alpha(Theme.primary, 0.45)
-                    Behavior on color { ColorAnimation { duration: 100 } }
-
-                    HoverHandler { id: sHover }
-
-                    // Order index
-                    Text {
-                        id: sIdx
-                        anchors.left: parent.left
-                        anchors.leftMargin: 10
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 18
-                        text: (sRow.index + 1) + "."
-                        color: Theme.fgFaint
-                        font.family: Theme.fontFamilyNum
-                        font.pixelSize: Theme.fs(10)
-                        font.features: ({ "tnum": 1 })
-                    }
-
-                    // Checkbox
-                    Rectangle {
-                        id: sCheck
-                        anchors.left: sIdx.right
-                        anchors.leftMargin: 4
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 16
-                        height: 16
-                        radius: Theme.r(4)
-                        color: sRow.modelData.done ? Theme.accent : "transparent"
-                        border.width: Theme.bw(1.4)
-                        border.color: sRow.modelData.done ? Theme.accent : Qt.alpha(Theme.fg, 0.4)
-                        Behavior on color { ColorAnimation { duration: 100 } }
-
-                        Text {
-                            visible: sRow.modelData.done
-                            anchors.centerIn: parent
-                            text: "󰄬"
-                            color: Theme.onAccent
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fs(10)
-                        }
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            view.selectedSubIdx = sRow.index
-                            if (view.task) Planner.toggleSubtask(sRow.modelData.id, view.task.id)
-                        }
-                        onDoubleClicked: {
-                            view.selectedSubIdx = sRow.index
-                            view.openPrompt("editSub", sRow.modelData.title, sRow.modelData.id)
-                        }
-                    }
-
-                    // Step title
-                    Text {
-                        anchors.left: sCheck.right
-                        anchors.leftMargin: 9
-                        anchors.right: sRight.visible ? sRight.left : parent.right
-                        anchors.rightMargin: sRight.visible ? 8 : 10
-                        anchors.verticalCenter: parent.verticalCenter
-                        elide: Text.ElideRight
-                        textFormat: Text.PlainText
-                        text: sRow.modelData.displayTitle || sRow.modelData.title
-                        color: sRow.modelData.done ? Theme.fgFaint : Theme.fg
-                        font.family: Theme.fontFamilySans
-                        font.pixelSize: Theme.fs(12)
-                        font.weight: sRow.sel ? Font.Medium : Font.Normal
-                        font.strikeout: sRow.modelData.done
-                    }
-
-                    // Right side: counted step progress bar + readout
                     Row {
-                        id: sRight
-                        visible: sRow.modelData.countTotal > 0
-                        anchors.right: parent.right
-                        anchors.rightMargin: 10
+                        anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
-                        spacing: 7
-
-                        Rectangle {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 48
-                            height: 4
-                            radius: 2
-                            color: Qt.alpha(Theme.fg, 0.14)
-
-                            Rectangle {
-                                width: Math.round(parent.width * sRow.stepFrac)
-                                height: parent.height
-                                radius: parent.radius
-                                color: Theme.accent
-                                Behavior on width { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                            }
-                        }
+                        spacing: 6
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: sRow.modelData.countDone + "/" + sRow.modelData.countTotal
-                            color: sRow.modelData.done ? Theme.accent : Theme.fg
+                            text: "SUBTASKS"
+                            color: Theme.fgMuted
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fs(9)
+                            font.bold: true
+                            font.letterSpacing: 1.2
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: view.hasSubs ? (view.subDone + "/" + view.subTotal) : "0"
+                            color: view.subDone > 0 ? Theme.accent : Theme.fgFaint
                             font.family: Theme.fontFamilyNum
-                            font.pixelSize: Theme.fs(11)
-                            font.weight: Font.Medium
+                            font.pixelSize: Theme.fs(10)
                             font.features: ({ "tnum": 1 })
                         }
                     }
                 }
-            }
 
-            // Persistent bottom "+ Add step" rapid-entry bar
-            Rectangle {
-                id: addStepBar
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                height: 32
-                radius: Theme.r(9)
-                color: Theme.softSkin ? Theme.surfaceRecessed : Qt.alpha(Theme.fg, 0.06)
-                border.width: Theme.bw(1)
-                border.color: addStepInput.activeFocus ? Theme.accent : Theme.surfaceBorder
-                Behavior on border.color { ColorAnimation { duration: 110 } }
-
+                // Empty placeholder
                 Text {
-                    id: stepPlus
+                    visible: !view.hasSubs
                     anchors.left: parent.left
-                    anchors.leftMargin: 10
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "󰐕"
-                    color: addStepInput.activeFocus ? Theme.accent : Theme.fgFaint
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fs(13)
+                    anchors.right: parent.right
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 12
+                    y: subHead.height + 24
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    text: "No subtasks yet — add ordered steps, sets (4x8), or counters (0/10) below"
+                    color: Theme.fgFaint
+                    font.family: Theme.fontFamilySans
+                    font.pixelSize: Theme.fs(11)
                 }
 
-                TextInput {
-                    id: addStepInput
-                    anchors.left: stepPlus.right
-                    anchors.leftMargin: 8
+                // Spacious scrollable subtask list (rows wrap cleanly for detailed steps)
+                ListView {
+                    id: subList
+                    anchors.left: parent.left
                     anchors.right: parent.right
-                    anchors.rightMargin: 10
-                    anchors.top: parent.top
-                    anchors.bottom: parent.bottom
-                    verticalAlignment: TextInput.AlignVCenter
-                    color: Theme.fg
-                    selectionColor: Qt.alpha(Theme.accent, 0.35)
-                    font.family: Theme.fontFamilySans
-                    font.pixelSize: Theme.fs(12)
-                    onAccepted: {
-                        const clean = text.trim()
-                        if (clean !== "" && view.task) {
-                            Planner.addSubtask(view.task.id, clean)
-                            Sounds.play("done")
-                            text = ""
-                            view.selectedSubIdx = Math.max(0, view.subTotal - 1)
-                        } else {
-                            focus = false
-                            view.reclaimFocus()
+                    anchors.top: subHead.bottom
+                    anchors.topMargin: 6
+                    anchors.bottom: addStepBar.top
+                    anchors.bottomMargin: 6
+                    clip: true
+                    spacing: 4
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: view.subtasks
+
+                    delegate: Rectangle {
+                        id: sRow
+                        required property var modelData
+                        required property int index
+                        readonly property bool sel: view.selectedSubIdx === index
+                        readonly property real stepFrac: modelData.countTotal > 0
+                            ? Math.max(0, Math.min(1, modelData.countDone / modelData.countTotal))
+                            : (modelData.done ? 1 : 0)
+
+                        width: subList.width
+                        height: Math.max(36, sTitle.implicitHeight + 16)
+                        radius: Theme.r(9)
+                        color: sel
+                            ? Qt.alpha(Theme.primary, Theme.light ? 0.14 : 0.18)
+                            : (sHover.hovered ? Qt.alpha(Theme.fg, 0.06) : Qt.alpha(Theme.fg, 0.03))
+                        border.width: sel ? Theme.bw(1) : 0
+                        border.color: Qt.alpha(Theme.primary, 0.45)
+                        Behavior on color { ColorAnimation { duration: 100 } }
+
+                        HoverHandler { id: sHover }
+
+                        // Order index
+                        Text {
+                            id: sIdx
+                            anchors.left: parent.left
+                            anchors.leftMargin: 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 18
+                            text: (sRow.index + 1) + "."
+                            color: Theme.fgFaint
+                            font.family: Theme.fontFamilyNum
+                            font.pixelSize: Theme.fs(10)
+                            font.features: ({ "tnum": 1 })
+                        }
+
+                        // Checkbox
+                        Rectangle {
+                            id: sCheck
+                            anchors.left: sIdx.right
+                            anchors.leftMargin: 4
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 16
+                            height: 16
+                            radius: Theme.r(4)
+                            color: sRow.modelData.done ? Theme.accent : "transparent"
+                            border.width: Theme.bw(1.4)
+                            border.color: sRow.modelData.done ? Theme.accent : Qt.alpha(Theme.fg, 0.4)
+                            Behavior on color { ColorAnimation { duration: 100 } }
+
+                            Text {
+                                visible: sRow.modelData.done
+                                anchors.centerIn: parent
+                                text: "󰄬"
+                                color: Theme.onAccent
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fs(10)
+                            }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                view.selectedSubIdx = sRow.index
+                                if (view.task) Planner.toggleSubtask(sRow.modelData.id, view.task.id)
+                            }
+                            onDoubleClicked: {
+                                view.selectedSubIdx = sRow.index
+                                view.openPrompt("editSub", sRow.modelData.title, sRow.modelData.id)
+                            }
+                        }
+
+                        // Step title (wraps smoothly for long descriptions)
+                        Text {
+                            id: sTitle
+                            anchors.left: sCheck.right
+                            anchors.leftMargin: 9
+                            anchors.right: sRight.visible ? sRight.left : parent.right
+                            anchors.rightMargin: sRight.visible ? 8 : 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            wrapMode: Text.WordWrap
+                            textFormat: Text.PlainText
+                            text: sRow.modelData.displayTitle || sRow.modelData.title
+                            color: sRow.modelData.done ? Theme.fgFaint : Theme.fg
+                            font.family: Theme.fontFamilySans
+                            font.pixelSize: Theme.fs(12)
+                            font.weight: sRow.sel ? Font.Medium : Font.Normal
+                            font.strikeout: sRow.modelData.done
+                        }
+
+                        // Right side: counted step progress bar + readout
+                        Row {
+                            id: sRight
+                            visible: sRow.modelData.countTotal > 0
+                            anchors.right: parent.right
+                            anchors.rightMargin: 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 7
+
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 48
+                                height: 4
+                                radius: 2
+                                color: Qt.alpha(Theme.fg, 0.14)
+
+                                Rectangle {
+                                    width: Math.round(parent.width * sRow.stepFrac)
+                                    height: parent.height
+                                    radius: parent.radius
+                                    color: Theme.accent
+                                    Behavior on width { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                }
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: sRow.modelData.countDone + "/" + sRow.modelData.countTotal
+                                color: sRow.modelData.done ? Theme.accent : Theme.fg
+                                font.family: Theme.fontFamilyNum
+                                font.pixelSize: Theme.fs(11)
+                                font.weight: Font.Medium
+                                font.features: ({ "tnum": 1 })
+                            }
                         }
                     }
-                    Keys.onEscapePressed: event => {
-                        text = ""
-                        focus = false
-                        view.reclaimFocus()
-                        event.accepted = true
-                    }
+                }
+
+                // Persistent bottom "+ Add step" rapid-entry bar
+                Rectangle {
+                    id: addStepBar
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 32
+                    radius: Theme.r(9)
+                    color: Theme.softSkin ? Theme.surfaceRecessed : Qt.alpha(Theme.fg, 0.06)
+                    border.width: Theme.bw(1)
+                    border.color: addStepInput.activeFocus ? Theme.accent : Theme.surfaceBorder
+                    Behavior on border.color { ColorAnimation { duration: 110 } }
 
                     Text {
-                        visible: addStepInput.text === ""
+                        id: stepPlus
+                        anchors.left: parent.left
+                        anchors.leftMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "Add step…  (e.g. Bench 4x8, Exercises 0/10, Draft intro)"
-                        color: Theme.fgFaint
-                        font: addStepInput.font
+                        text: "󰐕"
+                        color: addStepInput.activeFocus ? Theme.accent : Theme.fgFaint
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fs(13)
+                    }
+
+                    TextInput {
+                        id: addStepInput
+                        anchors.left: stepPlus.right
+                        anchors.leftMargin: 8
+                        anchors.right: parent.right
+                        anchors.rightMargin: 10
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        verticalAlignment: TextInput.AlignVCenter
+                        color: Theme.fg
+                        selectionColor: Qt.alpha(Theme.accent, 0.35)
+                        font.family: Theme.fontFamilySans
+                        font.pixelSize: Theme.fs(12)
+                        onAccepted: {
+                            const clean = text.trim()
+                            if (clean !== "" && view.task) {
+                                Planner.addSubtask(view.task.id, clean)
+                                Sounds.play("done")
+                                text = ""
+                                view.selectedSubIdx = Math.max(0, view.subTotal - 1)
+                            } else {
+                                focus = false
+                                view.reclaimFocus()
+                            }
+                        }
+                        Keys.onEscapePressed: event => {
+                            text = ""
+                            focus = false
+                            view.reclaimFocus()
+                            event.accepted = true
+                        }
+
+                        Text {
+                            visible: addStepInput.text === ""
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: subPane.width < 420
+                                ? "Add step…  (4x8, 0/10)"
+                                : "Add step…  (e.g. Bench 4x8, Exercises 0/10, Draft intro)"
+                            color: Theme.fgFaint
+                            font: addStepInput.font
+                        }
                     }
                 }
             }

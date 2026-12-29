@@ -23,6 +23,7 @@ Item {
     property int goalIdx: 0
     property int goalLinkIdx: 0
     property string expandedTaskId: ""
+    property int selectedSubIdx: -1
     property string noteExpandedId: ""
     property bool showProjectNotes: false
 
@@ -34,7 +35,8 @@ Item {
     property string promptTaskId: ""
     property bool subInputActive: false
 
-    readonly property bool textInputActive: promptInput.activeFocus || subInputActive
+    readonly property bool isNotePrompt: promptMode === "projectNote" || promptMode === "taskNote" || promptMode === "goalNote"
+    readonly property bool textInputActive: promptInput.activeFocus || notePromptCard.editActive || pNoteCard.editActive || gNoteCard.editActive || subInputActive
 
     // ── Projects state ───────────────────────────────────────────────────────
     readonly property var visibleProjects: {
@@ -209,6 +211,31 @@ Item {
             detailIdx = Math.max(0, detailSelectableIndices.length - 1)
     }
 
+    onDetailIdxChanged: selectedSubIdx = -1
+    onFocusPaneChanged: selectedSubIdx = -1
+
+    function ensureDetailSelectedVisible() {
+        Qt.callLater(() => {
+            if (detailIdx < 0 || detailIdx >= detailSelectableIndices.length)
+                return
+            const rowIdx = detailSelectableIndices[detailIdx]
+            detailList.positionViewAtIndex(rowIdx, ListView.Contain)
+            if (selectedSubIdx >= 0) {
+                const item = detailList.itemAtIndex(rowIdx)
+                if (item) {
+                    const subTop = item.y + 36 + selectedSubIdx * 26
+                    const subBottom = subTop + 26
+                    const viewTop = detailList.contentY
+                    const viewBottom = viewTop + detailList.height
+                    if (subBottom > viewBottom)
+                        detailList.contentY = Math.min(Math.max(0, detailList.contentHeight - detailList.height), subBottom - detailList.height + 8)
+                    else if (subTop < viewTop)
+                        detailList.contentY = Math.max(0, subTop - 8)
+                }
+            }
+        })
+    }
+
     function setSubView(viewName) {
         if (Planner.projectsSubView === viewName) return
         Planner.projectsSubView = viewName
@@ -223,6 +250,7 @@ Item {
         goalIdx = 0
         goalLinkIdx = 0
         expandedTaskId = ""
+        selectedSubIdx = -1
         noteExpandedId = ""
         showProjectNotes = false
         Planner.selectedProjectId = ""
@@ -250,9 +278,34 @@ Item {
         promptMode = mode
         promptMilestoneId = msId || ""
         promptTaskId = taskId || ""
+        if (mode === "projectNote" || mode === "taskNote" || mode === "goalNote") {
+            notePromptCard.startEdit(initial || "")
+            return
+        }
         promptInput.text = initial || ""
         promptInput.forceActiveFocus()
         if (initial) promptInput.selectAll()
+    }
+
+    function commitNotePrompt(newText) {
+        const mode = promptMode
+        const tId = promptTaskId
+        promptMode = ""
+        promptMilestoneId = ""
+        promptTaskId = ""
+        reclaimFocus()
+        if (mode === "projectNote" && selectedProject) {
+            Planner.updateProject(selectedProject.id, { notes: newText })
+            showProjectNotes = newText !== ""
+            Sounds.play("toggle")
+        } else if (mode === "taskNote" && tId) {
+            Planner.updateTask(tId, { notes: newText })
+            noteExpandedId = newText !== "" ? tId : ""
+            Sounds.play("toggle")
+        } else if (mode === "goalNote" && selectedGoal) {
+            Planner.updateGoal(selectedGoal.id, { notes: newText })
+            Sounds.play("toggle")
+        }
     }
 
     function cancelPrompt() {
@@ -692,9 +745,84 @@ Item {
         }
 
         // Project Detail pane navigation
+        const curSub = selectedDetailTask
+        if (curSub && expandedTaskId === curSub.id && selectedSubIdx >= 0) {
+            const subs = curSub.subtasks || []
+            if (subs.length === 0) {
+                selectedSubIdx = -1
+            } else {
+                if (selectedSubIdx >= subs.length)
+                    selectedSubIdx = subs.length - 1
+                if (k === Qt.Key_Left || k === Qt.Key_H) {
+                    selectedSubIdx = -1
+                    return true
+                }
+                if (shift && (k === Qt.Key_Up || k === Qt.Key_K)) {
+                    if (selectedSubIdx > 0 && Planner.moveSubtask(curSub.id, selectedSubIdx, -1)) {
+                        selectedSubIdx--
+                        ensureDetailSelectedVisible()
+                    }
+                    return true
+                }
+                if (shift && (k === Qt.Key_Down || k === Qt.Key_J)) {
+                    if (selectedSubIdx + 1 < subs.length && Planner.moveSubtask(curSub.id, selectedSubIdx, 1)) {
+                        selectedSubIdx++
+                        ensureDetailSelectedVisible()
+                    }
+                    return true
+                }
+                if (k === Qt.Key_Down || k === Qt.Key_J) {
+                    if (selectedSubIdx + 1 < subs.length) {
+                        selectedSubIdx++
+                        ensureDetailSelectedVisible()
+                    } else if (detailIdx + 1 < detailSelectableIndices.length) {
+                        selectedSubIdx = -1
+                        detailIdx++
+                        ensureDetailSelectedVisible()
+                    }
+                    return true
+                }
+                if (k === Qt.Key_Up || k === Qt.Key_K) {
+                    if (selectedSubIdx > 0) {
+                        selectedSubIdx--
+                        ensureDetailSelectedVisible()
+                    } else {
+                        selectedSubIdx = -1
+                        ensureDetailSelectedVisible()
+                    }
+                    return true
+                }
+                if (k === Qt.Key_Space || k === Qt.Key_Return || k === Qt.Key_Enter) {
+                    if (subs[selectedSubIdx])
+                        Planner.toggleSubtask(subs[selectedSubIdx].id, curSub.id)
+                    return true
+                }
+                if (k === Qt.Key_Plus || k === Qt.Key_Equal) {
+                    if (subs[selectedSubIdx])
+                        Planner.stepSubtask(subs[selectedSubIdx].id, 1, curSub.id)
+                    return true
+                }
+                if (k === Qt.Key_Minus) {
+                    if (subs[selectedSubIdx])
+                        Planner.stepSubtask(subs[selectedSubIdx].id, -1, curSub.id)
+                    return true
+                }
+                if (k === Qt.Key_D || k === Qt.Key_X || k === Qt.Key_Delete || k === Qt.Key_Backspace) {
+                    if (event.isAutoRepeat) return true
+                    if (subs[selectedSubIdx]) {
+                        Planner.removeSubtask(subs[selectedSubIdx].id, curSub.id)
+                        selectedSubIdx = Math.min(selectedSubIdx, subs.length - 2)
+                        ensureDetailSelectedVisible()
+                    }
+                    return true
+                }
+            }
+        }
+
         if (k === Qt.Key_Left || k === Qt.Key_H) {
             if (expandedTaskId !== "") {
                 expandedTaskId = ""
+                selectedSubIdx = -1
                 Sounds.play("slide")
             } else {
                 focusPane = "list"
@@ -748,6 +876,11 @@ Item {
             return true
         }
         if (k === Qt.Key_Down || k === Qt.Key_J) {
+            if (curSub && expandedTaskId === curSub.id && curSub.subTotal > 0 && selectedSubIdx < 0) {
+                selectedSubIdx = 0
+                ensureDetailSelectedVisible()
+                return true
+            }
             if (detailSelectableIndices.length > 0) {
                 detailIdx = Math.min(detailSelectableIndices.length - 1, detailIdx + 1)
                 detailList.positionViewAtIndex(detailSelectableIndices[detailIdx], ListView.Contain)
@@ -804,6 +937,9 @@ Item {
         }
         if (k === Qt.Key_Right || k === Qt.Key_L) {
             expandedTaskId = expandedTaskId === cur.id ? "" : cur.id
+            selectedSubIdx = -1
+            if (expandedTaskId === cur.id)
+                ensureDetailSelectedVisible()
             Sounds.play("page")
             return true
         }
@@ -827,8 +963,11 @@ Item {
         if (k === Qt.Key_N) {
             if (shift || cur.notes === "")
                 openPrompt("taskNote", cur.notes || "", "", cur.id)
-            else
+            else {
                 noteExpandedId = noteExpandedId === cur.id ? "" : cur.id
+                if (noteExpandedId === cur.id)
+                    ensureDetailSelectedVisible()
+            }
             return true
         }
         if (k === Qt.Key_D || k === Qt.Key_X || k === Qt.Key_Delete) {
@@ -1199,9 +1338,9 @@ Item {
             height: parent.height
             spacing: 8
 
-            // Shared Inline Prompt Bar
+            // Shared Single-Line Prompt Bar
             Rectangle {
-                visible: tab.promptMode !== ""
+                visible: tab.promptMode !== "" && !tab.isNotePrompt
                 width: parent.width
                 height: 32
                 radius: Theme.r(9)
@@ -1216,13 +1355,10 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     text: tab.promptMode === "newProject" ? "New Project:"
                         : tab.promptMode === "editProject" ? "Edit Project:"
-                        : tab.promptMode === "projectNote" ? "Project Note:"
                         : tab.promptMode === "addMilestone" ? "Milestone:"
                         : tab.promptMode === "addTask" ? "Add Task:"
-                        : tab.promptMode === "taskNote" ? "Task Note:"
                         : tab.promptMode === "newGoal" ? "New Goal:"
                         : tab.promptMode === "editGoal" ? "Edit Goal:"
-                        : tab.promptMode === "goalNote" ? "Goal Note:"
                         : "Edit Task:"
                     color: Theme.accent
                     font.family: Theme.fontFamilySans
@@ -1260,6 +1396,19 @@ Item {
                         font: promptInput.font
                     }
                 }
+            }
+
+            // Shared Multi-Line Note Editor (Project / Task / Goal notes)
+            NoteCard {
+                id: notePromptCard
+                visible: tab.isNotePrompt
+                width: parent.width
+                height: 152
+                compact: true
+                title: tab.promptMode === "projectNote" ? "PROJECT NOTE"
+                    : tab.promptMode === "goalNote" ? "GOAL NOTE" : "TASK NOTE"
+                onCommitted: newText => tab.commitNotePrompt(newText)
+                onCancelled: tab.cancelPrompt()
             }
 
             // Shared Undo Banner
@@ -1475,28 +1624,23 @@ Item {
                 }
             }
 
-            Rectangle {
-                visible: !tab.isGoals && tab.selectedProject !== null && tab.selectedProject.notes !== ""
+            NoteCard {
+                id: pNoteCard
+                visible: !tab.isGoals && tab.selectedProject !== null && tab.selectedProject.notes !== "" && tab.promptMode !== "projectNote"
                 width: parent.width
-                height: pNoteTxt.implicitHeight + 12
-                radius: Theme.r(8)
-                color: Qt.alpha(Theme.fg, 0.04)
-
-                Text {
-                    id: pNoteTxt
-                    anchors.fill: parent
-                    anchors.margins: 6
-                    wrapMode: Text.WordWrap
-                    textFormat: Text.PlainText
-                    text: tab.selectedProject ? tab.selectedProject.notes : ""
-                    color: Theme.fgMuted
-                    font.family: Theme.fontFamilySans
-                    font.pixelSize: Theme.fs(11)
+                height: editing ? 152 : Math.min(136, preferredHeight)
+                compact: true
+                title: "PROJECT NOTES"
+                text: tab.selectedProject ? tab.selectedProject.notes : ""
+                onCommitted: newText => {
+                    if (tab.selectedProject) {
+                        Planner.updateProject(tab.selectedProject.id, { notes: newText })
+                        tab.showProjectNotes = newText !== ""
+                        Sounds.play("toggle")
+                    }
+                    tab.reclaimFocus()
                 }
-                MouseArea {
-                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                    onClicked: tab.openPrompt("projectNote", tab.selectedProject ? tab.selectedProject.notes : "")
-                }
+                onCancelled: tab.reclaimFocus()
             }
 
             Item {
@@ -1605,6 +1749,7 @@ Item {
                             showDue: true
                             subExpanded: dWrap.modelData.task !== undefined && dWrap.modelData.task !== null && tab.expandedTaskId === dWrap.modelData.task.id
                             noteExpanded: dWrap.modelData.task !== undefined && dWrap.modelData.task !== null && tab.noteExpandedId === dWrap.modelData.task.id
+                            selectedSubIdx: dWrap.isSel ? tab.selectedSubIdx : -1
                             focusActive: dWrap.modelData.task ? TaskFocus.sameTask(dWrap.modelData.task) : false
 
                             onActivated: {
@@ -1627,12 +1772,23 @@ Item {
                                 const t = dWrap.modelData.task
                                 if (t) {
                                     tab.expandedTaskId = tab.expandedTaskId === t.id ? "" : t.id
+                                    tab.selectedSubIdx = -1
+                                    if (tab.expandedTaskId === t.id) {
+                                        const idx = dWrap.index
+                                        Qt.callLater(() => detailList.positionViewAtIndex(idx, ListView.Contain))
+                                    }
                                     Sounds.play("page")
                                 }
                             }
                             onToggleNote: {
                                 const t = dWrap.modelData.task
-                                if (t) tab.noteExpandedId = tab.noteExpandedId === t.id ? "" : t.id
+                                if (t) {
+                                    tab.noteExpandedId = tab.noteExpandedId === t.id ? "" : t.id
+                                    if (tab.noteExpandedId === t.id) {
+                                        const idx = dWrap.index
+                                        Qt.callLater(() => detailList.positionViewAtIndex(idx, ListView.Contain))
+                                    }
+                                }
                             }
                             onEditNoteRequested: if (dWrap.modelData.task) tab.openPrompt("taskNote", dWrap.modelData.task.notes || "", "", dWrap.modelData.task.id)
                             onEditTaskRequested: if (dWrap.modelData.task) tab.openPrompt("editTask", dWrap.modelData.task.title, "", dWrap.modelData.task.id)
@@ -1889,29 +2045,23 @@ Item {
                 }
             }
 
-            // Collapsible Goal Notes
-            Rectangle {
-                visible: tab.isGoals && tab.selectedGoal !== null && tab.selectedGoal.notes !== ""
+            // Bounded scrollable Goal Notes card
+            NoteCard {
+                id: gNoteCard
+                visible: tab.isGoals && tab.selectedGoal !== null && tab.selectedGoal.notes !== "" && tab.promptMode !== "goalNote"
                 width: parent.width
-                height: gNoteTxt.implicitHeight + 12
-                radius: Theme.r(8)
-                color: Qt.alpha(Theme.fg, 0.04)
-
-                Text {
-                    id: gNoteTxt
-                    anchors.fill: parent
-                    anchors.margins: 6
-                    wrapMode: Text.WordWrap
-                    textFormat: Text.PlainText
-                    text: tab.selectedGoal ? tab.selectedGoal.notes : ""
-                    color: Theme.fgMuted
-                    font.family: Theme.fontFamilySans
-                    font.pixelSize: Theme.fs(11)
+                height: editing ? 152 : Math.min(136, preferredHeight)
+                compact: true
+                title: "GOAL NOTES"
+                text: tab.selectedGoal ? tab.selectedGoal.notes : ""
+                onCommitted: newText => {
+                    if (tab.selectedGoal) {
+                        Planner.updateGoal(tab.selectedGoal.id, { notes: newText })
+                        Sounds.play("toggle")
+                    }
+                    tab.reclaimFocus()
                 }
-                MouseArea {
-                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                    onClicked: tab.openPrompt("goalNote", tab.selectedGoal ? tab.selectedGoal.notes : "")
-                }
+                onCancelled: tab.reclaimFocus()
             }
 
             // Goal Body — Linked Projects & Habits Checklist

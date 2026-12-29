@@ -32,8 +32,8 @@ PanelWindow {
     readonly property int screenW: root.width > 0 ? root.width : (root.screen ? root.screen.width : 1920)
     readonly property int screenH: root.height > 0 ? root.height : (root.screen ? root.screen.height : 1080)
     readonly property bool isSideEdge: UserSettings.plannerPos === "left" || UserSettings.plannerPos === "right"
-    readonly property real panelW: Math.min(screenW - 40, isSideEdge ? 460 : 840)
-    readonly property real panelH: Math.min(screenH - 88, isSideEdge ? 680 : 540)
+    readonly property real panelW: Math.min(screenW - 40, isSideEdge ? 460 : 920)
+    readonly property real panelH: Math.min(screenH - 88, isSideEdge ? 680 : 640)
 
     readonly property var tabs: [
         { key: "today",    label: "Today",    glyph: "󰄬" },

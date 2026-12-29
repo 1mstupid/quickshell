@@ -24,7 +24,7 @@ Item {
     property string refusedText: ""
     property bool subInputActive: false
 
-    readonly property bool textInputActive: quickInput.activeFocus || inlineInput.activeFocus || subInputActive
+    readonly property bool textInputActive: quickInput.activeFocus || inlineInput.activeFocus || inlineNoteEditor.editActive || subInputActive
 
     Timer {
         id: refuseTimer
@@ -111,6 +111,30 @@ Item {
             selectedIndex = Math.max(0, selectableIndices.length - 1)
     }
 
+    onSelectedIndexChanged: selectedSubIdx = -1
+
+    function ensureSelectedVisible() {
+        Qt.callLater(() => {
+            if (selectedIndex < 0 || selectedIndex >= selectableIndices.length)
+                return
+            const rowIdx = selectableIndices[selectedIndex]
+            listView.positionViewAtIndex(rowIdx, ListView.Contain)
+            if (selectedSubIdx >= 0) {
+                const item = listView.itemAtIndex(rowIdx)
+                if (item) {
+                    const subTop = item.y + 36 + selectedSubIdx * 26
+                    const subBottom = subTop + 26
+                    const viewTop = listView.contentY
+                    const viewBottom = viewTop + listView.height
+                    if (subBottom > viewBottom)
+                        listView.contentY = Math.min(Math.max(0, listView.contentHeight - listView.height), subBottom - listView.height + 8)
+                    else if (subTop < viewTop)
+                        listView.contentY = Math.max(0, subTop - 8)
+                }
+            }
+        })
+    }
+
     // Live parsed preview of the quick-add text
     readonly property var parsedQuick: quickInput.text.trim() !== ""
         ? Planner.parseInput(quickInput.text, Planner.today)
@@ -181,14 +205,27 @@ Item {
         if (!t) return
         inlineMode = mode
         inlineTaskId = t.id
+        if (mode === "note") {
+            inlineNoteEditor.startEdit(t.notes || "")
+            return
+        }
         if (mode === "edit")
             inlineInput.text = t.title
         else if (mode === "time")
             inlineInput.text = t.time ? (t.endTime ? (t.time + "-" + t.endTime) : t.time) : ""
-        else if (mode === "note")
-            inlineInput.text = t.notes || ""
         inlineInput.forceActiveFocus()
         inlineInput.selectAll()
+    }
+
+    function commitInlineNote(newText) {
+        const id = inlineTaskId
+        inlineMode = ""
+        inlineTaskId = ""
+        reclaimFocus()
+        if (!id) return
+        Planner.updateTask(id, { notes: newText })
+        noteExpandedKey = newText !== "" ? ("t:" + id) : ""
+        Sounds.play("toggle")
     }
 
     function commitInline() {
@@ -240,62 +277,81 @@ Item {
         // Subtask-level navigation when stepping inside an expanded task
         if (cur && cur.task && expandedTaskKey === cur.key && selectedSubIdx >= 0) {
             const subs = cur.task.subtasks || []
-            if (k === Qt.Key_Left || k === Qt.Key_H) {
+            if (subs.length === 0) {
                 selectedSubIdx = -1
-                return true
-            }
-            if (shift && (k === Qt.Key_Up || k === Qt.Key_K)) {
-                if (selectedSubIdx > 0 && Planner.moveSubtask(cur.task.id, selectedSubIdx, -1))
-                    selectedSubIdx--
-                return true
-            }
-            if (shift && (k === Qt.Key_Down || k === Qt.Key_J)) {
-                if (selectedSubIdx + 1 < subs.length && Planner.moveSubtask(cur.task.id, selectedSubIdx, 1))
-                    selectedSubIdx++
-                return true
-            }
-            if (k === Qt.Key_Down || k === Qt.Key_J) {
-                if (selectedSubIdx + 1 < subs.length) {
-                    selectedSubIdx++
-                } else {
+            } else {
+                if (selectedSubIdx >= subs.length)
+                    selectedSubIdx = subs.length - 1
+                if (k === Qt.Key_Left || k === Qt.Key_H) {
                     selectedSubIdx = -1
-                    selectedIndex = Math.min(selectableIndices.length - 1, selectedIndex + 1)
+                    return true
                 }
-                return true
-            }
-            if (k === Qt.Key_Up || k === Qt.Key_K) {
-                if (selectedSubIdx > 0) selectedSubIdx--
-                else selectedSubIdx = -1
-                return true
-            }
-            if (k === Qt.Key_Space || k === Qt.Key_Return || k === Qt.Key_Enter) {
-                if (subs[selectedSubIdx])
-                    Planner.toggleSubtask(subs[selectedSubIdx].id, cur.task.id)
-                return true
-            }
-            if (k === Qt.Key_Plus || k === Qt.Key_Equal) {
-                if (subs[selectedSubIdx])
-                    Planner.stepSubtask(subs[selectedSubIdx].id, 1, cur.task.id)
-                return true
-            }
-            if (k === Qt.Key_Minus) {
-                if (subs[selectedSubIdx])
-                    Planner.stepSubtask(subs[selectedSubIdx].id, -1, cur.task.id)
-                return true
-            }
-            if (k === Qt.Key_D || k === Qt.Key_X || k === Qt.Key_Delete || k === Qt.Key_Backspace) {
-                if (event.isAutoRepeat) return true
-                if (subs[selectedSubIdx]) {
-                    Planner.removeSubtask(subs[selectedSubIdx].id, cur.task.id)
-                    selectedSubIdx = Math.min(selectedSubIdx, subs.length - 2)
+                if (shift && (k === Qt.Key_Up || k === Qt.Key_K)) {
+                    if (selectedSubIdx > 0 && Planner.moveSubtask(cur.task.id, selectedSubIdx, -1)) {
+                        selectedSubIdx--
+                        ensureSelectedVisible()
+                    }
+                    return true
                 }
-                return true
+                if (shift && (k === Qt.Key_Down || k === Qt.Key_J)) {
+                    if (selectedSubIdx + 1 < subs.length && Planner.moveSubtask(cur.task.id, selectedSubIdx, 1)) {
+                        selectedSubIdx++
+                        ensureSelectedVisible()
+                    }
+                    return true
+                }
+                if (k === Qt.Key_Down || k === Qt.Key_J) {
+                    if (selectedSubIdx + 1 < subs.length) {
+                        selectedSubIdx++
+                        ensureSelectedVisible()
+                    } else if (selectedIndex + 1 < selectableIndices.length) {
+                        selectedSubIdx = -1
+                        selectedIndex++
+                        ensureSelectedVisible()
+                    }
+                    return true
+                }
+                if (k === Qt.Key_Up || k === Qt.Key_K) {
+                    if (selectedSubIdx > 0) {
+                        selectedSubIdx--
+                        ensureSelectedVisible()
+                    } else {
+                        selectedSubIdx = -1
+                        ensureSelectedVisible()
+                    }
+                    return true
+                }
+                if (k === Qt.Key_Space || k === Qt.Key_Return || k === Qt.Key_Enter) {
+                    if (subs[selectedSubIdx])
+                        Planner.toggleSubtask(subs[selectedSubIdx].id, cur.task.id)
+                    return true
+                }
+                if (k === Qt.Key_Plus || k === Qt.Key_Equal) {
+                    if (subs[selectedSubIdx])
+                        Planner.stepSubtask(subs[selectedSubIdx].id, 1, cur.task.id)
+                    return true
+                }
+                if (k === Qt.Key_Minus) {
+                    if (subs[selectedSubIdx])
+                        Planner.stepSubtask(subs[selectedSubIdx].id, -1, cur.task.id)
+                    return true
+                }
+                if (k === Qt.Key_D || k === Qt.Key_X || k === Qt.Key_Delete || k === Qt.Key_Backspace) {
+                    if (event.isAutoRepeat) return true
+                    if (subs[selectedSubIdx]) {
+                        Planner.removeSubtask(subs[selectedSubIdx].id, cur.task.id)
+                        selectedSubIdx = Math.min(selectedSubIdx, subs.length - 2)
+                        ensureSelectedVisible()
+                    }
+                    return true
+                }
             }
         }
 
         if (k === Qt.Key_Down || k === Qt.Key_J) {
             if (cur && cur.task && expandedTaskKey === cur.key && cur.task.subTotal > 0 && selectedSubIdx < 0) {
                 selectedSubIdx = 0
+                ensureSelectedVisible()
                 return true
             }
             if (selectableIndices.length > 0) {
@@ -358,6 +414,8 @@ Item {
                     const key = "t:" + t.id
                     expandedTaskKey = expandedTaskKey === key ? "" : key
                     selectedSubIdx = -1
+                    if (expandedTaskKey === key)
+                        ensureSelectedVisible()
                     Sounds.play("page")
                 }
                 return true
@@ -382,8 +440,11 @@ Item {
         if (k === Qt.Key_N && (cur.kind === "agenda" || cur.kind === "doneTask")) {
             if (shift || !cur.task || cur.task.notes === "")
                 openInline("note", cur)
-            else
+            else {
                 noteExpandedKey = noteExpandedKey === cur.key ? "" : cur.key
+                if (noteExpandedKey === cur.key)
+                    ensureSelectedVisible()
+            }
             return true
         }
         if (k === Qt.Key_T && cur.task) {
@@ -666,9 +727,9 @@ Item {
             }
         }
 
-        // ── Inline Edit / Time-Block / Note Bar ──────────────────────────────
+        // ── Inline Edit / Time-Block Bar ─────────────────────────────────────
         Rectangle {
-            visible: tab.inlineMode !== ""
+            visible: tab.inlineMode === "edit" || tab.inlineMode === "time"
             width: parent.width
             height: 32
             radius: Theme.r(9)
@@ -681,8 +742,7 @@ Item {
                 anchors.left: parent.left
                 anchors.leftMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
-                text: tab.inlineMode === "time" ? "Time:"
-                    : tab.inlineMode === "note" ? "Note:" : "Edit:"
+                text: tab.inlineMode === "time" ? "Time:" : "Edit:"
                 color: Theme.accent
                 font.family: Theme.fontFamilySans
                 font.pixelSize: Theme.fs(11)
@@ -708,12 +768,23 @@ Item {
                 Text {
                     visible: inlineInput.text === ""
                     anchors.verticalCenter: parent.verticalCenter
-                    text: tab.inlineMode === "time" ? "14:00 or 14:00-15:30 (blank to clear)"
-                        : tab.inlineMode === "note" ? "Short note or link…" : "Task title…"
+                    text: tab.inlineMode === "time" ? "14:00 or 14:00-15:30 (blank to clear)" : "Task title…"
                     color: Theme.fgFaint
                     font: inlineInput.font
                 }
             }
+        }
+
+        // ── Multi-Line Task Note Editor ──────────────────────────────────────
+        NoteCard {
+            id: inlineNoteEditor
+            visible: tab.inlineMode === "note"
+            width: parent.width
+            height: 152
+            compact: true
+            title: "TASK NOTE"
+            onCommitted: newText => tab.commitInlineNote(newText)
+            onCancelled: tab.cancelInline()
         }
 
         // ── Undo Banner ──────────────────────────────────────────────────────
@@ -945,11 +1016,19 @@ Item {
                             const k = "t:" + t.id
                             tab.expandedTaskKey = tab.expandedTaskKey === k ? "" : k
                             tab.selectedSubIdx = -1
+                            if (tab.expandedTaskKey === k) {
+                                const idx = wrap.index
+                                Qt.callLater(() => listView.positionViewAtIndex(idx, ListView.Contain))
+                            }
                             Sounds.play("page")
                         }
                     }
                     onToggleNote: {
                         tab.noteExpandedKey = tab.noteExpandedKey === wrap.modelData.key ? "" : wrap.modelData.key
+                        if (tab.noteExpandedKey === wrap.modelData.key) {
+                            const idx = wrap.index
+                            Qt.callLater(() => listView.positionViewAtIndex(idx, ListView.Contain))
+                        }
                     }
                     onEditNoteRequested: tab.openInline("note", wrap.modelData)
                     onEditTaskRequested: tab.openInline("edit", wrap.modelData)
